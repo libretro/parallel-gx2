@@ -45,7 +45,7 @@ bool ZArchive_ForEachEntry(const zarchive_t* zar, std::string_view path, TFn fn)
 
 // A directory's entries collected, for a scan that holds on to them (the
 // title list, a title's detection); a game's own listings go a name at a
-// time (fscDeviceWua) and allocate nothing
+// time (fsc_dev_wua.c) and allocate nothing
 struct ZArchiveEntry
 {
 	std::string name;

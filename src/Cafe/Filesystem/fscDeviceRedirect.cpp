@@ -1,5 +1,5 @@
 #include "util/helpers/helpers.h"
-#include "Cafe/Filesystem/fscDeviceHostFS.h"
+#include "Cafe/Filesystem/fsc.h"
 #include "FST/fstUtil.h"
 
 struct RedirectEntry
@@ -36,7 +36,7 @@ class fscDeviceTypeRedirect : public fscDeviceC
 		RedirectEntry* redirectionEntry;
 
 		if (HAS_FLAG(accessFlags, FSC_ACCESS_FLAG::OPEN_FILE) && redirectTree.getFile(path, redirectionEntry))
-			return FSCVirtualFile_Host::OpenFile(redirectionEntry->dstPathUtf8.c_str(), accessFlags, *fscStatus);
+			return FSCHostFile_Open(redirectionEntry->dstPathUtf8.c_str(), accessFlags, *fscStatus);
 
 		FSCVirtualFile* dirIterator;
 

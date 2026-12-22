@@ -53,6 +53,9 @@ public:
 
 	~FSTVolume();
 
+	// the volume the C reads (fst_volume.h)
+	struct fst_volume* GetCVolume() const { return m_volume; }
+
 	uint32 GetFileCount() const;
 	bool HasCorruption() const;
 

@@ -169,10 +169,13 @@ bool host_fs_set_length(host_fs_node_t *n, uint64_t end)
    bool ok;
    if (!n->file)
       return false;
+   /* what is still buffered first: written after the cut, it would put
+    * the cut-off end back */
+   filestream_flush(n->file);
    ok = filestream_truncate(n->file, (int64_t)end) == 0;
    if (n->pos > end)
       n->pos = end;
-   n->size = n->pos;
+   n->size = end;
    filestream_seek(n->file, (int64_t)n->pos, RETRO_VFS_SEEK_POSITION_START);
    return ok;
 }

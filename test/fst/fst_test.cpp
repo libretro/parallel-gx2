@@ -22,6 +22,7 @@
 #include "Cafe/Filesystem/FST/FST.h"
 #include <lrc_hash.h>
 #include "test_source.h"
+#include "Cafe/Filesystem/fsc_device.h"
 #include "Cafe/Filesystem/FST/KeyCache.h"
 #include "Cemu/Logging/CemuLogging.h"
 #include "util/crypto/aes128.h"
@@ -226,6 +227,9 @@ static void Be32(std::vector<uint8>& v, size_t at, uint32 x)
 		v[at + i] = (uint8)(x >> (24 - 8 * i));
 }
 
+// raw/b.bin flagged as a link, as an update's FST flags the base title's
+static bool s_linkB = false;
+
 static std::vector<uint8> MakeFst()
 {
 	// root, raw/ with three files, h/ with three
@@ -254,7 +258,7 @@ static std::vector<uint8> MakeFst()
 	entry(1, 0, 0, (uint32)numEntries, 0);
 	entry(1, name("raw"), 0, 5, 0);
 	for (int i = 0; i < 3; i++)
-		entry(0, name(strchr(FILES[i].name, '/') + 1), (uint32)(FILES[i].offset / OFFSET_FACTOR), FILES[i].size, FILES[i].cluster);
+		entry(s_linkB && i == 1 ? 0x80 : 0, name(strchr(FILES[i].name, '/') + 1), (uint32)(FILES[i].offset / OFFSET_FACTOR), FILES[i].size, FILES[i].cluster);
 	entry(1, name("h"), 0, 9, 0);
 	for (int i = 3; i < 6; i++)
 		entry(0, name(strchr(FILES[i].name, '/') + 1), (uint32)(FILES[i].offset / OFFSET_FACTOR), FILES[i].size, FILES[i].cluster);
@@ -512,6 +516,89 @@ static void TestThreads()
 	CHECK(!vol->HasCorruption());
 }
 
+// The volume as the virtual file system mounts it (fsc_dev_wud.c):
+// files opened, sized and read through a seek, directories listed with
+// sizes, what is not there or not of the kind asked refused, and an entry
+// flagged as a link neither opened nor listed
+static int s_deviceLog = 0;
+extern "C" void fsc_dev_log(const char*) { s_deviceLog++; }
+
+static void TestWudDevice()
+{
+	MadeSource* source;
+	alignas(16) uint8 storage[FSC_FILE_STORAGE_SMALL];
+	fsc_file_t* f = (fsc_file_t*)storage;
+	int32_t status;
+	std::vector<uint8> got(4 * HBLOCK), want(4 * HBLOCK);
+	CHECK(fsc_dev_wud.storage <= sizeof(storage));
+	for (int pass = 0; pass < 2; pass++)
+	{
+		s_linkB = pass == 1;
+		std::unique_ptr<FSTVolume> vol = Open(pass == 1, source);
+		CHECK(vol != nullptr);
+		if (!vol)
+			break;
+		void* ctx = vol->GetCVolume();
+		for (int i = 0; i < 6; i++)
+		{
+			const FileDef& d = FILES[i];
+			const bool link = s_linkB && i == 1;
+			const bool opened = fsc_dev_wud.open(ctx, d.name, strlen(d.name), FSC_ACCESS_OPEN_FILE | FSC_ACCESS_READ, &status, storage);
+			CHECK(opened == !link && (status == FSC_STATUS_OK) == !link);
+			if (!opened)
+			{
+				CHECK(status == FSC_STATUS_FILE_NOT_FOUND);
+				continue;
+			}
+			CHECK(f->type == FSC_TYPE_FILE && f->ops->query(f, FSC_QUERY_SIZE) == d.size && f->ops->query(f, FSC_QUERY_WRITEABLE) == 0);
+			CHECK(!f->ops->write && !f->ops->set_length);
+			Expected(d, 0, want.data(), d.size);
+			// in two reads through the seek, the second past the end
+			const uint32 half = d.size / 2;
+			CHECK(f->ops->read(f, got.data(), half) == half && f->ops->get_seek(f) == half);
+			CHECK(f->ops->read(f, got.data() + half, (uint32)got.size() - half) == d.size - half);
+			CHECK(memcmp(got.data(), want.data(), d.size) == 0 && f->ops->get_seek(f) == d.size);
+			f->ops->set_seek(f, 3);
+			CHECK(f->ops->read(f, got.data(), 5) == 5 && memcmp(got.data(), want.data() + 3, 5) == 0);
+			f->ops->close(f);
+		}
+		// a directory, listed with its files' sizes; a link left out
+		CHECK(fsc_dev_wud.open(ctx, "raw", 3, FSC_ACCESS_OPEN_DIR, &status, storage) && f->type == FSC_TYPE_DIRECTORY);
+		fsc_dir_entry_t e;
+		int listed = 0;
+		while (f->ops->dir_next(f, &e))
+		{
+			const FileDef* d = nullptr;
+			for (int i = 0; i < 3; i++)
+				if (!strcmp(strchr(FILES[i].name, '/') + 1, e.path))
+					d = &FILES[i];
+			CHECK(d && e.is_file && !e.is_dir && e.size == d->size);
+			CHECK(!(s_linkB && d == &FILES[1]));
+			listed++;
+		}
+		CHECK(listed == (s_linkB ? 2 : 3));
+		CHECK(f->ops->read(f, got.data(), 10) == 0 && f->ops->get_seek(f) == 0);
+		f->ops->close(f);
+		// the root lists both directories as directories
+		CHECK(fsc_dev_wud.open(ctx, "", 0, FSC_ACCESS_OPEN_DIR, &status, storage));
+		listed = 0;
+		while (f->ops->dir_next(f, &e))
+			listed += e.is_dir && !e.is_file && e.size == 0;
+		CHECK(listed == 2);
+		f->ops->close(f);
+		// not there, or not the kind asked
+		CHECK(!fsc_dev_wud.open(ctx, "raw/x.bin", 9, FSC_ACCESS_OPEN_FILE | FSC_ACCESS_OPEN_DIR, &status, storage) && status == FSC_STATUS_FILE_NOT_FOUND);
+		CHECK(!fsc_dev_wud.open(ctx, "raw", 3, FSC_ACCESS_OPEN_FILE, &status, storage) && status == FSC_STATUS_FILE_NOT_FOUND);
+		CHECK(!fsc_dev_wud.open(ctx, "raw/a.bin", 9, FSC_ACCESS_OPEN_DIR, &status, storage) && status == FSC_STATUS_FILE_NOT_FOUND);
+		// both kinds asked: the file
+		CHECK(fsc_dev_wud.open(ctx, "h/c.bin", 7, FSC_ACCESS_OPEN_FILE | FSC_ACCESS_OPEN_DIR, &status, storage) && f->type == FSC_TYPE_FILE);
+		f->ops->close(f);
+		CHECK(!fsc_dev_wud.create_dir && !fsc_dev_wud.remove && !fsc_dev_wud.rename);
+	}
+	s_linkB = false;
+	CHECK(s_deviceLog == 0);
+}
+
 int main()
 {
 	AES128_init();
@@ -522,6 +609,7 @@ int main()
 	TestVolume(true);
 	TestCorrupt();
 	TestThreads();
+	TestWudDevice();
 	if (s_failures)
 	{
 		std::printf("fst_test: %d failure(s)\n", s_failures);

@@ -96,6 +96,10 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Common/ExceptionHandler/crash_handler.c \
 	$(CORE_DIR)/src/util/Fiber/host_fiber.c \
 	$(CORE_DIR)/src/util/MemMapper/host_mem.c \
+	$(CORE_DIR)/src/Cafe/Filesystem/fsc_dev_host.c \
+	$(CORE_DIR)/src/Cafe/Filesystem/fsc_dev_wud.c \
+	$(CORE_DIR)/src/Cafe/Filesystem/fsc_dev_wua.c \
+	$(CORE_DIR)/src/Cafe/Filesystem/fsc_dev_wuhb.c \
 	$(CORE_DIR)/src/util/helpers/thread_end.c \
 	$(CORE_DIR)/src/libretro/libretro_mic.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/fsa_clients.c \
@@ -121,11 +125,8 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/Filesystem/FST/FST.cpp \
 	$(CORE_DIR)/src/Cafe/Filesystem/FST/KeyCache.cpp \
 	$(CORE_DIR)/src/Cafe/Filesystem/fsc.cpp \
-	$(CORE_DIR)/src/Cafe/Filesystem/fscDeviceHostFS.cpp \
+	$(CORE_DIR)/src/Cafe/Filesystem/fscDevices.cpp \
 	$(CORE_DIR)/src/Cafe/Filesystem/fscDeviceRedirect.cpp \
-	$(CORE_DIR)/src/Cafe/Filesystem/fscDeviceWua.cpp \
-	$(CORE_DIR)/src/Cafe/Filesystem/fscDeviceWud.cpp \
-	$(CORE_DIR)/src/Cafe/Filesystem/fscDeviceWuhb.cpp \
 	$(CORE_DIR)/src/Cafe/GamePatch.cpp \
 	$(CORE_DIR)/src/Cafe/GameProfile/GameProfile.cpp \
 	$(CORE_DIR)/src/Cafe/GraphicPack/GraphicPack2.cpp \

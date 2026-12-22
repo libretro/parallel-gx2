@@ -21,7 +21,7 @@
 //  - a homebrew bundle (.wuhb) mounted: its directories list their
 //    directories and files with their sizes - a name too long for the
 //    entry cut and ended - and its files read back, mapped and not;
-//  - a Wii U archive (.wua) mounted the same way (fscDeviceWua.cpp,
+//  - a Wii U archive (.wua) mounted the same way (fsc_dev_wua.c,
 //    zarchive.c): listed a name at a time through the device, with the
 //    sizes the archive has, and its files read back, mapped and not; a
 //    file opened as a directory and the other way round are not found;
@@ -355,6 +355,8 @@ int main()
 	while (d && fsc_nextDir(d, &e))
 	{
 		count++;
+		// one kind or the other, never both
+		CHECK(e.isDirectory != e.isFile);
 		names[e.path] = {e.isDirectory, e.isDirectory ? 0 : e.fileSize};
 	}
 	if (d)
@@ -497,6 +499,20 @@ int main()
 				CHECK(fsc_readFileInto(p.c_str(), got.data(), (uint32)got.size()) == (sint64)f.data.size()
 					&& memcmp(got.data(), f.data.data(), f.data.size()) == 0);
 			}
+			// read on from where the last read ended
+			{
+				sint32 rst;
+				FSCVirtualFile* rf = fsc_open("/w/content/sub/deep.dat", FSC_ACCESS_FLAG::OPEN_FILE | FSC_ACCESS_FLAG::READ_PERMISSION, &rst);
+				std::vector<uint8> whole(4321), parts(4321);
+				CHECK(rf != nullptr && fsc_readFileInto("/w/content/sub/deep.dat", whole.data(), 4321) == 4321);
+				if (rf)
+				{
+					CHECK(fsc_readFile(rf, parts.data(), 1000) == 1000 && fsc_getFileSeek(rf) == 1000);
+					CHECK(fsc_readFile(rf, parts.data() + 1000, 4000) == 3321);
+					CHECK(parts == whole);
+					fsc_close(rf);
+				}
+			}
 			uint8 one[1];
 			CHECK(fsc_readFileInto("/w/content/none.bin", one, 1) == -1);
 			const uint64 bundleAllocs = OpenReadAllocs("/w/content/sub/deep.dat", 4321, 200);
@@ -583,6 +599,60 @@ int main()
 		const uint64 hostAllocs = OpenReadAllocs(virt.c_str(), onlyBase.size(), 200);
 		std::printf("host file opened, read and closed 200 times: %llu allocations of the core's\n", (unsigned long long)hostAllocs);
 		CHECK(hostAllocs == 0);
+	}
+	// written through the host device (fsc_dev_host.c): made, written,
+	// grown and cut, read back; folders made, files renamed and removed
+	{
+		sint32 st = FSC_STATUS_UNDEFINED;
+		FSCVirtualFile* f = fsc_open("/t/code/new.bin", FSC_ACCESS_FLAG::OPEN_FILE | FSC_ACCESS_FLAG::READ_PERMISSION | FSC_ACCESS_FLAG::WRITE_PERMISSION | FSC_ACCESS_FLAG::FILE_ALLOW_CREATE, &st);
+		CHECK(f && st == FSC_STATUS_OK && fsc_isFile(f) && fsc_isWritable(f));
+		if (f)
+		{
+			uint8 data[100], back[100] = {};
+			for (int i = 0; i < 100; i++)
+				data[i] = (uint8)(i * 7);
+			CHECK(fsc_writeFile(f, data, 100) == 100 && fsc_getFileSize(f) == 100 && fsc_getFileSeek(f) == 100);
+			// cut with its writes still buffered: the cut holds once closed
+			fsc_setFileLength(f, 40);
+			CHECK(fsc_getFileSize(f) == 40);
+			fsc_flush(f);
+			fsc_setFileSeek(f, 10);
+			CHECK(fsc_readFile(f, back, 100) == 30 && memcmp(back, data + 10, 30) == 0);
+			fsc_close(f);
+		}
+		// read-only: not writable
+		f = fsc_open("/t/code/new.bin", FSC_ACCESS_FLAG::OPEN_FILE | FSC_ACCESS_FLAG::READ_PERMISSION, &st);
+		CHECK(f && !fsc_isWritable(f) && fsc_getFileSize(f) == 40);
+		if (f)
+			fsc_close(f);
+		// grown past where it is: as long as asked, the seek where it was
+		f = fsc_open("/t/code/new.bin", FSC_ACCESS_FLAG::OPEN_FILE | FSC_ACCESS_FLAG::READ_PERMISSION | FSC_ACCESS_FLAG::WRITE_PERMISSION, &st);
+		CHECK(f != nullptr);
+		if (f)
+		{
+			fsc_setFileSeek(f, 5);
+			fsc_setFileLength(f, 64);
+			CHECK(fsc_getFileSize(f) == 64 && fsc_getFileSeek(f) == 5);
+			fsc_close(f);
+		}
+		f = fsc_open("/t/code/new.bin", FSC_ACCESS_FLAG::OPEN_FILE | FSC_ACCESS_FLAG::READ_PERMISSION, &st);
+		CHECK(f && fsc_getFileSize(f) == 64);
+		if (f)
+			fsc_close(f);
+		CHECK(fsc_createDir("/t/code/made", &st) && st == FSC_STATUS_OK);
+		CHECK(!fsc_createDir("/t/code/made", &st) && st == FSC_STATUS_ALREADY_EXISTS);
+		CHECK(fsc_doesDirectoryExist("/t/code/made"));
+		CHECK(fsc_rename("/t/code/new.bin", "/t/code/made/moved.bin", &st) && st == FSC_STATUS_OK);
+		CHECK(!fsc_doesFileExist("/t/code/new.bin") && fsc_doesFileExist("/t/code/made/moved.bin"));
+		CHECK(!fsc_rename("/t/code/none.bin", "/t/code/x.bin", &st) && st == FSC_STATUS_FILE_NOT_FOUND);
+		CHECK(fsc_remove("/t/code/made/moved.bin", &st) && st == FSC_STATUS_OK && !fsc_doesFileExist("/t/code/made/moved.bin"));
+		CHECK(!fsc_remove("/t/code/made/moved.bin", &st) && st == FSC_STATUS_FILE_NOT_FOUND);
+		CHECK(fsc_remove("/t/code/made", &st) && st == FSC_STATUS_OK && !fsc_doesDirectoryExist("/t/code/made"));
+		// opened afresh, emptied
+		f = fsc_open("/t/code/base.bin", FSC_ACCESS_FLAG::OPEN_FILE | FSC_ACCESS_FLAG::WRITE_PERMISSION | FSC_ACCESS_FLAG::FILE_ALWAYS_CREATE, &st, FSC_PRIORITY_BASE);
+		CHECK(f && fsc_getFileSize(f) == 0);
+		if (f)
+			fsc_close(f);
 	}
 	fsc_unmountAll();
 	CHECK(fsc_liveMountTables() == 1);

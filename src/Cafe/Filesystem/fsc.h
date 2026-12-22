@@ -1,13 +1,10 @@
 #pragma once
 
+// the types, queries, statuses and access bits the C devices share
+#include "Cafe/Filesystem/fsc_device.h"
+
 struct FSCVirtualFile;
 
-#define FSC_TYPE_INVALID				(0)
-#define FSC_TYPE_FILE					(1)
-#define FSC_TYPE_DIRECTORY				(2)
-
-#define FSC_QUERY_SIZE					(1) // file size, 0 for directories
-#define FSC_QUERY_WRITEABLE				(2) // non-zero if file is writeable, else 0
 
 enum class FSC_ACCESS_FLAG : uint8
 {
@@ -31,15 +28,9 @@ enum class FSC_ACCESS_FLAG : uint8
 };
 DEFINE_ENUM_FLAG_OPERATORS(FSC_ACCESS_FLAG);
 
-#define FSC_STATUS_UNDEFINED			(-1)
-#define FSC_STATUS_OK					(0)
-#define FSC_STATUS_INVALID_PATH			(1)
-#define FSC_STATUS_FILE_NOT_FOUND		(2)
-#define FSC_STATUS_ALREADY_EXISTS		(3)
 // note: Unlike the native Wii U filesystem, FSC does not provide separate error codes for NOT_A_FILE and NOT_A_DIRECTORY
 // to determine them manually, open with both modes (file and dir) and check the type
 
-#define FSC_MAX_DIR_NAME_LENGTH			(256)
 #define FSC_MAX_DEVICE_PATH_LENGTH		((std::max)(260,FSA_PATH_SIZE_MAX))	// max length for FSC device paths (should be at least equal or greater than supported by host filesystem)
 
 struct FSCDirEntry
@@ -224,6 +215,7 @@ sint32 fsc_liveMountTables();
 sint32 fsc_getFilePriority(const char* path, sint32 maxPriority = FSC_PRIORITY_MAX);
 bool fsc_doesDirectoryExist(const char* path, sint32 maxPriority = FSC_PRIORITY_MAX);
 
+// the devices (fsc_dev_*.c, fscDevices.cpp)
 // wud device
 bool FSCDeviceWUD_Mount(std::string_view mountPath, std::string_view destinationBaseDir, class FSTVolume* mountedVolume, sint32 priority);
 
@@ -235,6 +227,8 @@ bool FSCDeviceWUHB_Mount(std::string_view mountPath, std::string_view destinatio
 
 // hostFS device
 bool FSCDeviceHostFS_Mount(std::string_view mountPath, std::string_view hostTargetPath, sint32 priority);
+// a host file or directory, opened as the device opens one (utf8)
+FSCVirtualFile* FSCHostFile_Open(const char* utf8Path, FSC_ACCESS_FLAG accessFlags, sint32& fscStatus);
 
 // redirect device
 void fscDeviceRedirect_map();

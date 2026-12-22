@@ -1,8 +1,8 @@
 # The core's virtual file system (src/Cafe/Filesystem/fsc.cpp) over host
-# folders mounted at the base and a patch priority (fscDeviceHostFS.cpp):
+# folders mounted at the base and a patch priority (fsc_dev_host.c):
 # which mount a file comes from, a file read in chunks, and a directory
 # listed through both; and a homebrew bundle mounted, listed and read
-# (fscDeviceWuhb.cpp, WUHB/wuhb.c), and a Wii U archive (fscDeviceWua.cpp,
+# (fsc_dev_wuhb.c, WUHB/wuhb.c), and a Wii U archive (fsc_dev_wua.c,
 # zarchive.c) (run_tests.sh). SANITIZER=thread or
 # SANITIZER=address,undefined for the sanitizer runs.
 LRC := ../../dependencies/libretro-common
@@ -27,15 +27,18 @@ FLAGS += $(FILE_IO_FLAGS)
 C_SRCS := $(FILE_IO_C) $(LRC)/time/rtime.c $(LRC)/compat/compat_strl.c \
 	$(LRC)/formats/zar/zar.c $(LRC)/formats/zar/zar_write.c $(LRC)/encodings/encoding_rzstd.c \
 	$(LRC)/encodings/encoding_xxh64.c $(LRC)/hash/lrc_hash.c $(LRC)/features/features_cpu.c \
-	$(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c $(SRC)/util/helpers/thread_end.c
-CXX_SRCS := fsc_test.cpp $(SRC)/Cafe/Filesystem/fsc.cpp $(SRC)/Cafe/Filesystem/fscDeviceHostFS.cpp \
-	$(SRC)/Cafe/Filesystem/fscDeviceWuhb.cpp $(SRC)/Cafe/Filesystem/fscDeviceWua.cpp $(FILE_IO_CXX)
+	$(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c $(SRC)/util/helpers/thread_end.c \
+	$(AES_LRC_C)
+CXX_SRCS := fsc_test.cpp $(SRC)/Cafe/Filesystem/fsc.cpp $(SRC)/Cafe/Filesystem/fscDevices.cpp $(FILE_IO_CXX)
 # the bundle and archive readers, the file reader under them, the cell
 # shared archives are kept in and the host folders' files, C89
 CORE_C_SRCS := $(SRC)/Cafe/Filesystem/WUHB/wuhb.c $(SRC)/Common/shared_file.c $(SRC)/Cafe/Filesystem/zarchive.c $(RCU_C) \
-	$(SRC)/Cafe/Filesystem/host_fs.c $(SRC)/Cafe/IOSU/fsa/fsa_path.c $(SRC)/util/helpers/obj_pool.c $(SRC)/util/helpers/lf_ring.c
+	$(SRC)/Cafe/Filesystem/host_fs.c $(SRC)/Cafe/IOSU/fsa/fsa_path.c $(SRC)/util/helpers/obj_pool.c $(SRC)/util/helpers/lf_ring.c \
+	$(SRC)/Cafe/Filesystem/fsc_dev_host.c $(SRC)/Cafe/Filesystem/fsc_dev_wud.c $(SRC)/Cafe/Filesystem/fsc_dev_wua.c \
+	$(SRC)/Cafe/Filesystem/fsc_dev_wuhb.c $(FST_TABLE_C) $(FST_VOLUME_C) $(AES_C) \
+	$(SRC)/Cafe/Filesystem/WUD/wud.c $(SRC)/Cafe/Filesystem/FST/fst_source.c
 
-fsc_test$(EXE): $(CXX_SRCS) $(C_SRCS) $(CORE_C_SRCS) $(SRC)/Cafe/Filesystem/WUHB/wuhb.h $(SRC)/Cafe/Filesystem/zarchive.h ../disc_image/romfs_image.h $(SRC)/Cafe/Filesystem/fsc.h $(SRC)/Cafe/Filesystem/fscDeviceHostFS.h $(SRC)/Cafe/Filesystem/host_fs.h $(SRC)/Cafe/IOSU/fsa/fsa_path.h $(SRC)/util/helpers/PoolNew.h $(SRC)/Cafe/Filesystem/FST/fstUtil.h $(SRC)/Cafe/RPXHash.h stub/config/ActiveSettings.h
+fsc_test$(EXE): $(CXX_SRCS) $(C_SRCS) $(CORE_C_SRCS) $(SRC)/Cafe/Filesystem/WUHB/wuhb.h $(SRC)/Cafe/Filesystem/zarchive.h ../disc_image/romfs_image.h $(SRC)/Cafe/Filesystem/fsc.h $(SRC)/Cafe/Filesystem/fsc_device.h $(SRC)/Cafe/Filesystem/host_fs.h $(SRC)/Cafe/IOSU/fsa/fsa_path.h $(SRC)/util/helpers/PoolNew.h $(SRC)/Cafe/Filesystem/FST/fstUtil.h $(SRC)/Cafe/RPXHash.h stub/config/ActiveSettings.h
 	for f in $(C_SRCS); do $(CC) $(FLAGS) -std=gnu99 -c $$f -o $$(basename $$f .c).o || exit 1; done
 	for f in $(CORE_C_SRCS); do $(CC) $(FLAGS) $(C89_FLAGS) -c $$f -o $$(basename $$f .c).o || exit 1; done
 	$(CXX) $(FLAGS) $(CXXFLAGS_CORE) -std=gnu++20 $(CXX_SRCS) *.o $(LIBS) -o $@

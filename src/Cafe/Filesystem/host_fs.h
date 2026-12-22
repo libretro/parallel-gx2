@@ -2,7 +2,7 @@
 #define CAFE_FILESYSTEM_HOST_FS_H
 
 /* A file or directory of a host folder mounted into the virtual file
- * system (fscDeviceHostFS.cpp), through libretro-common's VFS. C89.
+ * system (fsc_dev_host.c), through libretro-common's VFS. C89.
  *
  * A file's path is matched without regard to case where it does not exist
  * as given (host_path.h); a directory's is taken as given. */

@@ -109,10 +109,17 @@ static void test_read_write(void)
    CHECK(host_fs_set_length(n, 5));
    CHECK(host_fs_tell(n) == 5 && host_fs_size(n) == 5);
    CHECK(host_fs_read(n, buf, sizeof(buf)) == 0);
+   /* grown: the size is the length asked for, the position stays */
    host_fs_seek(n, 2);
    CHECK(host_fs_set_length(n, 9));
-   CHECK(host_fs_tell(n) == 2 && host_fs_size(n) == 2);
-   CHECK(host_fs_read(n, buf, sizeof(buf)) == 0);
+   CHECK(host_fs_tell(n) == 2 && host_fs_size(n) == 9);
+   CHECK(host_fs_read(n, buf, sizeof(buf)) == 7 && !memcmp(buf, "cde\0\0\0\0", 7));
+   /* cut right after a write still buffered: the cut holds */
+   host_fs_seek(n, 0);
+   CHECK(host_fs_write(n, "MNOPQRSTUVWX", 12) == 12);
+   CHECK(host_fs_set_length(n, 3) && host_fs_size(n) == 3);
+   host_fs_seek(n, 9);
+   CHECK(host_fs_set_length(n, 9));
    host_fs_close(n);
    CHECK(size_on_disk(DIR_ "/rw.bin") == 9);
    /* the next write goes where the position was left, not past it */

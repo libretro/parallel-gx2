@@ -1183,6 +1183,11 @@ jobs:
         # CPUID and XGETBV as Windows builds read them
         run: CC=gcc EXE=.exe ./test/host_cpu/run_tests.sh
 
+      - name: "Virtual file system"
+        # host folders, bundles and archives through the C devices, a file
+        # cut while its writes are still buffered
+        run: CC=gcc CXX=g++ EXE=.exe ./test/fsc/run_tests.sh
+
       - name: "Address space"
         # VirtualAlloc and VirtualFree: a reservation released whole
         run: CC=gcc EXE=.exe ./test/host_mem/run_tests.sh

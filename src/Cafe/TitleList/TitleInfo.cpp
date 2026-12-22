@@ -1,5 +1,5 @@
 #include "TitleInfo.h"
-#include "Cafe/Filesystem/fscDeviceHostFS.h"
+#include "Cafe/Filesystem/fsc.h"
 #include "Cafe/Filesystem/WUHB/wuhb.h"
 #include "Cafe/Filesystem/FST/FST.h"
 #include "Common/FileStream.h"
