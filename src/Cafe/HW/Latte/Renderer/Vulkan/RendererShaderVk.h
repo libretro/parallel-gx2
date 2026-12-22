@@ -45,6 +45,10 @@ public:
 	static void Shutdown();
 
 	VkShaderModule& GetShaderModule() { return m_shader_module; }
+	// a vertex shader's motion variant for the upscaler (spirv_motion.h),
+	// VK_NULL_HANDLE where there is none; the location of its two outputs
+	VkShaderModule GetMotionModule() const { return m_motionModule; }
+	unsigned GetMotionLocation() const { return m_motionLocation; }
 
 	// The pipelines using this shader, which the pipeline cache's compile
 	// threads register concurrently while a title loads: no lock (one spinlock
@@ -80,6 +84,8 @@ private:
 	void FinishCompilation();
 
 	VkShaderModule m_shader_module = nullptr;
+	VkShaderModule m_motionModule = VK_NULL_HANDLE;
+	unsigned m_motionLocation = 0;
 
 	// No lock (a mutex and condition variable before): the state is atomic,
 	// DONE notifies one wake every waiter shares, and which of a compile

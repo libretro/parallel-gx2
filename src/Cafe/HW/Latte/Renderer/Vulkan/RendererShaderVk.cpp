@@ -1,3 +1,4 @@
+#include "util/spirv/spirv_motion.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
@@ -129,6 +130,8 @@ RendererShaderVk::~RendererShaderVk()
 
 	VkDevice vkDev = VulkanRenderer::GetInstance()->GetLogicalDevice();
 	vkDestroyShaderModule(vkDev, m_shader_module, nullptr);
+	if (m_motionModule)
+		vkDestroyShaderModule(vkDev, m_motionModule, nullptr);
 }
 
 void RendererShaderVk::Init()
@@ -162,6 +165,29 @@ void RendererShaderVk::CreateVkShaderModule(std::span<uint32> spirvBuffer)
 	VkResult result = vkCreateShaderModule(m_device, &createInfo, nullptr, &m_shader_module);
 	if (result != VK_SUCCESS)
 		ThrowShaderModuleError(result);
+
+	// the motion variant, where the upscaler's pass is there: made here, on
+	// a compile thread, in the thread's own room (grown to the largest
+	// module once), never where a frame is drawn
+	if (m_type == ShaderType::kVertex && vkr->GetMotionPass())
+	{
+		thread_local std::vector<uint32>* t_room;
+		std::vector<uint32>& t_variant = ThreadOwned(t_room);
+		const size_t room = SPIRV_MOTION_ROOM(spirvBuffer.size());
+		if (t_variant.size() < room)
+			t_variant.resize(room);
+		unsigned location = 0;
+		const size_t words = spirv_motion_variant(spirvBuffer.data(), spirvBuffer.size(), t_variant.data(), room, &location);
+		if (words)
+		{
+			VkShaderModuleCreateInfo motionInfo = createInfo;
+			motionInfo.codeSize = words * 4;
+			motionInfo.pCode = t_variant.data();
+			if (vkCreateShaderModule(m_device, &motionInfo, nullptr, &m_motionModule) != VK_SUCCESS)
+				m_motionModule = VK_NULL_HANDLE;
+			m_motionLocation = location;
+		}
+	}
 
 	// set debug name
 	if (vkr->IsDebugMarkersEnabled())

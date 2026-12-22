@@ -1,0 +1,3 @@
+# lavapipe and its LLVM keep a few allocations past vkDestroyDevice
+leak:libvulkan_lvp.so
+leak:libLLVM

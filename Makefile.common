@@ -70,6 +70,8 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/IOSU/fsa/fsa_path.c \
 	$(CORE_DIR)/src/util/helpers/size_blocks.c \
 	$(CORE_DIR)/src/util/spirv/spirv_writer.c \
+	$(CORE_DIR)/src/util/spirv/spirv_motion.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/upscaler.c \
 	$(CORE_DIR)/src/Cafe/IOSU/PDM/pdm_store.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_olv/olv_offline.c \
 	$(CORE_DIR)/src/Cemu/ncrypto/eticket.c \
@@ -418,6 +420,7 @@ ifeq ($(HAVE_OPENGL),1)
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/OpenGL/TextureReadbackGL.cpp
 endif
 ifeq ($(HAVE_VULKAN),1)
+   CORE_SOURCES_C += $(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Vulkan/vk_motion.c
    CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Vulkan/CachedFBOVk.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Vulkan/LatteTextureViewVk.cpp \

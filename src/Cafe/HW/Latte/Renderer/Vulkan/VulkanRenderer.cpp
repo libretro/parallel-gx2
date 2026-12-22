@@ -30,6 +30,8 @@
 #include "Cafe/TitleList/GameInfo.h"
 
 #include "Cafe/HW/Latte/Core/LatteTiming.h" // vsync control
+#include "Cafe/HW/Latte/Renderer/upscaler.h"
+#include "Cafe/HW/Latte/Renderer/Vulkan/vk_motion.h"
 
 #include <cstdint>
 
@@ -385,6 +387,7 @@ VulkanRenderer::VulkanRenderer(VkInstance instance, VkPhysicalDevice physDevice,
 	// Same init as normal constructor from here
 	m_state.currentViewport.width = 4;
 	m_state.currentViewport.height = 4;
+	m_state.baseViewport = m_state.currentViewport;
 	m_state.currentScissorRect.extent.width = 4;
 	m_state.currentScissorRect.extent.height = 4;
 
@@ -431,6 +434,19 @@ VulkanRenderer::VulkanRenderer(VkInstance instance, VkPhysicalDevice physDevice,
 	// on and a cache that does not have the title in it yet, that is every draw
 	// there is: a black screen that never fills in, for as long as the title
 	// runs.
+	// the upscaler's motion pass, where the frontend has an upscaler: before
+	// the shaders, whose vertex shaders get their motion variants as they
+	// compile (RendererShaderVk). Its history is written by vertex shaders.
+	if (upscaler_available())
+	{
+		VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+		vkGetPhysicalDeviceFeatures2(m_physicalDevice, &features);
+		if (features.features.vertexPipelineStoresAndAtomics && features.features.depthClamp)
+			m_motion = vk_motion_new(m_instance, m_physicalDevice, m_logicalDevice, vkGetInstanceProcAddr, 1u << 21);
+		if (m_motion)
+			upscaler_set_history(1u << 21);
+		cemuLog_log(LogType::Force, "Vulkan: temporal upscaler {}", m_motion ? "motion vectors on" : "has no motion vector pass");
+	}
 	RendererShaderVk::Init();                    // shaders
 	if (m_featureControl.deviceExtensions.graphics_pipeline_library)
 	{
@@ -1371,6 +1387,9 @@ void VulkanRenderer::Shutdown()
 	}
 	// and those made ahead that no draw took
 	PipelineCompiler::DropAhead();
+	// the motion pass (the device is idle)
+	vk_motion_free(m_motion);
+	m_motion = nullptr;
 
 	Renderer::Shutdown();
 	RendererShaderVk::Shutdown();
@@ -2626,6 +2645,14 @@ void VulkanRenderer::SwapBuffers(bool swapTV, bool swapDRC)
 		DrawLibretroCursor();
 		m_presentBlitCount = 0;
 	}
+	// the upscaler's frame ends with the TV's (upscaler.h): one that handed
+	// nothing over still chooses its scene and keeps its draws
+	if (m_motion && swapTV)
+	{
+		if (!m_motionSubmitted)
+			upscaler_end_frame();
+		Upscaler_BeginFrame();
+	}
 	SubmitCommandBuffer();
 
 	// The blit into the presentation image is on the queue now, ahead of
@@ -2762,6 +2789,15 @@ void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutpu
 			}
 
 			m_presentImageHasContent = true;
+			// the temporal upscaler takes the TV's picture where it is all the
+			// frontend is shown (upscaler.h)
+			if (!padView && m_motion)
+			{
+				sint32 tw, th;
+				baseTexture->GetEffectiveSize(tw, th, 0);
+				Upscaler_Present(baseTexture, !LibretroDRC_ShouldRenderScreen(true)
+					&& m_presentWidth == (uint32)tw && m_presentHeight == (uint32)th);
+			}
 			const std::array<int, 10> arrangement = LibretroDRC_Arrangement((int)m_presentWidth, (int)m_presentHeight);
 			const bool preservePrior = (arrangement == m_presentArrangement);
 			m_presentArrangement = arrangement;
@@ -2911,17 +2947,31 @@ void VulkanRenderer::renderTarget_setViewport(float x, float y, float width, flo
 	float vpNewWidth = width;
 	float vpNewHeight = -height;
 
-	if (m_state.currentViewport.x == vpNewX && m_state.currentViewport.y == vpNewY && m_state.currentViewport.width == vpNewWidth && m_state.currentViewport.height == vpNewHeight && m_state.currentViewport.minDepth == nearZ && m_state.currentViewport.maxDepth == farZ)
+	m_state.baseViewport.x = vpNewX;
+	m_state.baseViewport.y = vpNewY;
+	m_state.baseViewport.width = vpNewWidth;
+	m_state.baseViewport.height = vpNewHeight;
+	m_state.baseViewport.minDepth = nearZ;
+	m_state.baseViewport.maxDepth = farZ;
+	draw_setViewportJitter(m_state.viewportJittered);
+}
+
+// The game's viewport, moved by the upscaler's jitter for a draw of the
+// scene (upscaler.h): sub-pixel, in the pixels of the target, y down
+void VulkanRenderer::draw_setViewportJitter(bool jittered)
+{
+	VkViewport vp = m_state.baseViewport;
+	if (jittered)
+	{
+		float jx, jy;
+		upscaler_jitter(&jx, &jy);
+		vp.x += jx;
+		vp.y += jy;
+	}
+	m_state.viewportJittered = jittered;
+	if (m_state.currentViewport.x == vp.x && m_state.currentViewport.y == vp.y && m_state.currentViewport.width == vp.width && m_state.currentViewport.height == vp.height && m_state.currentViewport.minDepth == vp.minDepth && m_state.currentViewport.maxDepth == vp.maxDepth)
 		return; // viewport did not change
-
-	m_state.currentViewport.x = vpNewX;
-	m_state.currentViewport.y = vpNewY;
-	m_state.currentViewport.width = vpNewWidth;
-	m_state.currentViewport.height = vpNewHeight;
-
-	m_state.currentViewport.minDepth = nearZ;
-	m_state.currentViewport.maxDepth = farZ;
-
+	m_state.currentViewport = vp;
 	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &m_state.currentViewport);
 }
 
@@ -3366,6 +3416,7 @@ void VulkanRenderer::buffer_bindVertexBuffers(std::span<BindBufferParam> binding
 		if (m_state.currentVertexBinding[binding.index].offset == binding.bindOffset)
 			continue;
 		m_state.currentVertexBinding[binding.index].offset = binding.bindOffset;
+		m_state.currentVertexBinding[binding.index].buffer = buffer;
 		VkDeviceSize bindOffset = binding.bindOffset;
 		vkCmdBindVertexBuffers(m_state.currentCommandBuffer, binding.index, 1, &buffer, &bindOffset);
 	}
@@ -3375,6 +3426,7 @@ void VulkanRenderer::buffer_bindVertexStrideWorkaroundBuffer(VkBuffer fixedBuffe
 {
 	cemu_assert_debug(bufferIndex < Latte::GPU_LIMITS::NUM_VERTEX_BUFFERS);
 	m_state.currentVertexBinding[bufferIndex].offset = 0xFFFFFFFF;
+	m_state.currentVertexBinding[bufferIndex].buffer = fixedBuffer;
 	VkBuffer attrBuffer = fixedBuffer;
 	VkDeviceSize attrOffset = offset;
 	vkCmdBindVertexBuffers(m_state.currentCommandBuffer, bufferIndex, 1, &attrBuffer, &attrOffset);

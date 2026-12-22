@@ -334,6 +334,31 @@ test-dynstate:
     - make -C test/dynstate clean
     - VN_VALIDATE=1 ./test/dynstate/run_tests.sh
 
+# The temporal upscaler: its rules against a frontend of the test's, its
+# hand-offs between two threads, a vertex shader's motion variant, and the
+# motion vector pass on lavapipe; plain, under ASan + UBSan, under TSan, and
+# under the Khronos validation layer, where any error fails.
+test-upscaler:
+  stage: test
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-amd64-ubuntu:backports
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: normal
+    GIT_SUBMODULE_PATHS: dependencies/Vulkan-Headers
+    CC: gcc-12
+    VN_REQUIRE_DEVICE: "1"
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 vulkan-validationlayers spirv-tools
+  script:
+    - ./test/upscaler/run_tests.sh
+    - make -C test/upscaler clean
+    - SANITIZER=address,undefined ./test/upscaler/run_tests.sh
+    - make -C test/upscaler clean
+    - SANITIZER=thread ./test/upscaler/run_tests.sh
+    - make -C test/upscaler clean
+    - VN_VALIDATE=1 ./test/upscaler/run_tests.sh
+
 # Random R600 pixel shaders decompiled to GLSL for rslc and written as SPIR-V
 # directly, both drawn on lavapipe: every pixel the same, the same uniform
 # layout, the direct module shaped as rslc's and valid to spirv-val; plain,

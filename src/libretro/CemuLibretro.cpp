@@ -937,6 +937,7 @@ void libretro_gl_picture_size(int width, int height, bool padView)
 #endif
 
 #include "LibretroGraphicPacks.h"
+#include "Cafe/HW/Latte/Renderer/upscaler.h"
 
 // Screen layouts, in the shape melonDS DS uses: a handful of configured
 // layouts and one button that steps through them. The count and the layout in
@@ -5309,6 +5310,17 @@ static void libretro_create_renderer()
 				libretro_log(RETRO_LOG_INFO, "Got Vulkan HW render interface (device=%p queue=%p)\n",
 					(void*)s_vk_interface->device, (void*)s_vk_interface->queue);
 
+				// the frontend's temporal upscaler, before the renderer, which
+				// makes its motion vector pass where there is one (upscaler.h)
+				{
+					const struct retro_hw_render_upscaler_interface* upscaler = nullptr;
+					if (environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void*)&upscaler) && upscaler
+						&& upscaler->interface_version == RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION)
+						upscaler_set_interface(upscaler);
+					else
+						upscaler_set_interface(nullptr);
+				}
+
 				// Create VulkanRenderer using the shared device
 				auto vkRenderer = new VulkanRenderer(
 					s_vk_interface->instance,
@@ -5547,6 +5559,8 @@ static void libretro_context_destroy()
 	s_hw_render_initialized = false;
 	s_gl_frame_fbo = 0; // went with the context
 	s_frontend_context_gone = true;
+	// the upscaler's interface went with it
+	upscaler_set_interface(nullptr);
 
 	// Nothing is left to clean up here: the GPU thread gave the context its
 	// contents back on the way into the park, including the renderer itself.
@@ -5710,6 +5724,13 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 		// leaves the driver calling through freed memory.
 		s_hw_render.cache_context = true;
 		s_hw_render.debug_context = false;
+
+		// a frontend with a temporal upscaler makes the context for it: told
+		// so here, beside SET_HW_RENDER (the interface comes at context_reset)
+		{
+			const struct retro_hw_render_upscaler_interface* upscaler = nullptr;
+			environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void*)&upscaler);
+		}
 
 		if (environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &s_hw_render))
 		{
@@ -7302,6 +7323,8 @@ RETRO_API void retro_run()
 {
 	// an H.264 decoder the GPU was behind on tries again
 	H264::FrameTick();
+	// the upscaler's request, for the frames drawn from here (upscaler.h)
+	upscaler_poll();
 	// Cemu's notifications, the error viewer's text among them, from whatever
 	// thread they came from, to the frontend's messages here on its own
 	LatteOverlay_takeNotifications([](const char* text, sint32 durationMs) {
@@ -7575,6 +7598,8 @@ RETRO_API void retro_run()
 				s_vk_present_image.create_info.format = VK_FORMAT_R8G8B8A8_UNORM;
 				s_vk_present_image.create_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 
+				// the picture's depth and motion vectors, before the picture
+				upscaler_hand_over();
 				s_vk_interface->set_image(s_vk_interface->handle, &s_vk_present_image,
 					0, nullptr, VK_QUEUE_FAMILY_IGNORED);
 			}
@@ -7582,6 +7607,7 @@ RETRO_API void retro_run()
 		libretro_report_out_size();
 		libretro_send_video_views(libretro_out_width(), libretro_out_height());
 		video_cb(RETRO_HW_FRAME_BUFFER_VALID, libretro_out_width(), libretro_out_height(), 0);
+		upscaler_frame_shown(s_output_fps);
 		libretro_finish_run(profStart, profWaited, profTimedOut);
 		return;
 	}

@@ -1,0 +1,3 @@
+# lavapipe's own threads race among themselves inside the driver (not
+# instrumented): only races with a frame in it are let pass
+race:libvulkan_lvp.so

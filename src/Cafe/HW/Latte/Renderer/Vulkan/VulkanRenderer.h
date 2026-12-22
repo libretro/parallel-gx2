@@ -436,16 +436,23 @@ private:
 		VkViewport currentViewport{};
 		VkRect2D currentScissorRect{};
 
-		// vertex bindings
+		// vertex bindings (the buffer as well, for the upscaler's motion pass)
 		struct
 		{
 			uint32 offset;
+			VkBuffer buffer;
 		}currentVertexBinding[Latte::GPU_LIMITS::NUM_VERTEX_BUFFERS]{};
 
 		// index buffer
 		Renderer::INDEX_TYPE activeIndexType{};
 		uint32 activeIndexBufferIndex{};
 		uint32 activeIndexBufferOffset{};
+		VkBuffer activeIndexVkBuffer{};
+
+		// the viewport the game set, and whether the upscaler's jitter is
+		// added to it (upscaler.h)
+		VkViewport baseViewport{};
+		bool viewportJittered{false};
 
 		// polygon offset
 		uint32 prevPolygonFrontOffsetU32{ 0xFFFFFFFF };
@@ -600,6 +607,17 @@ private:
 		return true;
 	}
 
+public:
+	// The frontend's temporal upscaler (upscaler.h, vk_motion.h): its motion
+	// vector pass, made with the renderer where the frontend has an upscaler
+	struct vk_motion* GetMotionPass() const { return m_motion; }
+	// a frame begins: its scene draws are recorded from here
+	void Upscaler_BeginFrame();
+	// the TV's picture is scanned out (DrawBackbufferQuad): the pass is run
+	// and the frame's inputs handed over, where the picture is the scene's
+	void Upscaler_Present(LatteTextureVk* picture, bool tvAlone);
+private:
+
 	// drawcall emulation
 	PipelineInfo* draw_createGraphicsPipeline(uint32 indexCount);
 	PipelineInfo* draw_getOrCreateGraphicsPipeline(uint32 indexCount);
@@ -719,6 +737,13 @@ private:
 public:
 	class LatteTextureVk* m_libretroReadbackTexture = nullptr;
 	bool m_useExternalDevice = false;
+	struct vk_motion* m_motion{};
+	uint32 m_motionFrame{};
+	bool m_motionSubmitted{};
+	LatteTextureView* m_motionSceneView{}; // the scene's depth as this frame drew into it
+	void draw_upscalerDraw(uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR,
+		Renderer::INDEX_TYPE hostIndexType, uint32 hostIndexCount, uint32 indexMax, PipelineInfo* pipelineInfo);
+	void draw_setViewportJitter(bool jittered);
 	VkImage m_presentImage = VK_NULL_HANDLE;
 	VkDeviceMemory m_presentImageMemory = VK_NULL_HANDLE;
 	VkImageView m_presentImageView = VK_NULL_HANDLE;

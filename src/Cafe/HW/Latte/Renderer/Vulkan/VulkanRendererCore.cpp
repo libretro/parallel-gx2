@@ -7,6 +7,10 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineKey.h"
+#include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureViewVk.h"
+#include "Cafe/HW/Latte/Renderer/Vulkan/vk_motion.h"
+#include "Cafe/HW/Latte/Renderer/upscaler.h"
+#include "util/spirv/spirv_motion.h"
 
 #include "Cafe/HW/Latte/Core/LattePerformanceMonitor.h"
 #include "Cafe/HW/Latte/Core/LatteShader.h"
@@ -1593,6 +1597,7 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 			else
 				cemu_assert(false);
 			vkCmdBindIndexBuffer(m_state.currentCommandBuffer, indexReservation->vkBuffer, indexBufferOffset, vkType);
+			m_state.activeIndexVkBuffer = indexReservation->vkBuffer;
 		}
 	}
 
@@ -1705,6 +1710,9 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 		draw_prepareDynamicOffsetsForDescriptorSet(VulkanRendererConst::SHADER_STAGE_INDEX_GEOMETRY, dynamicOffsets, numDynOffsets, pipeline_info);
 		vkCmdBindDescriptorSets(m_state.currentCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vkObjPipeline->m_pipelineLayout, 2, 1, &geometryDS->m_vkObjDescriptorSet->descriptorSet, numDynOffsets, dynamicOffsets);
 	}
+	// the upscaler's jitter and motion vectors (upscaler.h)
+	if (m_motion)
+		draw_upscalerDraw(baseVertex, baseInstance, instanceCount, count, indexDataMPTR, hostIndexType, hostIndexCount, indexMax, pipeline_info);
 	// draw
 	if (hostIndexType != INDEX_TYPE::NONE)
 		vkCmdDrawIndexed(m_state.currentCommandBuffer, hostIndexCount, instanceCount, 0, baseVertex, baseInstance);
@@ -1778,6 +1786,7 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 			else
 				cemu_assert(false);
 			vkCmdBindIndexBuffer(m_state.currentCommandBuffer, indexReservation->vkBuffer, indexBufferOffset, vkType);
+			m_state.activeIndexVkBuffer = indexReservation->vkBuffer;
 		}
 	}
 
@@ -1946,6 +1955,9 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 		vkCmdBindDescriptorSets(m_state.currentCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vkObjPipeline->m_pipelineLayout, 2, 1, &geometryDS->m_vkObjDescriptorSet->descriptorSet, numDynOffsets, dynamicOffsets);
 	}
 
+	// the upscaler's jitter and motion vectors (upscaler.h)
+	if (m_motion)
+		draw_upscalerDraw(baseVertex, baseInstance, instanceCount, count, indexDataMPTR, hostIndexType, hostIndexCount, indexMax, pipeline_info);
 	// draw
 	if (hostIndexType != INDEX_TYPE::NONE)
 		vkCmdDrawIndexed(m_state.currentCommandBuffer, hostIndexCount, instanceCount, 0, baseVertex, baseInstance);
@@ -1988,6 +2000,7 @@ void VulkanRenderer::draw_updateVertexBuffersDirectAccess()
 		cemu_assert_debug(bufferAddress < 0x50000000);
 		VkBuffer attrBuffer = m_importedMem;
 		VkDeviceSize attrOffset = bufferAddress - m_importedMemBaseAddress;
+		m_state.currentVertexBinding[bufferIndex].buffer = attrBuffer;
 		vkCmdBindVertexBuffers(m_state.currentCommandBuffer, bufferIndex, 1, &attrBuffer, &attrOffset);
 	}
 }
@@ -2089,4 +2102,169 @@ void VulkanRenderer::debug_genericBarrier()
 		VK_ACCESS_MEMORY_WRITE_BIT;
 
 	vkCmdPipelineBarrier(m_state.currentCommandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
+}
+
+// --- the frontend's temporal upscaler (upscaler.h, vk_motion.h) -------------
+
+// A draw about to be made: jittered when it draws into the scene, and
+// recorded for the motion vector pass when its pipeline there is made
+void VulkanRenderer::draw_upscalerDraw(uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR,
+	Renderer::INDEX_TYPE hostIndexType, uint32 hostIndexCount, uint32 indexMax, PipelineInfo* pipelineInfo)
+{
+	LatteTextureView* depthView = m_state.activeFBO ? m_state.activeFBO->depthBuffer.texture : nullptr;
+	bool scene = false;
+	if (upscaler_active() && depthView)
+	{
+		sint32 w, h;
+		depthView->baseTexture->GetEffectiveSize(w, h, depthView->firstMip);
+		scene = upscaler_scene_draw((uint64)(uintptr_t)depthView->baseTexture, (unsigned)w, (unsigned)h);
+	}
+	if (scene != m_state.viewportJittered || scene)
+		draw_setViewportJitter(scene);
+	if (!scene)
+		return;
+	m_motionSceneView = depthView;
+	LatteDecompilerShader* vs = LatteSHRC_GetActiveVertexShader();
+	// what draws no surface of its own to the scene, or would repeat a
+	// stream write, stands still
+	if (!vs || vs->hasStreamoutBufferWrite || LatteSHRC_GetActiveGeometryShader() || pipelineInfo->geometryShaderVk
+		|| !pipelineInfo->vertexShaderVk || !pipelineInfo->vertexShaderVk->GetMotionModule() || !pipelineInfo->fetchShader)
+		return;
+	const LatteContextRegister& lcr = LatteGPUState.contextNew;
+	const bool indexed = hostIndexType != INDEX_TYPE::NONE;
+	const uint32 perInstance = indexed ? indexMax + 1 : count;
+	// the draw's signature: its shader, buffers and counts
+	uint64 sig = vs->baseHash * 0x9E3779B97F4A7C15ull ^ vs->auxHash;
+	sig = (sig ^ indexDataMPTR) * 0x100000001B3ull;
+	sig = (sig ^ ((uint64)count << 32 | instanceCount)) * 0x100000001B3ull;
+	for (uint32 i = 0; i < Latte::GPU_LIMITS::NUM_VERTEX_BUFFERS; i++)
+		sig = (sig ^ m_state.currentVertexBinding[i].offset) * 0x100000001B3ull;
+	uint32 first;
+	sint32 prev;
+	if (!upscaler_draw(sig, perInstance * instanceCount, &first, &prev))
+		return;
+
+	vk_motion_recipe recipe;
+	memset(&recipe, 0, sizeof(recipe));
+	recipe.vertex = pipelineInfo->vertexShaderVk->GetMotionModule();
+	recipe.location = pipelineInfo->vertexShaderVk->GetMotionLocation();
+	recipe.vertex_set = pipelineInfo->m_vkrObjPipeline->m_vertexDSL;
+	VulkanVertexInput input;
+	VulkanPipelineKey_VertexInput(*pipelineInfo->fetchShader, vs->resourceMapping.attributeMapping, lcr, input);
+	recipe.binding_count = std::min<uint32>(input.bindingCount, VK_MOTION_MAX_BINDINGS);
+	for (uint32 i = 0; i < recipe.binding_count; i++)
+		recipe.bindings[i] = {input.bindings[i].binding, input.bindings[i].stride, input.bindings[i].inputRate};
+	recipe.attribute_count = std::min<uint32>(input.attributeCount, VK_MOTION_MAX_ATTRIBUTES);
+	for (uint32 i = 0; i < recipe.attribute_count; i++)
+		recipe.attributes[i] = {input.attributes[i].location, input.attributes[i].binding, input.attributes[i].format, input.attributes[i].offset};
+	const VulkanInputAssembly ia = VulkanPipelineKey_InputAssembly(static_cast<Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE>(lcr.VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE()));
+	recipe.topology = ia.topology;
+	recipe.restart = ia.primitiveRestartEnable;
+	const VulkanDepthStencilCull dsc = VulkanPipelineKey_DepthStencilCull(lcr);
+	recipe.cull = dsc.cullMode;
+	recipe.front = dsc.frontFace;
+	recipe.depth_test = dsc.depthTestEnable;
+	recipe.depth_op = dsc.depthCompareOp;
+	recipe.depth_format = static_cast<LatteTextureVk*>(depthView->baseTexture)->GetFormat();
+	VkPipelineLayout layout = VK_NULL_HANDLE;
+	const VkPipeline pipeline = vk_motion_pipeline(m_motion, &recipe, &layout);
+	if (!pipeline)
+		return; // made on the pass's thread: this draw stands still meanwhile
+
+	vk_motion_draw draw;
+	memset(&draw, 0, sizeof(draw));
+	draw.pipeline = pipeline;
+	draw.layout = layout;
+	if (m_state.activeVertexDS)
+	{
+		uint32 offsets[17 * 2];
+		sint32 n = 0;
+		draw_prepareDynamicOffsetsForDescriptorSet(VulkanRendererConst::SHADER_STAGE_INDEX_VERTEX, offsets, n, pipelineInfo);
+		if (n > VK_MOTION_MAX_OFFSETS)
+			return;
+		draw.vertex_set = m_state.activeVertexDS->m_vkObjDescriptorSet->descriptorSet;
+		draw.offset_count = (uint32)n;
+		memcpy(draw.offsets, offsets, n * sizeof(uint32));
+	}
+	for (uint32 i = 0; i < recipe.binding_count; i++)
+	{
+		const uint32 b = recipe.bindings[i].binding;
+		if (b >= VK_MOTION_MAX_BINDINGS || !m_state.currentVertexBinding[b].buffer)
+			return;
+		draw.buffer_mask |= 1u << b;
+		draw.buffers[b] = m_state.currentVertexBinding[b].buffer;
+		draw.buffer_offsets[b] = m_state.currentVertexBinding[b].offset;
+	}
+	if (indexed)
+	{
+		draw.index_buffer = m_state.activeIndexVkBuffer;
+		draw.index_offset = m_state.activeIndexBufferOffset;
+		draw.index_type = m_state.activeIndexType == INDEX_TYPE::U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
+		draw.count = hostIndexCount;
+	}
+	else
+		draw.count = count;
+	draw.instances = instanceCount;
+	draw.first_vertex_or_base = baseVertex;
+	draw.first_instance = baseInstance;
+	draw.viewport = m_state.currentViewport;
+	draw.scissor = m_state.currentScissorRect;
+	spirv_motion_push push{};
+	push.first = first;
+	push.prev = prev;
+	push.base_vertex = (sint32)baseVertex;
+	push.base_instance = (sint32)baseInstance;
+	push.per_instance = perInstance;
+	static_assert(sizeof(push) == sizeof(draw.push), "the push constants as the pass pushes them");
+	memcpy(draw.push, &push, sizeof(push));
+	vk_motion_record(m_motion, &draw);
+}
+
+void VulkanRenderer::Upscaler_BeginFrame()
+{
+	if (!m_motion)
+		return;
+	upscaler_begin_frame();
+	vk_motion_begin_frame(m_motion);
+	m_motionSubmitted = false;
+	m_motionSceneView = nullptr;
+}
+
+void VulkanRenderer::Upscaler_Present(LatteTextureVk* picture, bool tvAlone)
+{
+	if (!m_motion || !upscaler_active() || m_motionSubmitted)
+		return;
+	sint32 w, h;
+	picture->GetEffectiveSize(w, h, 0);
+	upscaler_scanned_out((unsigned)w, (unsigned)h);
+	// the scene's depth, the picture's size: the frame goes to the upscaler
+	// with its vectors; any other picture (both screens, a scene of another
+	// size, none yet) goes as it is
+	// (the view this frame's scene draws used: drawn into, so alive)
+	LatteTextureViewVk* view = (LatteTextureViewVk*)m_motionSceneView;
+	if (!tvAlone || !view)
+		return;
+	LatteTextureVk* depth = (LatteTextureVk*)view->baseTexture;
+	sint32 dw, dh;
+	depth->GetEffectiveSize(dw, dh, view->firstMip);
+	if (dw != w || dh != h)
+		return;
+	draw_endRenderPass();
+	VKRObjectTexture* obj = depth->GetImageObj();
+	obj->flagForCurrentCommandBuffer();
+	struct retro_hw_upscaler_image vectors, depthImage;
+	if (!vk_motion_run(m_motion, m_state.currentCommandBuffer, obj->m_image, view->GetViewRGBA()->m_textureImageView,
+			obj->m_format, obj->m_imageAspect, (uint32)w, (uint32)h, m_motionFrame++ % 3, &vectors, &depthImage))
+		return;
+	// what the pass bound is not what the renderer remembers binding: the
+	// next draw binds its own again, its dynamic state with its pipeline
+	m_state.currentPipeline = VK_NULL_HANDLE;
+	for (auto& binding : m_state.currentVertexBinding)
+		binding.offset = 0xFFFFFFFF;
+	m_state.activeIndexBufferOffset = 0xFFFFFFFF;
+	m_state.descriptorSetsChanged = true;
+	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &m_state.currentViewport);
+	vkCmdSetScissor(m_state.currentCommandBuffer, 0, 1, &m_state.currentScissorRect);
+	upscaler_submit(&vectors, &depthImage, 0);
+	m_motionSubmitted = true;
 }

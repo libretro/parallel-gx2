@@ -305,6 +305,24 @@ jobs:
           make -C test/dynstate clean
           VN_REQUIRE_DEVICE=1 VN_VALIDATE=1 ./test/dynstate/run_tests.sh
 
+      - name: "Temporal upscaler"
+        # the request, jitter, scene and draw matching against a frontend of
+        # the test's, its hand-offs between two threads, a vertex shader's
+        # motion variant valid to spirv-val, and the motion vector pass on
+        # lavapipe: a quad moved between two frames gets its move in pixels;
+        # plain, under ASan + UBSan, under TSan, and under the Khronos
+        # validation layer, where any error fails
+        run: |
+          git submodule update --init --depth 1 dependencies/Vulkan-Headers
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-validationlayers spirv-tools
+          VN_REQUIRE_DEVICE=1 ./test/upscaler/run_tests.sh
+          make -C test/upscaler clean
+          VN_REQUIRE_DEVICE=1 SANITIZER=address,undefined ./test/upscaler/run_tests.sh
+          make -C test/upscaler clean
+          VN_REQUIRE_DEVICE=1 SANITIZER=thread ./test/upscaler/run_tests.sh
+          make -C test/upscaler clean
+          VN_REQUIRE_DEVICE=1 VN_VALIDATE=1 ./test/upscaler/run_tests.sh
+
       - name: "Shader decompiler, GLSL and direct SPIR-V"
         # random R600 pixel shaders decompiled to GLSL for rslc and written as
         # SPIR-V directly, both drawn on lavapipe: every pixel the same, the
@@ -1206,6 +1224,10 @@ jobs:
         # ending with its storage freed (LatteDecompiler_ReleaseThread):
         # MinGW runs a thread_local's destructor on storage already freed
         run: CC=gcc CXX=g++ DECOMPILER_TOGETHER_ONLY=1 DECOMPILER_COUNT=30 EXE=.exe ./test/decompiler/run_tests.sh
+
+      - name: "Temporal upscaler"
+        # its rules and hand-offs on Windows' own threads (no device here)
+        run: CC=gcc EXE=.exe ./test/upscaler/run_tests.sh
 
       - name: "Direct3D shaders"
         # the decompiler's stages compiled by rslc to DXBC and DXIL and made
