@@ -4,48 +4,117 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/HW/Espresso/PPCState.h"
 #include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
+#include "Common/version.h"
 #include "ExceptionHandler.h"
+#include "Breadcrumb.h"
+#include "crash_handler.h"
 
-bool crashLogCreated = false;
+#if defined(__GNUC__) && !BOOST_OS_WINDOWS
+#include <cxxabi.h>
+#endif
+
+// The host side of a crash is C (crash_handler.c); what it reports of the
+// emulator comes from here, through its hooks.
 
 bool CrashLog_Create()
 {
-    if (crashLogCreated)
-        return false; // only create one crashlog
-    crashLogCreated = true;
-    cemuLog_createLogFile(true);
-    CrashLog_SetOutputChannels(true, true);
-    return true;
+	return crash_log_begin();
 }
-
-static bool s_writeToStdErr{true};
-static bool s_writeToLogTxt{true};
 
 void CrashLog_SetOutputChannels(bool writeToStdErr, bool writeToLogTxt)
 {
-    s_writeToStdErr = writeToStdErr;
-    s_writeToLogTxt = writeToLogTxt;
+	crash_log_channels(writeToStdErr, writeToLogTxt);
 }
 
 // outputs to both stderr and log.txt
 void CrashLog_WriteLine(std::string_view text, bool newLine)
 {
-    if(s_writeToLogTxt)
-        cemuLog_writeLineToLog(text, false, newLine);
-    if(s_writeToStdErr)
-    {
-        fwrite(text.data(), sizeof(char), text.size(), stderr);
-        if(newLine)
-            fwrite("\n", sizeof(char), 1, stderr);
-    }
+	crash_log_write(text.data(), text.size(), newLine);
 }
 
 void CrashLog_WriteHeader(const char* header)
 {
-    CrashLog_WriteLine("-----------------------------------------");
-    CrashLog_WriteLine("   ", false);
-    CrashLog_WriteLine(header);
-    CrashLog_WriteLine("-----------------------------------------");
+	crash_log_header(header);
+}
+
+// Written before the host backtrace, which can fault and take the rest of
+// the report with it: on a crash out of emulated code, this says where.
+static void ExceptionHandler_GuestBrief()
+{
+	if (PPCInterpreter_t* hCPU = PPCInterpreter_getCurrentInstance())
+		crash_log_printf("guest: IP %08x LR %08x", hCPU->instructionPointer, (uint32)hCPU->spr.LR);
+	else
+		crash_log_line("guest: no PPC instance on this thread");
+}
+
+static const char* ExceptionHandler_Breadcrumb()
+{
+	return Breadcrumb::t_current;
+}
+
+static bool ExceptionHandler_DescribeFault(uintptr_t address, char* out, size_t size)
+{
+	PPCRecLookupTableFault fault;
+	if (!PPCRecompiler_lookupTableFaultInfo(address, fault))
+		return false;
+	snprintf(out, size, "that is the recompiler lookup table entry for guest address %08x, in a block that is %s",
+		fault.ppcAddress, fault.blockReserved ? "mapped" : "NOT mapped");
+	return true;
+}
+
+static bool ExceptionHandler_Demangle(const char* symbol, char* out, size_t size)
+{
+#if defined(__GNUC__) && !BOOST_OS_WINDOWS
+	int status = -1;
+	char* name = abi::__cxa_demangle(symbol, nullptr, nullptr, &status);
+	if (!name || status != 0)
+	{
+		free(name);
+		return false;
+	}
+	snprintf(out, size, "%s", name);
+	free(name);
+	return true;
+#else
+	return false;
+#endif
+}
+
+static int ExceptionHandler_DumpMode()
+{
+	const CrashDump mode = GetConfig().crash_dump;
+#if BOOST_OS_WINDOWS
+	return mode == CrashDump::Full ? 2 : mode == CrashDump::Lite ? 1 : 0;
+#else
+	return mode == CrashDump::Enabled ? 1 : 0;
+#endif
+}
+
+void ExceptionHandler_Init()
+{
+	crash_hooks_t hooks{};
+	hooks.guest_brief = ExceptionHandler_GuestBrief;
+	hooks.report = ExceptionHandler_LogGeneralInfo;
+	hooks.breadcrumb = ExceptionHandler_Breadcrumb;
+	hooks.describe_fault = ExceptionHandler_DescribeFault;
+	hooks.dump_mode = ExceptionHandler_DumpMode;
+	hooks.demangle = ExceptionHandler_Demangle;
+	crash_handler_set_hooks(&hooks);
+	// the paths now, so the way out builds none
+	crash_handler_set_paths(_pathToUtf8(cemuLog_GetLogFilePath()).c_str(),
+		_pathToUtf8(ActiveSettings::GetUserDataPath("crashdump")).c_str());
+	crash_handler_set_build_name(BUILD_VERSION_WITH_NAME_STRING);
+	crash_handler_init();
+}
+
+void ExceptionHandler_Shutdown()
+{
+	crash_handler_shutdown();
+}
+
+void ExceptionHandler_HandCrashesToPrevious()
+{
+	crash_handler_hand_to_previous();
 }
 
 void ExceptionHandler_LogGeneralInfo()

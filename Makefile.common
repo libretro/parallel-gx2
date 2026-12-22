@@ -93,6 +93,7 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/util/highresolutiontimer/hr_timer.c \
 	$(CORE_DIR)/src/util/VirtualHeap/virtual_heap.c \
 	$(CORE_DIR)/src/Common/host_cpu.c \
+	$(CORE_DIR)/src/Common/ExceptionHandler/crash_handler.c \
 	$(CORE_DIR)/src/util/helpers/thread_end.c \
 	$(CORE_DIR)/src/libretro/libretro_mic.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/fsa_clients.c \
@@ -395,23 +396,21 @@ CORE_SOURCES_CXX += $(GRAPHIC_PACKS_C)
 
 ifeq ($(OS_WIN),1)
    CORE_SOURCES_CXX += \
-	$(SRC_DIR)/Common/ExceptionHandler/ExceptionHandler_win32.cpp \
 	$(SRC_DIR)/util/Fiber/FiberWin.cpp \
 	$(SRC_DIR)/util/MemMapper/MemMapperWin.cpp
 else
    CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Common/unix/platform.cpp \
-	$(CORE_DIR)/src/Common/ExceptionHandler/ExceptionHandler_posix.cpp \
 	$(CORE_DIR)/src/util/MemMapper/MemMapperUnix.cpp
 endif
 ifeq ($(OS_LINUX),1)
+   CORE_SOURCES_C += $(CORE_DIR)/src/Common/ExceptionHandler/elf_symbols.c
    CORE_SOURCES_CXX += \
-	$(CORE_DIR)/src/Common/ExceptionHandler/ELFSymbolTable.cpp \
 	$(CORE_DIR)/src/util/Fiber/FiberUnix.cpp
 endif
 ifeq ($(OS_ANDROID),1)
+   CORE_SOURCES_C += $(CORE_DIR)/src/Common/ExceptionHandler/elf_symbols.c
    CORE_SOURCES_CXX += \
-	$(CORE_DIR)/src/Common/ExceptionHandler/ELFSymbolTable.cpp \
 	$(SRC_DIR)/util/Fiber/FiberAndroid.cpp
 endif
 ifeq ($(OS_APPLE),1)

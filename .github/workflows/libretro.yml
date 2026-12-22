@@ -897,6 +897,17 @@ jobs:
           ./test/host_cpu/run_tests.sh
           make -C test/host_cpu clean
           SANITIZER=address,undefined ./test/host_cpu/run_tests.sh
+      - name: "Crash handler"
+        # the C (C89) a crash is reported in: maps lines, backtrace frames,
+        # symbol tables that lie, and crashes in child processes reported
+        # and then ended, handed on or left to dump; plain, under ASan +
+        # UBSan and under TSan, which names any call a handler may not make
+        run: |
+          ./test/crash_handler/run_tests.sh
+          make -C test/crash_handler clean
+          SANITIZER=address,undefined ./test/crash_handler/run_tests.sh
+          make -C test/crash_handler clean
+          SANITIZER=thread ./test/crash_handler/run_tests.sh
       - name: "HLE call table"
         # threads registering the same calls at once each get an index whose
         # entry is that call, and the same one again after: the stubs
@@ -1162,6 +1173,11 @@ jobs:
       - name: "Host processor"
         # CPUID and XGETBV as Windows builds read them
         run: CC=gcc EXE=.exe ./test/host_cpu/run_tests.sh
+
+      - name: "Crash handler"
+        # a crash reported by the unhandled exception filter, with and
+        # without a minidump and the log copied beside it
+        run: CC=gcc EXE=.exe ./test/crash_handler/run_tests.sh
 
       - name: "Pixel shaders decompiled ahead"
         # the hand-over and the read ahead on Windows' own threads
