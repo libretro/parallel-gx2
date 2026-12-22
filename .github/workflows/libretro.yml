@@ -854,6 +854,16 @@ jobs:
           SANITIZER=address,undefined ./test/use_gate/run_tests.sh
           make -C test/use_gate clean
           SANITIZER=thread ./test/use_gate/run_tests.sh
+      - name: "log.txt"
+        # the C (C89) log.txt is written through: lines from eight threads
+        # whole and all there while the file is closed and opened under
+        # them; plain, under ASan + UBSan and under TSan
+        run: |
+          ./test/log_sink/run_tests.sh
+          make -C test/log_sink clean
+          SANITIZER=address,undefined ./test/log_sink/run_tests.sh
+          make -C test/log_sink clean
+          SANITIZER=thread ./test/log_sink/run_tests.sh
       - name: "HLE call table"
         # threads registering the same calls at once each get an index whose
         # entry is that call, and the same one again after: the stubs
@@ -1106,6 +1116,11 @@ jobs:
         # on Windows' own threads, where MinGW frees a thread_local's
         # storage before its destructor runs (thread_end.h)
         run: CC=gcc CXX=g++ EXE=.exe ./test/thread_end/run_tests.sh
+
+      - name: "log.txt"
+        # written in place through Windows' own file calls, from eight
+        # threads while it is closed and opened
+        run: CC=gcc EXE=.exe ./test/log_sink/run_tests.sh
 
       - name: "Pixel shaders decompiled ahead"
         # the hand-over and the read ahead on Windows' own threads

@@ -18,7 +18,7 @@
 # games make (100 ms each), and nim's waits for the accounts and its package
 # list (500 and 200 ms) - all asleep on an EventWake until notified.
 #
-# And the log: log.txt is written without a lock (LogFileSink.h), so no
+# And the log: log.txt is written without a lock (log_sink.c), so no
 # thread that logs - the GPU thread, the emulated CPU's, a crash handler -
 # queues on a mutex for it, or waits on one a crashed thread holds.
 #
@@ -143,7 +143,7 @@ fi
 if [ "$(pp src/Cafe/IOSU/nn/boss/boss_service.cpp | grep -c 'm_state.store(')" != 1 ]; then
 	echo "boss_service.cpp: a task changes state without notifying"; fail=1
 fi
-for f in src/Cemu/Logging/CemuLogging.cpp src/Cemu/Logging/LogFileSink.h \
+for f in src/Cemu/Logging/CemuLogging.cpp src/Cemu/Logging/log_sink.c \
 	src/libretro/LibretroVkQueue.cpp src/libretro/LibretroVkQueue.h \
 	src/util/helpers/SeqlockValue.h src/util/helpers/MpscList.h \
 	src/audio/AudioDevicesGate.h src/audio/IAudioAPI.h src/audio/IAudioAPI.cpp \

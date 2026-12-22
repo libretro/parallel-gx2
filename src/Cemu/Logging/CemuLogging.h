@@ -91,7 +91,13 @@ bool cemuLog_log(LogType type, fmt::format_string<TArgs...> formatStr, TArgs&&..
 	if (!cemuLog_isLoggingEnabled(type))
 		return false;
 
-	cemuLog_log(type, fmt::format(formatStr, std::forward<TArgs>(args)...));
+	// formatted on the stack; only a longer line than fits takes a string
+	char line[1024];
+	const auto r = fmt::format_to_n(line, sizeof(line), formatStr, std::forward<TArgs>(args)...);
+	if (r.size <= sizeof(line))
+		cemuLog_log(type, std::string_view(line, r.size));
+	else
+		cemuLog_log(type, fmt::format(formatStr, std::forward<TArgs>(args)...));
 
 	return true;
 }

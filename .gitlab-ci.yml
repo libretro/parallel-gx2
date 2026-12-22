@@ -1163,6 +1163,22 @@ test-use-gate:
     - make -C test/use_gate clean
     - SANITIZER=thread ./test/use_gate/run_tests.sh
 
+# The C (C89) log.txt is written through, from many threads while the file
+# is closed and opened.
+test-log-sink:
+  stage: test
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-amd64-ubuntu:backports
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    CC: gcc-12
+  script:
+    - ./test/log_sink/run_tests.sh
+    - make -C test/log_sink clean
+    - SANITIZER=address,undefined ./test/log_sink/run_tests.sh
+    - make -C test/log_sink clean
+    - SANITIZER=thread ./test/log_sink/run_tests.sh
+
 # Threads registering the same HLE calls at once each get an index whose
 # entry is that call; the stubs RPLLoader_MakePPCCallable hands out stand on it.
 test-hle-table:

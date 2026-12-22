@@ -16,9 +16,6 @@
 //    the last of many workers out wakes the shutdown wait, a bounded wait
 //    comes back by its deadline, a daemon with nothing to run sleeps until a
 //    task is made ready or it is stopped;
-//  - log.txt's lock-free sink: lines written from many threads at once come
-//    out whole and all there, and switching the file off and on under them
-//    never closes a handle a write is still using;
 //  - SeqlockValue (the GamePad's motion, retro_run to the guest): a reader
 //    never sees half of one sample and half of another;
 //  - MpscList (the GamePad's rumble requests, the guest to retro_run): every
@@ -92,7 +89,6 @@
 #include "Cafe/HW/Latte/Core/LatteGpuWake.h"
 #include "util/helpers/ThreadStartedFlag.h"
 #include "util/helpers/EventWake.h"
-#include "Cemu/Logging/LogFileSink.h"
 #include "util/helpers/SeqlockValue.h"
 #include "util/helpers/MpscList.h"
 #include "libretro/LibretroVkQueue.h"
@@ -115,7 +111,6 @@
 #include <set>
 #include "libretro.h"
 #include "libretro_vulkan.h"
-#include <fstream>
 #include <string>
 #include "libretro/LibretroAudioRing.h"
 
@@ -490,94 +485,6 @@ static void TestEventWake()
 		daemon.join();
 		CHECK(ran.load() == 100);
 	}
-}
-
-// --- log.txt ------------------------------------------------------------
-
-static std::string LogTestLine(int thread, int seq)
-{
-	// long enough that a torn write would show
-	std::string line = "T" + std::to_string(thread) + ":" + std::to_string(seq) + ":";
-	line.append(200 + (seq % 50), char('a' + thread));
-	line.push_back('\n');
-	return line;
-}
-
-static bool LogTestLineWhole(const std::string& line)
-{
-	int thread, seq;
-	if (std::sscanf(line.c_str(), "T%d:%d:", &thread, &seq) != 2)
-		return false;
-	return line + "\n" == LogTestLine(thread, seq);
-}
-
-static void TestLogFileSink()
-{
-	// a name of its own: two runs at once do not write the same file
-	const auto path = std::filesystem::temp_directory_path() / ("handoff_log_test_" + std::to_string(std::random_device{}()) + ".txt");
-	constexpr int kThreads = 8, kLines = 2000;
-	// All on: every line there, each whole
-	{
-		LogFileSink sink;
-		CHECK(sink.Open(path));
-		std::vector<std::thread> writers;
-		for (int t = 0; t < kThreads; t++)
-			writers.emplace_back([&sink, t] {
-				for (int i = 0; i < kLines; i++)
-				{
-					const std::string line = LogTestLine(t, i);
-					sink.Write(line.data(), line.size());
-				}
-			});
-		for (auto& w : writers)
-			w.join();
-		sink.Close();
-		std::ifstream in(path, std::ios::binary);
-		std::string line;
-		int count = 0;
-		bool whole = true;
-		while (std::getline(in, line))
-		{
-			whole = whole && LogTestLineWhole(line);
-			count++;
-		}
-		CHECK(whole);
-		CHECK(count == kThreads * kLines);
-	}
-	// Switched off and on while they write: no write lands on a closed handle
-	// (TSan and the OS would say), and what is there is whole
-	{
-		LogFileSink sink;
-		CHECK(sink.Open(path));
-		std::atomic_bool stop{false};
-		std::vector<std::thread> writers;
-		for (int t = 0; t < kThreads; t++)
-			writers.emplace_back([&sink, &stop, t] {
-				for (int i = 0; !stop.load(); i++)
-				{
-					const std::string line = LogTestLine(t, i % 100000);
-					sink.Write(line.data(), line.size());
-				}
-			});
-		for (int round = 0; round < 200; round++)
-		{
-			sink.Close();
-			CHECK(!sink.IsOpen());
-			CHECK(sink.Open(path));
-		}
-		stop.store(true);
-		for (auto& w : writers)
-			w.join();
-		sink.Close();
-		std::ifstream in(path, std::ios::binary);
-		std::string line;
-		bool whole = true;
-		while (std::getline(in, line))
-			whole = whole && LogTestLineWhole(line);
-		CHECK(whole);
-	}
-	std::error_code ec;
-	std::filesystem::remove(path, ec);
 }
 
 // --- input and rumble handoffs -------------------------------------------
@@ -2213,7 +2120,6 @@ int main()
 	TestGpuRingIdleWait();
 	TestThreadStartedFlag();
 	TestEventWake();
-	TestLogFileSink();
 	TestSeqlockValue();
 	TestMpscList();
 	TestFixedList();
