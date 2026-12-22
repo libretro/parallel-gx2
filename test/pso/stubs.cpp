@@ -16,12 +16,6 @@ void SetThreadName(const char* name)
 {
 }
 
-#ifndef _WIN32
-uint32_t GetTickCount()
-{
-	return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-#endif
 
 // the replayed draws' fetch shaders are the gate's own; none is in a cache
 LatteFetchShader::~LatteFetchShader()

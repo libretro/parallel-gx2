@@ -52,6 +52,15 @@ static void Entry(void* param)
 	}
 }
 
+// another entry and argument, as the next guest thread brings
+static int s_otherEntries = 0;
+static void OtherEntry(void* param)
+{
+	s_otherEntries += *(int*)param;
+	for (;;)
+		Fiber::Switch(*s_state.main);
+}
+
 int main()
 {
 	// a thread with no fiber prepared has no fiber data
@@ -79,6 +88,14 @@ int main()
 		CHECK(s_state.seenGeneration == round);
 		CHECK(s_state.switches == before + 2);
 		CHECK(s_state.privateDataSeen);
+	}
+	// started over at another entry, with another argument
+	{
+		int seven = 7;
+		s_state.fiber->Restart(OtherEntry, &seven);
+		Fiber::Switch(*s_state.fiber);
+		CHECK(s_otherEntries == 7);
+		CHECK(s_state.entries == 2001);
 	}
 	CHECK(Fiber::TryGetFiberPrivateData() == nullptr);
 	delete s_state.fiber;

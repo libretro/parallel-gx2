@@ -16,10 +16,18 @@ ifneq (,$(findstring mingw,$(CXX)))
    LIBS := -Wl,--wrap=malloc -Wl,--wrap=free -static -lws2_32
    EXE := .exe
 endif
+CC ?= gcc
+ifneq (,$(findstring mingw,$(CXX)))
+   CC := $(subst g++,gcc,$(CXX))
+endif
 SRCS := nsysnet_test.cpp stubs.cpp $(SRC)/Cafe/OS/libs/nsysnet/nsysnet.cpp
+# GetTickCount, over the core's clock
+C_SRCS := $(SRC)/util/highresolutiontimer/hr_timer.c
 
-nsysnet_test$(EXE): $(SRCS)
-	$(CXX) $(FLAGS) -std=gnu++20 $(SRCS) $(LIBS) -o $@
+nsysnet_test$(EXE): $(SRCS) $(C_SRCS)
+	$(CC) $(filter-out -include $(SRC)/Common/precompiled.h,$(FLAGS)) -c $(C_SRCS) -o hr_timer.o
+	$(CXX) $(FLAGS) -std=gnu++20 $(SRCS) hr_timer.o $(LIBS) -o $@
+	rm -f hr_timer.o
 
 clean:
 	rm -f nsysnet_test nsysnet_test.exe

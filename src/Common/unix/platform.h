@@ -27,8 +27,12 @@ inline uint32_t GetExceptionError()
 #undef Success
 #undef ClientMessage
 
-// placeholder
-uint32_t GetTickCount();
+// milliseconds of the host's monotonic clock, wrapping as Windows' does
+#include "util/highresolutiontimer/hr_timer.h"
+inline uint32_t GetTickCount()
+{
+	return (uint32_t)(hr_timer_ticks_to_us(hr_timer_now()) / 1000);
+}
 
 // strcpy_s and strcat_s implementations
 template<size_t N> 

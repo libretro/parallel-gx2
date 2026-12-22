@@ -34,6 +34,3 @@ namespace coreinit
 	sint32 __gh_get_errno() { return 0; }
 	void __gh_set_errno(sint32) {}
 }
-#if !BOOST_OS_WINDOWS
-uint32_t GetTickCount() { return 0; }
-#endif

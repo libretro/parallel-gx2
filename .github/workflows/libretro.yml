@@ -908,6 +908,15 @@ jobs:
           SANITIZER=address,undefined ./test/crash_handler/run_tests.sh
           make -C test/crash_handler clean
           SANITIZER=thread ./test/crash_handler/run_tests.sh
+      - name: "Address space"
+        # the C (C89) guest memory and the recompiler's tables are reserved
+        # and committed through: pages written, given back, failures as
+        # NULL, and reservations given back for good; plain and under ASan +
+        # UBSan
+        run: |
+          ./test/host_mem/run_tests.sh
+          make -C test/host_mem clean
+          SANITIZER=address,undefined ./test/host_mem/run_tests.sh
       - name: "HLE call table"
         # threads registering the same calls at once each get an index whose
         # entry is that call, and the same one again after: the stubs
@@ -1173,6 +1182,10 @@ jobs:
       - name: "Host processor"
         # CPUID and XGETBV as Windows builds read them
         run: CC=gcc EXE=.exe ./test/host_cpu/run_tests.sh
+
+      - name: "Address space"
+        # VirtualAlloc and VirtualFree: a reservation released whole
+        run: CC=gcc EXE=.exe ./test/host_mem/run_tests.sh
 
       - name: "Crash handler"
         # a crash reported by the unhandled exception filter, with and

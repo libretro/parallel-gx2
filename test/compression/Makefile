@@ -32,6 +32,8 @@ LRC_SRCS := $(LRC)/encodings/encoding_deflate.c $(LRC)/encodings/encoding_crc32.
 	$(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c $(SRC)/util/helpers/thread_end.c
 include ../file_io.mk
 LRC_SRCS += $(FILE_IO_C)
+# GetTickCount, over the core's clock
+LRC_SRCS += $(SRC)/util/highresolutiontimer/hr_timer.c
 FLAGS += $(FILE_IO_FLAGS)
 CXX_SRCS := compression_test.cpp \
 	$(SRC)/Cafe/OS/libs/zlib125/zlib125_stream.cpp \

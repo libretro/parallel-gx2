@@ -17,10 +17,18 @@ ifneq (,$(findstring mingw,$(CXX)))
    LIBS := -static
    EXE := .exe
 endif
+CC ?= gcc
+ifneq (,$(findstring mingw,$(CXX)))
+   CC := $(subst g++,gcc,$(CXX))
+endif
 SRCS := mmio_test.cpp stubs.cpp $(SRC)/Cafe/HW/MMU/MMU.cpp
+# the address space MMU.cpp reserves through
+C_SRCS := $(SRC)/util/MemMapper/host_mem.c
 
-mmio_test$(EXE): $(SRCS) $(SRC)/Cafe/HW/MMU/MMU.h
-	$(CXX) $(FLAGS) -std=gnu++20 $(SRCS) $(LIBS) -o $@
+mmio_test$(EXE): $(SRCS) $(C_SRCS) $(SRC)/Cafe/HW/MMU/MMU.h
+	$(CC) -O1 -g -I$(SRC) -I$(LRC)/include $(if $(SANITIZER),-fsanitize=$(SANITIZER)) -c $(C_SRCS) -o host_mem.o
+	$(CXX) $(FLAGS) -std=gnu++20 $(SRCS) host_mem.o $(LIBS) -o $@
+	rm -f host_mem.o
 
 clean:
 	rm -f mmio_test mmio_test.exe

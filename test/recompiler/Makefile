@@ -24,22 +24,20 @@ ITP := $(SRC)/Cafe/HW/Espresso/Interpreter
 ifneq (,$(findstring mingw,$(CXX)))
    LIBS += -static -lntdll
    EXE := .exe
-   MEMMAPPER := $(SRC)/util/MemMapper/MemMapperWin.cpp
 else
    LIBS += -lpthread
-   MEMMAPPER := $(SRC)/util/MemMapper/MemMapperUnix.cpp
 endif
 CXX_SRCS := recompiler_test.cpp stubs.cpp \
 	$(REC)/PPCRecompiler.cpp $(REC)/PPCRecompilerImlGen.cpp $(REC)/PPCRecompilerImlGenFPU.cpp \
 	$(REC)/PPCRecompilerIntermediate.cpp $(REC)/PPCRecompilerWorkQueue.cpp \
 	$(wildcard $(REC)/IML/*.cpp) $(wildcard $(REC)/BackendX64/*.cpp) \
-	$(wildcard $(ITP)/*.cpp) $(MEMMAPPER)
+	$(wildcard $(ITP)/*.cpp)
 C_SRCS := $(REC)/rec_store.c $(SRC)/util/helpers/lf_ring.c $(SRC)/util/helpers/thread_end.c \
-	$(SRC)/Common/host_cpu.c \
+	$(SRC)/Common/host_cpu.c $(SRC)/util/MemMapper/host_mem.c \
 	$(LRC)/rthreads/rthreads.c $(LRC)/rthreads/retro_eventcount.c
 OBJS := $(addprefix obj/,$(notdir $(CXX_SRCS:.cpp=.o)) $(notdir $(C_SRCS:.c=.o)))
-vpath %.cpp . $(REC) $(REC)/IML $(REC)/BackendX64 $(ITP) $(SRC)/Common $(SRC)/util/MemMapper
-vpath %.c $(REC) $(SRC)/util/helpers $(SRC)/Common $(LRC)/rthreads
+vpath %.cpp . $(REC) $(REC)/IML $(REC)/BackendX64 $(ITP) $(SRC)/Common
+vpath %.c $(REC) $(SRC)/util/helpers $(SRC)/Common $(SRC)/util/MemMapper $(LRC)/rthreads
 
 recompiler_test$(EXE): $(OBJS)
 	$(CXX) $(FLAGS) $(OBJS) $(LIBS) -o $@

@@ -206,7 +206,7 @@ static void TestStack()
 // --- libco on several threads at once (LIBCO_MP) --------------------------
 //
 // Three threads ping-pong with a cothread of their own, as the emulated cores
-// do through FiberAndroid, while this thread runs the GPU. Built without
+// do through host_fiber.c on Android, while this thread runs the GPU. Built without
 // LIBCO_MP, libco keeps the running cothread in one variable for the whole
 // process, and a switch on one thread saves its registers into another
 // thread's cothread.

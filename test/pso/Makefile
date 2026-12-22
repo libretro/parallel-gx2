@@ -31,6 +31,8 @@ LRC_SRCS := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/
 	$(SRC)/util/helpers/obj_pool.c $(SRC)/util/helpers/lf_ring.c $(SRC)/util/helpers/thread_end.c
 include ../file_io.mk
 LRC_SRCS += $(FILE_IO_C)
+# GetTickCount, over the core's clock
+LRC_SRCS += $(SRC)/util/highresolutiontimer/hr_timer.c
 FLAGS += $(FILE_IO_FLAGS)
 CXX_SRCS := pso_gate.cpp stubs.cpp $(FILE_IO_CXX) \
 	$(SRC)/Cafe/HW/Latte/Common/RegisterSerializer.cpp $(SRC)/Cafe/HW/Latte/Common/ShaderSerializer.cpp \

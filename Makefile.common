@@ -94,6 +94,8 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/util/VirtualHeap/virtual_heap.c \
 	$(CORE_DIR)/src/Common/host_cpu.c \
 	$(CORE_DIR)/src/Common/ExceptionHandler/crash_handler.c \
+	$(CORE_DIR)/src/util/Fiber/host_fiber.c \
+	$(CORE_DIR)/src/util/MemMapper/host_mem.c \
 	$(CORE_DIR)/src/util/helpers/thread_end.c \
 	$(CORE_DIR)/src/libretro/libretro_mic.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/fsa_clients.c \
@@ -394,28 +396,11 @@ CORE_SOURCES_CXX += \
 
 CORE_SOURCES_CXX += $(GRAPHIC_PACKS_C)
 
-ifeq ($(OS_WIN),1)
-   CORE_SOURCES_CXX += \
-	$(SRC_DIR)/util/Fiber/FiberWin.cpp \
-	$(SRC_DIR)/util/MemMapper/MemMapperWin.cpp
-else
-   CORE_SOURCES_CXX += \
-	$(CORE_DIR)/src/Common/unix/platform.cpp \
-	$(CORE_DIR)/src/util/MemMapper/MemMapperUnix.cpp
-endif
 ifeq ($(OS_LINUX),1)
    CORE_SOURCES_C += $(CORE_DIR)/src/Common/ExceptionHandler/elf_symbols.c
-   CORE_SOURCES_CXX += \
-	$(CORE_DIR)/src/util/Fiber/FiberUnix.cpp
 endif
 ifeq ($(OS_ANDROID),1)
    CORE_SOURCES_C += $(CORE_DIR)/src/Common/ExceptionHandler/elf_symbols.c
-   CORE_SOURCES_CXX += \
-	$(SRC_DIR)/util/Fiber/FiberAndroid.cpp
-endif
-ifeq ($(OS_APPLE),1)
-   CORE_SOURCES_CXX += \
-	$(CORE_DIR)/src/util/Fiber/FiberUnix.cpp
 endif
 ifeq ($(HAVE_OPENGL),1)
    CORE_SOURCES_CXX += \
@@ -606,7 +591,7 @@ LRC_SOURCES_C := \
 # and stages the console's shaders use (RSLC_EXTENDED)
 LRC_FLAGS := -I$(LRC_DIR)/include -DHAVE_SSL -DHAVE_RETROSSL -DHAVE_CRYPTO -DHAVE_THREADS -DHAVE_RZSTD \
 	-DRSLC_EXTENDED -DRSLC_NO_TEXT
-# libco: Android's fibers (FiberAndroid.cpp), and the OpenGL GPU, which runs as
+# libco: Android's fibers (host_fiber.c), and the OpenGL GPU, which runs as
 # a cothread of the frontend's thread because the frontend's context is current
 # there and nowhere else (LatteThread.cpp). Per-thread state (LIBCO_MP): more
 # than one thread switches cothreads. Windows gets its own fibers, as libco.c

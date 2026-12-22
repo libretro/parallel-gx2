@@ -1250,6 +1250,20 @@ test-crash-handler:
     - make -C test/crash_handler clean
     - SANITIZER=thread ./test/crash_handler/run_tests.sh
 
+# The C (C89) guest memory and the recompiler's tables are reserved and
+# committed through.
+test-host-mem:
+  stage: test
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-amd64-ubuntu:backports
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    CC: gcc-12
+  script:
+    - ./test/host_mem/run_tests.sh
+    - make -C test/host_mem clean
+    - SANITIZER=address,undefined ./test/host_mem/run_tests.sh
+
 # Threads registering the same HLE calls at once each get an index whose
 # entry is that call; the stubs RPLLoader_MakePPCCallable hands out stand on it.
 test-hle-table:
