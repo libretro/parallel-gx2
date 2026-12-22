@@ -23,7 +23,7 @@ ifneq (,$(findstring mingw,$(CC)))
    EXE := .exe
 endif
 LRC_SRCS := $(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c \
-	$(SRC)/util/highresolutiontimer/hr_timer.c
+	$(SRC)/util/highresolutiontimer/hr_timer.c $(SRC)/Common/host_cpu.c
 CXX_SRCS := teardown_test.cpp stubs.cpp $(SRC)/Cafe/HW/Espresso/PPCTimer.cpp
 HDRS := $(SRC)/Cafe/HW/Espresso/PPCState.h $(SRC)/Cafe/HW/Espresso/PPCTimerClock.h \
 	$(SRC)/util/helpers/EventWake.h

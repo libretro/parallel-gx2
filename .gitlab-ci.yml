@@ -1222,6 +1222,19 @@ test-virtual-heap:
     - make -C test/virtual_heap clean
     - SANITIZER=address,undefined ./test/virtual_heap/run_tests.sh
 
+# The C (C89) the recompiler learns the host's extensions from.
+test-host-cpu:
+  stage: test
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-amd64-ubuntu:backports
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    CC: gcc-12
+  script:
+    - ./test/host_cpu/run_tests.sh
+    - make -C test/host_cpu clean
+    - SANITIZER=address,undefined ./test/host_cpu/run_tests.sh
+
 # Threads registering the same HLE calls at once each get an index whose
 # entry is that call; the stubs RPLLoader_MakePPCCallable hands out stand on it.
 test-hle-table:

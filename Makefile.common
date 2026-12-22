@@ -92,6 +92,7 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/IOSU/legacy/ioctl_queue.c \
 	$(CORE_DIR)/src/util/highresolutiontimer/hr_timer.c \
 	$(CORE_DIR)/src/util/VirtualHeap/virtual_heap.c \
+	$(CORE_DIR)/src/Common/host_cpu.c \
 	$(CORE_DIR)/src/util/helpers/thread_end.c \
 	$(CORE_DIR)/src/libretro/libretro_mic.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/fsa_clients.c \
@@ -364,7 +365,6 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Common/ExceptionHandler/ExceptionHandler.cpp \
 	$(CORE_DIR)/src/Common/SysAllocator.cpp \
 	$(CORE_DIR)/src/Common/FileStream.cpp \
-	$(CORE_DIR)/src/Common/cpu_features.cpp \
 	$(CORE_DIR)/src/audio/IAudioAPI.cpp \
 	$(CORE_DIR)/src/config/ActiveSettings.cpp \
 	$(CORE_DIR)/src/config/CemuConfig.cpp \

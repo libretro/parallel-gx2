@@ -17,9 +17,3 @@ uint8 ActiveSettings::GetTimerShiftFactor()
 {
 	return 3;
 }
-
-CPUFeaturesImpl::CPUFeaturesImpl()
-{
-}
-
-CPUFeaturesImpl g_CPUFeatures;

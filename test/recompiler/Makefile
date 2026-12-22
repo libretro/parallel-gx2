@@ -33,12 +33,13 @@ CXX_SRCS := recompiler_test.cpp stubs.cpp \
 	$(REC)/PPCRecompiler.cpp $(REC)/PPCRecompilerImlGen.cpp $(REC)/PPCRecompilerImlGenFPU.cpp \
 	$(REC)/PPCRecompilerIntermediate.cpp $(REC)/PPCRecompilerWorkQueue.cpp \
 	$(wildcard $(REC)/IML/*.cpp) $(wildcard $(REC)/BackendX64/*.cpp) \
-	$(wildcard $(ITP)/*.cpp) $(SRC)/Common/cpu_features.cpp $(MEMMAPPER)
+	$(wildcard $(ITP)/*.cpp) $(MEMMAPPER)
 C_SRCS := $(REC)/rec_store.c $(SRC)/util/helpers/lf_ring.c $(SRC)/util/helpers/thread_end.c \
+	$(SRC)/Common/host_cpu.c \
 	$(LRC)/rthreads/rthreads.c $(LRC)/rthreads/retro_eventcount.c
 OBJS := $(addprefix obj/,$(notdir $(CXX_SRCS:.cpp=.o)) $(notdir $(C_SRCS:.c=.o)))
 vpath %.cpp . $(REC) $(REC)/IML $(REC)/BackendX64 $(ITP) $(SRC)/Common $(SRC)/util/MemMapper
-vpath %.c $(REC) $(SRC)/util/helpers $(LRC)/rthreads
+vpath %.c $(REC) $(SRC)/util/helpers $(SRC)/Common $(LRC)/rthreads
 
 recompiler_test$(EXE): $(OBJS)
 	$(CXX) $(FLAGS) $(OBJS) $(LIBS) -o $@
