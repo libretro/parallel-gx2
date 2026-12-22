@@ -1179,6 +1179,22 @@ test-log-sink:
     - make -C test/log_sink clean
     - SANITIZER=thread ./test/log_sink/run_tests.sh
 
+# The C (C89) the deprecated IOSU devices take requests through, workers let
+# out by a shutdown and waited for.
+test-ioctl-queue:
+  stage: test
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-amd64-ubuntu:backports
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    CC: gcc-12
+  script:
+    - ./test/ioctl_queue/run_tests.sh
+    - make -C test/ioctl_queue clean
+    - SANITIZER=address,undefined ./test/ioctl_queue/run_tests.sh
+    - make -C test/ioctl_queue clean
+    - SANITIZER=thread ./test/ioctl_queue/run_tests.sh
+
 # Threads registering the same HLE calls at once each get an index whose
 # entry is that call; the stubs RPLLoader_MakePPCCallable hands out stand on it.
 test-hle-table:

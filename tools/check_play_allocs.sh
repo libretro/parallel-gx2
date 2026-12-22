@@ -429,13 +429,11 @@ src/Cafe/IOSU/legacy/iosu_crypto.cpp iosuCrypto_init
 src/Cafe/IOSU/legacy/iosu_crypto.cpp iosuCrypto_checkRequirementMLCFile
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_pushAndWait
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_requestShutdown
-src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_hasWaiters
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_runningWorkerCount
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_waitForWorkersToStop
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_resetAfterWorkersStopped
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_clearShutdown
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_getNextWithWait
-src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_getNextWithTimeout
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_completeRequest
 src/Cafe/IOSU/legacy/iosu_ioctl.cpp iosuIoctl_init
 src/Cafe/IOSU/legacy/iosu_mcp.cpp mcpBuildTitleList

@@ -1659,7 +1659,6 @@ static void libretro_setup_controllers();
 // own headers pull in IOSU/ headers that only resolve with src/Cafe on the
 // include path, which this one does not have.
 void iosuIoctl_requestShutdown();
-bool iosuIoctl_hasWaiters();
 bool iosuIoctl_waitForWorkersToStop(int timeoutMs);
 uint32_t iosuIoctl_runningWorkerCount();
 void iosuIoctl_resetAfterWorkersStopped();
@@ -5916,16 +5915,9 @@ static void libretro_stop_system_services()
 	libretro_stop_service("/dev/mcp", &iosu::mcp::Shutdown);
 	libretro_stop_service("/dev/fsa", &iosu::fsa::Shutdown);
 	// The deprecated IOSU workers (act, mcp, acp, nim) are started detached, so
-	// there is no thread object left to join - but they do leave their loops
-	// when asked, and now they say so, which is the half that was missing. What
-	// used to be here waited 200 ms for the semaphore waiter count to reach
-	// zero and carried on regardless, and a waiter count is not the question:
-	// it counts threads blocked in the semaphore, not threads that have gone.
-	//
-	// They must be gone before the semaphores are destroyed at dlclose, or the
-	// destructor blocks in pthread_cond_destroy() and the frontend hangs - and
-	// a worker that outlives the request is one still answering ioctls for a
-	// title that ended, which is the shape of every bug this evening.
+	// there is no thread object left to join - but they leave their loops when
+	// asked and count themselves out (ioctl_queue.c). A worker that outlives
+	// the request is one still answering ioctls for a title that ended.
 	//
 	// The one deadline left in this core, because these are the one set of
 	// threads that cannot be joined: upstream detaches them and keeps no
@@ -5937,12 +5929,10 @@ static void libretro_stop_system_services()
 	{
 		libretro_fail_fast("IOSU",
 			fmt::format("{} deprecated worker(s) did not stop when asked. They answer ioctls for a title that "
-						"has ended, and the semaphores they are parked on are about to be destroyed.",
+						"has ended.",
 				iosuIoctl_runningWorkerCount()));
 	}
-	// They are gone, so the queues and their semaphores can go back to how init
-	// left them rather than being handed to the next run with a shutdown's
-	// worth of leftover posts in them.
+	// They are gone, so what the ended title left queued goes with it.
 	iosuIoctl_resetAfterWorkersStopped();
 
 	// The modules' own hooks, which is where /dev/ccr_nfc joins its thread.

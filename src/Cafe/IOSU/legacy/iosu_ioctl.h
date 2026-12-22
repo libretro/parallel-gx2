@@ -76,17 +76,12 @@ struct IosuIoctlWorkerScope
 // nothing useful to do with a worker that will not stop except say so.
 bool iosuIoctl_waitForWorkersToStop(int timeoutMs);
 uint32 iosuIoctl_runningWorkerCount();
-// Puts the queues and their semaphores back to how init left them. Only safe
-// once the workers are confirmed gone, which is the whole reason the wait
-// above had to become an answer rather than an estimate.
+// Empties the queues. Only safe once the workers are confirmed gone.
 void iosuIoctl_resetAfterWorkersStopped();
 
-// Wakes the deprecated IOSU threads so they can leave their wait, which they
-// have to do before anything destroys the semaphores they are waiting on.
+// Lets the deprecated IOSU threads out of their wait, to leave.
 void iosuIoctl_requestShutdown();
 void iosuIoctl_clearShutdown();
-bool iosuIoctl_hasWaiters();
-ioQueueEntry_t* iosuIoctl_getNextWithTimeout(uint32 deviceIndex, sint32 ms);
 void iosuIoctl_completeRequest(ioQueueEntry_t* ioQueueEntry, uint32 returnValue);
 
 // for use by PPC

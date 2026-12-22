@@ -49,8 +49,8 @@
 # secure access, spinning. And the emulated controllers the game reads every
 # frame - which controllers, their mappings (RcuCell.h), their state and
 # settings (SeqlockValue.h) - instead of a shared_mutex, a mutex and a
-# spinlock per read. The IOSU ioctl queues (FixedQueue.h, a mutex, a ring and a
-# counting semaphore before) and the shader cache's async writer likewise.
+# spinlock per read. The IOSU ioctl queues (ioctl_queue.c, a mutex, a ring and
+# a counting semaphore before) and the shader cache's async writer likewise.
 # The IOSU kernel every IPC passes through - message queues, timers, device
 # handles, the command pool, the replies - and each core's IPC buffers.
 # The semaphores the idle cores wait on their run queue with, and the H.264
@@ -126,8 +126,9 @@ check src/libretro/LibretroAudioAPI.cpp '^void LibretroAudioAPI::WaitForFeed\(' 
 check src/Cafe/TitleList/TitleList.cpp '^void CafeTitleList::WaitForScan\(\)' 'sTLScanDone->WaitUntil'
 check src/Cafe/TitleList/TitleList.cpp '^void CafeTitleList::WaitForMandatoryScan\(\)' WaitForScan
 check src/libretro/CemuLibretro.cpp '^static void libretro_rescan_titles\(\)' WaitForScan
-check src/Cafe/IOSU/legacy/iosu_ioctl.cpp '^bool iosuIoctl_waitForWorkersToStop\(' 'sIoctlWorkersStopped->WaitUntil'
-check src/Cafe/IOSU/legacy/iosu_ioctl.cpp '^IosuIoctlWorkerScope::~IosuIoctlWorkerScope\(\)' 'sIoctlWorkersStopped->Notify'
+check src/Cafe/IOSU/legacy/ioctl_queue.c '^bool ioctl_queue_wait_workers\(' 'retro_eventcount_commit_wait_timeout'
+check src/Cafe/IOSU/legacy/ioctl_queue.c '^void ioctl_queue_worker_leave\(' 'retro_eventcount_notify'
+check src/Cafe/IOSU/legacy/ioctl_queue.c '^void .ioctl_queue_wait\(' 'retro_eventcount_commit_wait'
 check src/Cafe/IOSU/legacy/iosu_nim.cpp 'void iosuNim_waitUntilPackageListReady\(\)' 'sNimPackageListReady->WaitUntil'
 check src/Cafe/IOSU/legacy/iosu_nim.cpp 'void nim_backgroundThread\(\)' iosuAct_waitForAccountData
 check src/Cafe/IOSU/legacy/iosu_act.cpp '^void iosuAct_loadAccounts\(\)' 'sActAccountDataLoaded->Notify'
@@ -158,7 +159,7 @@ for f in src/Cemu/Logging/CemuLogging.cpp src/Cemu/Logging/log_sink.c \
 	src/Cemu/nex/nex.cpp src/Cemu/nex/nex.h src/Cemu/nex/nexThread.cpp src/Cemu/nex/nexWait.h \
 	src/input/emulated/EmulatedController.cpp src/input/emulated/EmulatedController.h \
 	src/input/api/Controller.cpp src/input/api/Controller.h src/input/api/ControllerState.h \
-	src/util/helpers/RcuCell.h src/Cafe/IOSU/legacy/iosu_ioctl.cpp \
+	src/util/helpers/RcuCell.h src/Cafe/IOSU/legacy/iosu_ioctl.cpp src/Cafe/IOSU/legacy/ioctl_queue.c \
 	src/Cafe/IOSU/kernel/iosu_kernel.cpp src/Cafe/OS/libs/coreinit/coreinit_IPC.cpp \
 	src/util/helpers/IndexFreeList.h src/util/helpers/Semaphore.h \
 	src/Cafe/HW/Latte/Renderer/Metal/MetalPipelineCache.cpp src/Cafe/HW/Latte/Renderer/Metal/MetalPipelineCache.h \

@@ -864,6 +864,16 @@ jobs:
           SANITIZER=address,undefined ./test/log_sink/run_tests.sh
           make -C test/log_sink clean
           SANITIZER=thread ./test/log_sink/run_tests.sh
+      - name: "IOSU device queues"
+        # the C (C89) the deprecated IOSU devices take requests through:
+        # workers parked on six devices while four threads push, let out by
+        # a shutdown and waited for; plain, under ASan + UBSan and under TSan
+        run: |
+          ./test/ioctl_queue/run_tests.sh
+          make -C test/ioctl_queue clean
+          SANITIZER=address,undefined ./test/ioctl_queue/run_tests.sh
+          make -C test/ioctl_queue clean
+          SANITIZER=thread ./test/ioctl_queue/run_tests.sh
       - name: "HLE call table"
         # threads registering the same calls at once each get an index whose
         # entry is that call, and the same one again after: the stubs
