@@ -1229,6 +1229,12 @@ jobs:
         # its rules and hand-offs on Windows' own threads (no device here)
         run: CC=gcc EXE=.exe ./test/upscaler/run_tests.sh
 
+      - name: "Direct3D 11 device layer"
+        # the D3D11 renderer's formats, textures, rings, state caches and
+        # rslc-compiled stages on WARP: texels round-trip, Vulkan's top
+        # drawn at the top with and without a geometry stage
+        run: CC=gcc ./test/d3d11_device/run_tests.sh
+
       - name: "Direct3D shaders"
         # the decompiler's stages compiled by rslc to DXBC and DXIL and made
         # by Direct3D 11 and 12 on WARP: the runtimes check the bytecode, the
