@@ -9,12 +9,14 @@ ifeq ($(origin CC),default)
    CC := x86_64-w64-mingw32-gcc
 endif
 include ../file_io.mk
-FLAGS := -O1 -g -I$(SRC) -I$(LRC)/include
+FLAGS := -O1 -g -I$(SRC) -I$(LRC)/include -isystem $(DEP)/Vulkan-Headers/include -DVK_NO_PROTOTYPES
 RSLC := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c \
 	$(LRC)/gfx/shaders/rslc_dxil.c
-UNITS := d3d11_device_test.c $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.c
+UNITS := d3d11_device_test.c $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.c \
+	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.c
 
-d3d11_device_test.exe: $(UNITS) $(RSLC) $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.h
+d3d11_device_test.exe: $(UNITS) $(RSLC) $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.h \
+	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.h
 	for f in $(UNITS); do $(CC) $(C89_FLAGS) $(FLAGS) -c $$f -o $$(basename $$f .c).o || exit 1; done
 	for f in $(RSLC); do $(CC) $(FLAGS) -DRSLC_EXTENDED -DRSLC_NO_TEXT -c $$f -o $$(basename $$f .c).o || exit 1; done
 	$(CC) -static -o $@ *.o -ld3d11 -luuid -lm

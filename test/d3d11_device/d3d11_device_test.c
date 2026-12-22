@@ -7,7 +7,12 @@
  *    wrapping with what they hold intact;
  *  - stages compiled by rslc from Vulkan's GLSL drawn, with and without a
  *    geometry stage: what Vulkan draws at the top is at the top, the colour
- *    read from constants bound at a ring offset.
+ *    read from constants bound at a ring offset;
+ *  - the state translation (d3d11_state.c): every blend factor, op,
+ *    comparison, stencil op, filter and address mode makes a state object
+ *    the runtime takes; every vertex format an input layout, at the odd
+ *    offsets Latte's attributes have; the front face as culling finds it;
+ *    clip space's y up (Cemu's, OpenGL's) drawn at the top unturned.
  * C89. */
 
 #define COBJMACROS
@@ -20,6 +25,7 @@
 #include <string.h>
 
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_device.h"
+#include "Cafe/HW/Latte/Renderer/D3D11/d3d11_state.h"
 
 static int s_failures;
 #define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
@@ -349,6 +355,282 @@ static void test_shaders(void)
    d3d11_shader_free(&ps);
 }
 
+/* ------------------------------------------------------------------ */
+/* State translation                                                   */
+/* ------------------------------------------------------------------ */
+
+static void test_state_objects(void)
+{
+   static const VkBlendFactor factors[] = { VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_COLOR,
+      VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR, VK_BLEND_FACTOR_DST_COLOR, VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
+      VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_DST_ALPHA,
+      VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA, VK_BLEND_FACTOR_CONSTANT_COLOR, VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR,
+      VK_BLEND_FACTOR_CONSTANT_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA, VK_BLEND_FACTOR_SRC_ALPHA_SATURATE,
+      VK_BLEND_FACTOR_SRC1_COLOR, VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR, VK_BLEND_FACTOR_SRC1_ALPHA,
+      VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA };
+   static const VkBlendOp ops[] = { VK_BLEND_OP_ADD, VK_BLEND_OP_SUBTRACT, VK_BLEND_OP_REVERSE_SUBTRACT,
+      VK_BLEND_OP_MIN, VK_BLEND_OP_MAX };
+   static const VkSamplerAddressMode modes[] = { VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT,
+      VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
+      VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE };
+   unsigned i, j, k, made = 0, refused = 0;
+   VkPipelineColorBlendAttachmentState att[8];
+   D3D11_BLEND_DESC bd;
+   d3d11_vk_depth ds;
+   D3D11_DEPTH_STENCIL_DESC dd;
+   D3D11_RASTERIZER_DESC rd;
+   VkSamplerCreateInfo si;
+   D3D11_SAMPLER_DESC sd;
+   static const float border[4] = { 0.f, 0.f, 0.f, 1.f };
+   /* every factor in a colour and an alpha slot, every op */
+   for (i = 0; i < sizeof(factors) / sizeof(factors[0]); i++)
+      for (j = 0; j < sizeof(ops) / sizeof(ops[0]); j++)
+      {
+         memset(att, 0, sizeof(att));
+         for (k = 0; k < 8; k++)
+         {
+            att[k].blendEnable = k < 2;
+            att[k].srcColorBlendFactor = factors[i];
+            att[k].dstColorBlendFactor = factors[(i + k + 1) % (sizeof(factors) / sizeof(factors[0]))];
+            att[k].srcAlphaBlendFactor = factors[i];
+            att[k].dstAlphaBlendFactor = factors[(i + 3) % (sizeof(factors) / sizeof(factors[0]))];
+            att[k].colorBlendOp = ops[j];
+            att[k].alphaBlendOp = ops[(j + 1) % 5];
+            att[k].colorWriteMask = 0xF;
+         }
+         /* (dual source on the first target alone, as Direct3D allows it) */
+         if (factors[i] >= VK_BLEND_FACTOR_SRC1_COLOR)
+            for (k = 1; k < 8; k++)
+               att[k].blendEnable = VK_FALSE;
+         d3d11_blend_desc(&bd, att, (i & 1) != 0);
+         if (d3d11_blend(s_d, &bd))
+            made++;
+         else
+         {
+            refused++;
+            printf("FAIL: blend factor %d op %d refused\n", (int)factors[i], (int)ops[j]);
+         }
+      }
+   /* every comparison and stencil op */
+   for (i = 0; i <= VK_COMPARE_OP_ALWAYS; i++)
+      for (j = 0; j <= VK_STENCIL_OP_DECREMENT_AND_WRAP; j++)
+      {
+         memset(&ds, 0, sizeof(ds));
+         ds.depth_test = (i & 1) != 0;
+         ds.depth_write = (j & 1) != 0;
+         ds.depth_op = (VkCompareOp)i;
+         ds.stencil_test = VK_TRUE;
+         ds.front_fail = ds.back_pass = (VkStencilOp)j;
+         ds.front_pass = ds.back_depth_fail = (VkStencilOp)((j + 1) % 8);
+         ds.front_depth_fail = ds.back_fail = (VkStencilOp)((j + 2) % 8);
+         ds.front_op = ds.back_op = (VkCompareOp)((i + j) % 8);
+         d3d11_depth_desc(&dd, &ds, 0xFF, 0x0F);
+         if (d3d11_depth(s_d, &dd))
+            made++;
+         else
+            refused++;
+      }
+   /* rasterizer: cull, winding, bias, clip */
+   for (i = 0; i < 16; i++)
+   {
+      memset(&ds, 0, sizeof(ds));
+      ds.cull = (VkCullModeFlags)(i & 3);
+      ds.front = (i & 4) ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+      d3d11_raster_desc(&rd, &ds, (i & 8) != 0, (i & 1) != 0, 3.f, 1.5f, 0.f, (i & 2) != 0, false);
+      CHECK(rd.FrontCounterClockwise == (((i & 4) != 0) != ((i & 8) != 0)));
+      if (d3d11_raster(s_d, &rd))
+         made++;
+      else
+         refused++;
+   }
+   /* samplers: filters, address modes, comparison, anisotropy */
+   for (i = 0; i < 64; i++)
+   {
+      memset(&si, 0, sizeof(si));
+      si.magFilter = (i & 1) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+      si.minFilter = (i & 2) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+      si.mipmapMode = (i & 4) ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+      si.compareEnable = (i & 8) != 0;
+      si.compareOp = (VkCompareOp)(i % 8);
+      si.anisotropyEnable = (i & 16) != 0;
+      si.maxAnisotropy = (i & 32) ? 64.f : 8.f; /* past Direct3D's 16 too */
+      si.addressModeU = modes[i % 5];
+      si.addressModeV = modes[(i / 5) % 5];
+      si.addressModeW = modes[(i / 25) % 5];
+      si.mipLodBias = -0.5f;
+      si.maxLod = 15.f;
+      d3d11_sampler_desc(&sd, &si, border);
+      if (d3d11_sampler(s_d, &sd))
+         made++;
+      else
+      {
+         refused++;
+         printf("FAIL: sampler %u refused\n", i);
+      }
+   }
+   printf("d3d11: %u state objects made from Vulkan's terms, %u refused\n", made, refused);
+   CHECK(refused == 0);
+}
+
+/* A vertex stage reading one attribute as the decompiler does: raw integers */
+static const char s_vs_attr[] =
+   "#version 450\n"
+   "layout(location = 0) in uvec4 attr;\n"
+   "void main()\n"
+   "{\n"
+   "   gl_Position = vec4(attr) * 0.0;\n"
+   "}\n";
+
+static void test_vertex_formats(void)
+{
+   static const VkFormat formats[] = { VK_FORMAT_R8_UINT, VK_FORMAT_R8G8_UINT, VK_FORMAT_R8G8B8_UINT,
+      VK_FORMAT_R8G8B8A8_UINT, VK_FORMAT_R16_UINT, VK_FORMAT_R16G16_UINT, VK_FORMAT_R16G16B16_UINT,
+      VK_FORMAT_R16G16B16A16_UINT, VK_FORMAT_R32_UINT, VK_FORMAT_R32G32_UINT, VK_FORMAT_R32G32B32_UINT,
+      VK_FORMAT_R32G32B32A32_UINT };
+   static const uint32_t offsets[] = { 0, 4, 8, 12, 16, 20, 24, 28 };
+   d3d11_shader vs;
+   char err[256];
+   unsigned i, o, made = 0, refused = 0;
+   CHECK(d3d11_vertex_format(VK_FORMAT_UNDEFINED) == DXGI_FORMAT_UNKNOWN);
+   if (!d3d11_shader_make(s_d, &vs, D3D11_STAGE_VERTEX, false, s_vs_attr, sizeof(s_vs_attr) - 1, err, sizeof(err)))
+   {
+      printf("FAIL: rslc: %s\n", err);
+      s_failures++;
+      return;
+   }
+   for (i = 0; i < sizeof(formats) / sizeof(formats[0]); i++)
+      for (o = 0; o < sizeof(offsets) / sizeof(offsets[0]); o++)
+      {
+         VkVertexInputBindingDescription b;
+         VkVertexInputAttributeDescription a;
+         D3D11_INPUT_ELEMENT_DESC el[32];
+         uint32_t n;
+         b.binding = 3;
+         b.stride = 64;
+         b.inputRate = (o & 1) ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX;
+         a.location = 0;
+         a.binding = 3;
+         a.format = formats[i];
+         a.offset = offsets[o];
+         n = d3d11_input_elements(el, &b, 1, &a, 1);
+         CHECK(n == 1 && el[0].InputSlot == 3 && el[0].SemanticIndex == 0);
+         CHECK((o & 1) ? (el[0].InputSlotClass == D3D11_INPUT_PER_INSTANCE_DATA && el[0].InstanceDataStepRate == 1)
+                       : (el[0].InputSlotClass == D3D11_INPUT_PER_VERTEX_DATA && el[0].InstanceDataStepRate == 0));
+         CHECK(el[0].AlignedByteOffset == offsets[o]);
+         if (d3d11_input_layout(s_d, &vs, el, n))
+            made++;
+         else
+         {
+            refused++;
+            printf("FAIL: vertex format %d at offset %u refused\n", (int)formats[i], offsets[o]);
+         }
+      }
+   printf("d3d11: %u input layouts made, %u refused\n", made, refused);
+   CHECK(refused == 0);
+   d3d11_shader_free(&vs);
+}
+
+/* Clip space's y up, as Cemu's shaders write it (OpenGL's): a triangle
+ * over the upper half, wound counter-clockwise in that space */
+static const char s_vs_up[] =
+   "#version 450\n"
+   "layout(location = 0) in vec2 pos;\n"
+   "void main()\n"
+   "{\n"
+   "   gl_Position = vec4(pos, 0.5, 1.0);\n"
+   "}\n";
+static const char s_ps_white[] =
+   "#version 450\n"
+   "layout(location = 0) out vec4 o;\n"
+   "void main()\n"
+   "{\n"
+   "   o = vec4(1.0);\n"
+   "}\n";
+
+/* Drawn with @front and @cull: whether the top row was drawn and the
+ * bottom one left */
+static int draw_up(const d3d11_shader *vs, const d3d11_shader *ps, VkFrontFace front, VkCullModeFlags cull)
+{
+   /* counter-clockwise on the target (y down): top left, the middle, top right */
+   static const float tri[6] = { -3.f, 1.f, 0.f, 0.f, 3.f, 1.f };
+   static const float black[4] = { 0.f, 0.f, 0.f, 0.f };
+   D3D11_INPUT_ELEMENT_DESC el;
+   ID3D11Buffer *vb = NULL;
+   uint32_t vb_off = 0;
+   UINT stride = 8;
+   ID3D11DeviceContext1 *c = d3d11_device_context(s_d);
+   d3d11_texture rt;
+   ID3D11RenderTargetView *rtv;
+   D3D11_VIEWPORT vp;
+   D3D11_RASTERIZER_DESC rd;
+   d3d11_vk_depth ds;
+   unsigned char px[8 * 8 * 4];
+   int result = -1;
+   memset(&el, 0, sizeof(el));
+   el.SemanticName = "TEXCOORD";
+   el.Format = DXGI_FORMAT_R32G32_FLOAT;
+   if (!d3d11_texture_make(s_d, &rt, D3D11_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, 1, 1))
+      return -1;
+   rtv = d3d11_texture_rtv(s_d, &rt, 0, 0, 1);
+   ID3D11DeviceContext1_ClearRenderTargetView(c, rtv, black);
+   d3d11_ring_write(s_d, D3D11_RING_GEOMETRY, tri, sizeof(tri), 4, &vb, &vb_off);
+   ID3D11DeviceContext1_IASetInputLayout(c, d3d11_input_layout(s_d, vs, &el, 1));
+   ID3D11DeviceContext1_IASetPrimitiveTopology(c, d3d11_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST));
+   ID3D11DeviceContext1_IASetVertexBuffers(c, 0, 1, &vb, &stride, &vb_off);
+   ID3D11DeviceContext1_VSSetShader(c, (ID3D11VertexShader *)vs->shader, NULL, 0);
+   ID3D11DeviceContext1_GSSetShader(c, NULL, NULL, 0);
+   ID3D11DeviceContext1_PSSetShader(c, (ID3D11PixelShader *)ps->shader, NULL, 0);
+   memset(&ds, 0, sizeof(ds));
+   ds.cull = cull;
+   ds.front = front;
+   d3d11_raster_desc(&rd, &ds, false, false, 0.f, 0.f, 0.f, true, false);
+   ID3D11DeviceContext1_RSSetState(c, d3d11_raster(s_d, &rd));
+   vp.TopLeftX = vp.TopLeftY = 0.f;
+   vp.Width = vp.Height = 8.f;
+   vp.MinDepth = 0.f;
+   vp.MaxDepth = 1.f;
+   ID3D11DeviceContext1_RSSetViewports(c, 1, &vp);
+   {
+      /* (the translated state scissors, as the renderer always does) */
+      D3D11_RECT r;
+      r.left = r.top = 0;
+      r.right = r.bottom = 8;
+      ID3D11DeviceContext1_RSSetScissorRects(c, 1, &r);
+   }
+   ID3D11DeviceContext1_OMSetRenderTargets(c, 1, &rtv, NULL);
+   ID3D11DeviceContext1_Draw(c, 3, 0);
+   ID3D11DeviceContext1_OMSetRenderTargets(c, 0, NULL, NULL);
+   if (read_back(&rt, 8, 8, 32, 8, px))
+      result = (px[0] == 255 ? 1 : 0) | (px[7 * 32] == 0 ? 2 : 0);
+   d3d11_texture_free(&rt);
+   return result;
+}
+
+static void test_up_and_winding(void)
+{
+   d3d11_shader vs, ps;
+   char err[256];
+   if (!d3d11_shader_make(s_d, &vs, D3D11_STAGE_VERTEX, false, s_vs_up, sizeof(s_vs_up) - 1, err, sizeof(err))
+         || !d3d11_shader_make(s_d, &ps, D3D11_STAGE_PIXEL, false, s_ps_white, sizeof(s_ps_white) - 1, err, sizeof(err)))
+   {
+      printf("FAIL: rslc: %s\n", err);
+      s_failures++;
+      return;
+   }
+   /* unturned: y up is the top */
+   CHECK(draw_up(&vs, &ps, VK_FRONT_FACE_CLOCKWISE, VK_CULL_MODE_NONE) == 3);
+   /* counter-clockwise on the target: a front face where Vulkan's front is
+    * counter-clockwise (as under Cemu's flipped viewport), a back one where
+    * it is clockwise */
+   CHECK(draw_up(&vs, &ps, VK_FRONT_FACE_COUNTER_CLOCKWISE, VK_CULL_MODE_BACK_BIT) == 3);
+   CHECK(draw_up(&vs, &ps, VK_FRONT_FACE_COUNTER_CLOCKWISE, VK_CULL_MODE_FRONT_BIT) == 2);
+   CHECK(draw_up(&vs, &ps, VK_FRONT_FACE_CLOCKWISE, VK_CULL_MODE_BACK_BIT) == 2);
+   CHECK(draw_up(&vs, &ps, VK_FRONT_FACE_CLOCKWISE, VK_CULL_MODE_FRONT_BIT) == 3);
+   printf("d3d11: y up drawn at the top, the front face as culling finds it\n");
+   d3d11_shader_free(&vs);
+   d3d11_shader_free(&ps);
+}
+
 int main(void)
 {
    const int hardware = getenv("D3D11_TEST_HARDWARE") != NULL;
@@ -367,6 +649,9 @@ int main(void)
       test_clear_and_states();
       test_rings();
       test_shaders();
+      test_state_objects();
+      test_vertex_formats();
+      test_up_and_winding();
       d3d11_device_free(s_d);
    }
    ID3D11DeviceContext_Release(s_ctx);
