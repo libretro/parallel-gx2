@@ -1555,6 +1555,23 @@ test-shaders:
     - make -C test/shaders clean
     - SANITIZER=address,undefined ./test/shaders/run_tests.sh
 
+# The host format and decoder of every surface format (latte_format.c), one
+# choice for Vulkan and Direct3D: what Vulkan chose before it moved to C
+# (golden.txt) and each decoder's texel size; plain, then under ASan + UBSan.
+test-latte-format:
+  stage: test
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-amd64-ubuntu:backports
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: normal
+    GIT_SUBMODULE_PATHS: dependencies/fmt dependencies/Vulkan-Headers
+    CC: gcc-12
+    CXX: g++-12
+  script:
+    - ./test/latte_format/run_tests.sh
+    - make -C test/latte_format clean
+    - SANITIZER=address,undefined ./test/latte_format/run_tests.sh
+
 # No X11/XCB/Wayland/GL/EGL header, VK_USE_PLATFORM_* or platform surface
 # entry point in the core: the frontend owns the context and the surface.
 test-no-wsi:

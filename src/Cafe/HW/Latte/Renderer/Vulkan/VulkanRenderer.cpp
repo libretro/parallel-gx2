@@ -1,4 +1,5 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
+#include "Cafe/HW/Latte/Renderer/LatteFormatDecoder.h"
 #include "Common/FileStream.h"
 #include "Common/ExceptionHandler/Breadcrumb.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
@@ -1953,435 +1954,42 @@ void VulkanRenderer::CreatePipelineCache()
 }
 
 
+// The choice is latte_format_choose's, shared with Direct3D; this names
+// what the device took and gives the decoder as Cemu's instance.
 void VulkanRenderer::GetTextureFormatInfoVK(Latte::E_GX2SURFFMT format, bool isDepth, Latte::E_DIM dim, sint32 width, sint32 height, FormatInfoVK* formatInfoOut)
 {
 	formatInfoOut->texelCountX = width;
 	formatInfoOut->texelCountY = height;
 	formatInfoOut->isCompressed = false;
 	formatInfoOut->isAlternateFormat = false;
-	if (isDepth)
+	const uint32 caps =
+		(m_supportedFormatInfo.fmt_a1r5g5b5_unorm_pack ? LATTE_CAP_A1R5G5B5_UNORM_PACK : 0u) |
+		(m_supportedFormatInfo.fmt_bc1 ? LATTE_CAP_BC1 : 0u) |
+		(m_supportedFormatInfo.fmt_bc2 ? LATTE_CAP_BC2 : 0u) |
+		(m_supportedFormatInfo.fmt_bc3 ? LATTE_CAP_BC3 : 0u) |
+		(m_supportedFormatInfo.fmt_bc4 ? LATTE_CAP_BC4 : 0u) |
+		(m_supportedFormatInfo.fmt_bc5 ? LATTE_CAP_BC5 : 0u) |
+		(m_supportedFormatInfo.fmt_d24_unorm_s8_uint ? LATTE_CAP_D24_UNORM_S8_UINT : 0u) |
+		(m_supportedFormatInfo.fmt_r4g4_unorm_pack ? LATTE_CAP_R4G4_UNORM_PACK : 0u) |
+		(m_supportedFormatInfo.fmt_r4g4b4a4_unorm_pack ? LATTE_CAP_R4G4B4A4_UNORM_PACK : 0u) |
+		(m_supportedFormatInfo.fmt_r5g5b5a1_unorm_pack ? LATTE_CAP_R5G5B5A1_UNORM_PACK : 0u) |
+		(m_supportedFormatInfo.fmt_r5g6b5_unorm_pack ? LATTE_CAP_R5G6B5_UNORM_PACK : 0u) |
+		(g_libretroNarrowBC1 ? LATTE_CAP_NARROW_BC1 : 0u);
+	latte_format_choice choice;
+	latte_format_choose((uint32)format, isDepth, caps, &choice);
+	formatInfoOut->vkImageAspect = (VkImageAspectFlags)choice.vk_aspect;
+	formatInfoOut->isAlternateFormat = choice.alternate != 0;
+	if (choice.unsupported)
 	{
-		switch (format)
+		cemuLog_log(LogType::Force, "Unsupported {} texture format {:04x}", isDepth ? "depth" : "color", (uint32)format);
+		if (!isDepth)
 		{
-		case Latte::E_GX2SURFFMT::D24_S8_UNORM:
-			if (m_supportedFormatInfo.fmt_d24_unorm_s8_uint == false)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
-				formatInfoOut->vkImageAspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-				formatInfoOut->decoder = TextureDecoder_NullData64::getInstance();
-				formatInfoOut->isAlternateFormat = true;
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_D24_UNORM_S8_UINT;
-				formatInfoOut->vkImageAspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-				formatInfoOut->decoder = TextureDecoder_D24_S8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::D24_S8_FLOAT:
-			// alternative format
-			formatInfoOut->vkImageFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
-			formatInfoOut->vkImageAspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-			formatInfoOut->decoder = TextureDecoder_NullData64::getInstance();
-			formatInfoOut->isAlternateFormat = true;
-			break;
-		case Latte::E_GX2SURFFMT::D32_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_D32_SFLOAT;
-			formatInfoOut->vkImageAspect = VK_IMAGE_ASPECT_DEPTH_BIT;
-			formatInfoOut->decoder = TextureDecoder_R32_FLOAT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::D16_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_D16_UNORM;
-			formatInfoOut->vkImageAspect = VK_IMAGE_ASPECT_DEPTH_BIT;
-			formatInfoOut->decoder = TextureDecoder_R16_UNORM::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::D32_S8_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
-			formatInfoOut->vkImageAspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-			formatInfoOut->decoder = TextureDecoder_D32_S8_UINT_X24::getInstance();
-			break;
-		default:
-			cemuLog_log(LogType::Force, "Unsupported depth texture format {:04x}", (uint32)format);
-			// default to placeholder format
-			formatInfoOut->vkImageFormat = VK_FORMAT_D16_UNORM;
-			formatInfoOut->vkImageAspect = VK_IMAGE_ASPECT_DEPTH_BIT;
-			formatInfoOut->decoder = nullptr;
-			formatInfoOut->isAlternateFormat = true;
-			break;
-		}
-	}
-	else
-	{
-		formatInfoOut->vkImageAspect = VK_IMAGE_ASPECT_COLOR_BIT;
-		if(format == (Latte::E_GX2SURFFMT::R16_G16_B16_A16_FLOAT | Latte::E_GX2SURFFMT::FMT_BIT_SRGB)) // Seen in Sonic Transformed level Starry Speedway. SRGB should just be ignored for native float formats?
-			format = Latte::E_GX2SURFFMT::R16_G16_B16_A16_FLOAT;
-		switch (format)
-		{
-			// RGBA formats
-		case Latte::E_GX2SURFFMT::R32_G32_B32_A32_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
-			formatInfoOut->decoder = TextureDecoder_R32_G32_B32_A32_FLOAT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R32_G32_B32_A32_UINT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R32G32B32A32_UINT;
-			formatInfoOut->decoder = TextureDecoder_R32_G32_B32_A32_UINT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_G16_B16_A16_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-			formatInfoOut->decoder = TextureDecoder_R16_G16_B16_A16_FLOAT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_G16_B16_A16_UINT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16B16A16_UINT;
-			formatInfoOut->decoder = TextureDecoder_R16_G16_B16_A16_UINT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_G16_B16_A16_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16B16A16_UNORM;
-			formatInfoOut->decoder = TextureDecoder_R16_G16_B16_A16::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_G16_B16_A16_SNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16B16A16_SNORM;
-			formatInfoOut->decoder = TextureDecoder_R16_G16_B16_A16::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_G8_B8_A8_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-			formatInfoOut->decoder = TextureDecoder_R8_G8_B8_A8::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_G8_B8_A8_SNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_SNORM;
-			formatInfoOut->decoder = TextureDecoder_R8_G8_B8_A8::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_G8_B8_A8_SRGB:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_SRGB;
-			formatInfoOut->decoder = TextureDecoder_R8_G8_B8_A8::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_G8_B8_A8_UINT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UINT;
-			formatInfoOut->decoder = TextureDecoder_R8_G8_B8_A8::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_G8_B8_A8_SINT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_SINT;
-			formatInfoOut->decoder = TextureDecoder_R8_G8_B8_A8::getInstance();
-			break;
-			// RG formats
-		case Latte::E_GX2SURFFMT::R32_G32_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R32G32_SFLOAT;
-			formatInfoOut->decoder = TextureDecoder_R32_G32_FLOAT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R32_G32_UINT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R32G32_UINT;
-			formatInfoOut->decoder = TextureDecoder_R32_G32_UINT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_G16_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16_UNORM;
-			formatInfoOut->decoder = TextureDecoder_R16_G16::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_G16_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16_SFLOAT;
-			formatInfoOut->decoder = TextureDecoder_R16_G16_FLOAT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_G8_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8_UNORM;
-			formatInfoOut->decoder = TextureDecoder_R8_G8::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_G8_SNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8_SNORM;
-			formatInfoOut->decoder = TextureDecoder_R8_G8::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R4_G4_UNORM:
-			if (m_supportedFormatInfo.fmt_r4g4_unorm_pack == false)
-			{
-				if (m_supportedFormatInfo.fmt_r4g4b4a4_unorm_pack == false)
-				{
-					formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-					formatInfoOut->decoder = TextureDecoder_R4G4_UNORM_To_RGBA8::getInstance();
-					formatInfoOut->isAlternateFormat = true;
-				}
-				else
-				{
-					formatInfoOut->vkImageFormat = VK_FORMAT_R4G4B4A4_UNORM_PACK16;
-					formatInfoOut->decoder = TextureDecoder_R4_G4_UNORM_To_ABGR4::getInstance();
-					formatInfoOut->isAlternateFormat = true;
-				}
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R4G4_UNORM_PACK8;
-				formatInfoOut->decoder = TextureDecoder_R4_G4::getInstance();
-				formatInfoOut->isAlternateFormat = true; // R and G swapped?
-			}
-			break;
-			// R formats
-		case Latte::E_GX2SURFFMT::R32_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R32_SFLOAT;
-			formatInfoOut->decoder = TextureDecoder_R32_FLOAT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R32_UINT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R32_UINT;
-			formatInfoOut->decoder = TextureDecoder_R32_UINT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16_SFLOAT;
-			formatInfoOut->decoder = TextureDecoder_R16_FLOAT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16_UNORM;
-			formatInfoOut->decoder = TextureDecoder_R16_UNORM::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_SNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16_SNORM;
-			formatInfoOut->decoder = TextureDecoder_R16_SNORM::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R16_UINT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16_UINT;
-			formatInfoOut->decoder = TextureDecoder_R16_UINT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8_UNORM;
-			formatInfoOut->decoder = TextureDecoder_R8::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_SNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8_SNORM;
-			formatInfoOut->decoder = TextureDecoder_R8::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R8_UINT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8_UINT;
-			formatInfoOut->decoder = TextureDecoder_R8_UINT::getInstance();
-			break;
-			// special formats
-		case Latte::E_GX2SURFFMT::R5_G6_B5_UNORM:
-			if (m_supportedFormatInfo.fmt_r5g6b5_unorm_pack == false)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_R5G6B5_UNORM_To_RGBA8::getInstance();
-				formatInfoOut->isAlternateFormat = true;
-			}
-			else
-			{
-				// Vulkan has R in MSB, GPU7 has it in LSB
-				formatInfoOut->vkImageFormat = VK_FORMAT_R5G6B5_UNORM_PACK16;
-				formatInfoOut->decoder = TextureDecoder_R5_G6_B5_swappedRB::getInstance();
-				formatInfoOut->isAlternateFormat = true;
-			}
-			break;
-		case Latte::E_GX2SURFFMT::R5_G5_B5_A1_UNORM:
-			if (m_supportedFormatInfo.fmt_a1r5g5b5_unorm_pack == false)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_R5_G5_B5_A1_UNORM_swappedRB_To_RGBA8::getInstance();
-				formatInfoOut->isAlternateFormat = true;
-			}
-			else
-			{
-				// used in Super Mario 3D World for the hidden Luigi sprites
-				// since order of channels is reversed in Vulkan compared to GX2 the format we need is A1B5G5R5
-				formatInfoOut->vkImageFormat = VK_FORMAT_A1R5G5B5_UNORM_PACK16;
-				formatInfoOut->decoder = TextureDecoder_R5_G5_B5_A1_UNORM_swappedRB::getInstance();
-				formatInfoOut->isAlternateFormat = true;
-			}
-			break;
-		case Latte::E_GX2SURFFMT::A1_B5_G5_R5_UNORM:
-			if (m_supportedFormatInfo.fmt_a1r5g5b5_unorm_pack == false)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_A1_B5_G5_R5_UNORM_vulkan_To_RGBA8::getInstance();
-				formatInfoOut->isAlternateFormat = true;
-			}
-			else
-			{
-				// used by VC64 (e.g. Ocarina of Time)
-				formatInfoOut->vkImageFormat = VK_FORMAT_A1R5G5B5_UNORM_PACK16; // A 15 R 10..14, G 5..9 B 0..4
-				formatInfoOut->decoder = TextureDecoder_A1_B5_G5_R5_UNORM_vulkan::getInstance();
-				formatInfoOut->isAlternateFormat = true;
-			}
-			break;
-		case Latte::E_GX2SURFFMT::R11_G11_B10_FLOAT:
-			formatInfoOut->vkImageFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32; // verify if order of channels is still the same as GX2
-			formatInfoOut->decoder = TextureDecoder_R11_G11_B10_FLOAT::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R4_G4_B4_A4_UNORM:
-			if (m_supportedFormatInfo.fmt_r4g4b4a4_unorm_pack == false)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_R4G4B4A4_UNORM_To_RGBA8::getInstance();
-				formatInfoOut->isAlternateFormat = true;
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R4G4B4A4_UNORM_PACK16;
- 				formatInfoOut->decoder = TextureDecoder_R4_G4_B4_A4_UNORM::getInstance();
-				formatInfoOut->isAlternateFormat = true; // channel order is different?
-			}
-			break;
-			// special formats - R10G10B10_A2
-		case Latte::E_GX2SURFFMT::R10_G10_B10_A2_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32; // todo - verify
-			formatInfoOut->decoder = TextureDecoder_R10_G10_B10_A2_UNORM::getInstance();
-			break;
-		case Latte::E_GX2SURFFMT::R10_G10_B10_A2_SNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R16G16B16A16_SNORM; // Vulkan has VK_FORMAT_A2R10G10B10_SNORM_PACK32 but it doesnt work?
-			formatInfoOut->decoder = TextureDecoder_R10_G10_B10_A2_SNORM_To_RGBA16::getInstance();
-			formatInfoOut->isAlternateFormat = true;
-			break;
-		case Latte::E_GX2SURFFMT::R10_G10_B10_A2_SRGB:
-			//formatInfoOut->vkImageFormat = VK_FORMAT_R16G16B16A16_SNORM; // Vulkan has no uncompressed SRGB format with more than 8 bits per channel
-			//formatInfoOut->decoder = TextureDecoder_R10_G10_B10_A2_SNORM_To_RGBA16::getInstance();
-			//break;
-			formatInfoOut->vkImageFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32; // todo - verify
-			formatInfoOut->decoder = TextureDecoder_R10_G10_B10_A2_UNORM::getInstance();
-			formatInfoOut->isAlternateFormat = true;
-			break;
-			// compressed formats
-		case Latte::E_GX2SURFFMT::BC1_SRGB:
-			if (m_supportedFormatInfo.fmt_bc1)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC1_RGBA_SRGB_BLOCK; // todo - verify
-				formatInfoOut->decoder = TextureDecoder_BC1::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_SRGB;
-				formatInfoOut->decoder = TextureDecoder_BC1_rgba8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC1_UNORM:
-			if (m_supportedFormatInfo.fmt_bc1)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; // todo - verify
-				formatInfoOut->decoder = TextureDecoder_BC1::getInstance();
-			}
-			else if (g_libretroNarrowBC1 && m_supportedFormatInfo.fmt_r5g5b5a1_unorm_pack)
-			{
-				// Half the memory of RGBA8, with BC1's single bit of alpha kept
-				// exactly and green reduced from six bits to five. Only on the
-				// devices that have to decompress in the first place, and only
-				// when asked for.
-				formatInfoOut->vkImageFormat = VK_FORMAT_R5G5B5A1_UNORM_PACK16;
-				formatInfoOut->decoder = TextureDecoder_BC1_rgb5a1::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_BC1_rgba8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC2_UNORM:
-			if (m_supportedFormatInfo.fmt_bc2)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC2_UNORM_BLOCK; // todo - verify
-				formatInfoOut->decoder = TextureDecoder_BC2::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_BC2_rgba8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC2_SRGB:
-			if (m_supportedFormatInfo.fmt_bc2)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC2_SRGB_BLOCK; // todo - verify
-				formatInfoOut->decoder = TextureDecoder_BC2::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_SRGB;
-				formatInfoOut->decoder = TextureDecoder_BC2_rgba8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC3_UNORM:
-			if (m_supportedFormatInfo.fmt_bc3)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC3_UNORM_BLOCK;
-				formatInfoOut->decoder = TextureDecoder_BC3::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_BC3_rgba8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC3_SRGB:
-			if (m_supportedFormatInfo.fmt_bc3)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC3_SRGB_BLOCK;
-				formatInfoOut->decoder = TextureDecoder_BC3::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_SRGB;
-				formatInfoOut->decoder = TextureDecoder_BC3_rgba8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC4_UNORM:
-			if (m_supportedFormatInfo.fmt_bc4)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC4_UNORM_BLOCK;
-				formatInfoOut->decoder = TextureDecoder_BC4::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_BC4_r8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC4_SNORM:
-			if (m_supportedFormatInfo.fmt_bc4)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC4_SNORM_BLOCK;
-				formatInfoOut->decoder = TextureDecoder_BC4::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_BC4_r8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC5_UNORM:
-			if (m_supportedFormatInfo.fmt_bc5)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC5_UNORM_BLOCK;
-				formatInfoOut->decoder = TextureDecoder_BC5::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_BC5_rg8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::BC5_SNORM:
-			if (m_supportedFormatInfo.fmt_bc5)
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_BC5_SNORM_BLOCK;
-				formatInfoOut->decoder = TextureDecoder_BC5::getInstance();
-			}
-			else
-			{
-				formatInfoOut->vkImageFormat = VK_FORMAT_R8G8_UNORM;
-				formatInfoOut->decoder = TextureDecoder_BC5_rg8::getInstance();
-			}
-			break;
-		case Latte::E_GX2SURFFMT::R24_X8_UNORM:
-			formatInfoOut->vkImageFormat = VK_FORMAT_R32_SFLOAT;
-			formatInfoOut->decoder = TextureDecoder_R24_X8::getInstance();
-			formatInfoOut->isAlternateFormat = true;
-			break;
-		case Latte::E_GX2SURFFMT::X24_G8_UINT:
-			// used by Color Splash and Resident Evil
-			formatInfoOut->vkImageFormat = VK_FORMAT_R8G8B8A8_UINT; // todo - should we use ABGR format?
-			formatInfoOut->decoder = TextureDecoder_X24_G8_UINT::getInstance(); // todo - verify
-			formatInfoOut->isAlternateFormat = true;
-			break;
-		case Latte::E_GX2SURFFMT::R32_X8_FLOAT:
-			// seen in Disney Infinity 3.0
-			formatInfoOut->vkImageFormat = VK_FORMAT_R32_SFLOAT;
-			formatInfoOut->decoder = TextureDecoder_NullData64::getInstance();
-			formatInfoOut->isAlternateFormat = true;
-			break;
-		default:
-			cemuLog_log(LogType::Force, "Unsupported color texture format {:04x}", (uint32)format);
 			cemu_assert_debug(false);
+			return;
 		}
 	}
+	formatInfoOut->vkImageFormat = (VkFormat)choice.vk_format;
+	formatInfoOut->decoder = LatteFormat_Decoder(choice.decoder);
 }
 
 VkPipelineShaderStageCreateInfo VulkanRenderer::CreatePipelineShaderStageCreateInfo(VkShaderStageFlagBits stage, VkShaderModule& module, const char* entryName) const

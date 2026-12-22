@@ -26,6 +26,7 @@
 
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_device.h"
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_state.h"
+#include "Cafe/HW/Latte/Renderer/latte_format.h"
 
 static int s_failures;
 #define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
@@ -68,7 +69,7 @@ static bool read_back(d3d11_texture *t, unsigned w, unsigned h, unsigned bytes_p
 
 static void test_formats(void)
 {
-   /* the Vulkan formats Cemu chooses (VulkanRenderer::GetTextureFormatInfoVK) */
+   /* the Vulkan formats Cemu chooses among (latte_format_choose) */
    static const unsigned vk[] = { 4, 8, 9, 10, 13, 16, 17, 37, 38, 41, 42, 43, 64, 70, 71, 74, 76, 77, 83,
       91, 92, 95, 97, 98, 100, 101, 103, 107, 109, 122, 124, 126, 129, 130,
       133, 134, 135, 136, 137, 138, 139, 140, 141, 142 };
@@ -631,6 +632,79 @@ static void test_up_and_winding(void)
    d3d11_shader_free(&ps);
 }
 
+/* ------------------------------------------------------------------ */
+/* Host formats                                                        */
+/* ------------------------------------------------------------------ */
+
+static void test_latte_formats(void)
+{
+   /* what Direct3D can have; the 4-bit and 5-5-5-1 layouts it never does */
+   static const uint32_t can[] = { LATTE_CAP_D24_UNORM_S8_UINT, LATTE_CAP_R5G6B5_UNORM_PACK,
+      LATTE_CAP_A1R5G5B5_UNORM_PACK, LATTE_CAP_BC1, LATTE_CAP_BC2, LATTE_CAP_BC3, LATTE_CAP_BC4, LATTE_CAP_BC5 };
+   const uint32_t caps = d3d11_format_caps(s_d);
+   uint32_t all = 0, set, f;
+   unsigned i, chosen = 0, missing = 0, made = 0, refused = 0;
+   unsigned char tried[256];
+   int depth;
+   for (i = 0; i < sizeof(can) / sizeof(can[0]); i++)
+      all |= can[i];
+   printf("d3d11: capabilities %#x of %#x\n", (unsigned)caps, (unsigned)all);
+   CHECK((caps & ~all) == 0);
+   /* a Direct3D 11.1 device has every one (WARP and DXVK do) */
+   CHECK(caps == all);
+   /* every subset: what is chosen has a DXGI format */
+   for (set = 0; set < (1u << 8); set++)
+   {
+      uint32_t c = 0;
+      for (i = 0; i < 8; i++)
+         if (set & (1u << i))
+            c |= can[i];
+      for (depth = 0; depth < 2; depth++)
+         for (f = 0; f < 0x1000; f++)
+         {
+            latte_format_choice ch;
+            latte_format_choose(f, depth, c, &ch);
+            if (ch.unsupported && !depth)
+               continue;
+            chosen++;
+            if (d3d11_format_from_vk(ch.vk_format) == DXGI_FORMAT_UNKNOWN)
+            {
+               if (missing++ < 4)
+                  printf("FAIL: caps %#x %s %#x: host format %u has no DXGI format\n", (unsigned)c,
+                        depth ? "depth" : "colour", (unsigned)f, (unsigned)ch.vk_format);
+            }
+         }
+   }
+   CHECK(missing == 0);
+   /* under the device's own: each host format made */
+   memset(tried, 0, sizeof(tried));
+   for (depth = 0; depth < 2; depth++)
+      for (f = 0; f < 0x1000; f++)
+      {
+         latte_format_choice ch;
+         d3d11_texture t;
+         DXGI_FORMAT x;
+         latte_format_choose(f, depth, caps, &ch);
+         if ((ch.unsupported && !depth) || ch.vk_format >= 256 || tried[ch.vk_format])
+            continue;
+         tried[ch.vk_format] = 1;
+         x = d3d11_format_from_vk(ch.vk_format);
+         if (x != DXGI_FORMAT_UNKNOWN && d3d11_texture_make(s_d, &t, D3D11_DIM_2D, x, 8, 8, 1, 1, 1))
+         {
+            made++;
+            CHECK(d3d11_format_is_depth(x) == (depth != 0));
+            d3d11_texture_free(&t);
+         }
+         else
+         {
+            refused++;
+            printf("FAIL: host format %u (DXGI %d) not made\n", (unsigned)ch.vk_format, (int)x);
+         }
+      }
+   printf("d3d11: %u choices with a DXGI format, %u host formats made, %u refused\n", chosen, made, refused);
+   CHECK(refused == 0 && made > 30);
+}
+
 int main(void)
 {
    const int hardware = getenv("D3D11_TEST_HARDWARE") != NULL;
@@ -652,6 +726,7 @@ int main(void)
       test_state_objects();
       test_vertex_formats();
       test_up_and_winding();
+      test_latte_formats();
       d3d11_device_free(s_d);
    }
    ID3D11DeviceContext_Release(s_ctx);

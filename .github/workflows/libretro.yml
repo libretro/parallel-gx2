@@ -1101,6 +1101,17 @@ jobs:
           make -C test/shaders clean
           SANITIZER=address,undefined ./test/shaders/run_tests.sh
 
+      - name: "Host texture formats"
+        # the host format and decoder of every surface format (latte_format.c),
+        # one choice for Vulkan and Direct3D: what Vulkan chose before it
+        # moved to C, for each capability alone, none and all (golden.txt),
+        # and each decoder's texel size; plain, then under ASan + UBSan
+        run: |
+          git submodule update --init --depth 1 dependencies/fmt dependencies/Vulkan-Headers
+          ./test/latte_format/run_tests.sh
+          make -C test/latte_format clean
+          SANITIZER=address,undefined ./test/latte_format/run_tests.sh
+
   recompiler:
     # its own job: it builds the recompiler and interpreter three times over
     if: github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'linux')

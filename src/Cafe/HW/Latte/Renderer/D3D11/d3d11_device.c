@@ -6,6 +6,7 @@
 #include <gfx/shaders/rslc.h>
 
 #include "d3d11_device.h"
+#include "../latte_format.h"
 
 /* (D3D11CalcSubresource is the C++ headers' alone) */
 #define D3D11_SUBRESOURCE(mip, slice, mips) ((mip) + (slice) * (mips))
@@ -207,6 +208,36 @@ DXGI_FORMAT d3d11_format_from_vk(unsigned vk)
       case 142: return DXGI_FORMAT_BC5_SNORM;
       default:  return DXGI_FORMAT_UNKNOWN; /* the 4-bit, 5-5-5-1 and signed 10-bit layouts Direct3D lays out otherwise */
    }
+}
+
+static bool d3d11_format_takes(d3d11_device *d, DXGI_FORMAT f, UINT needs)
+{
+   UINT support = 0;
+   return SUCCEEDED(ID3D11Device_CheckFormatSupport(d->device, f, &support)) && (support & needs) == needs;
+}
+
+uint32_t d3d11_format_caps(d3d11_device *d)
+{
+   const UINT sample = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
+   uint32_t caps = 0;
+   if (d3d11_format_takes(d, DXGI_FORMAT_D24_UNORM_S8_UINT, D3D11_FORMAT_SUPPORT_DEPTH_STENCIL))
+      caps |= LATTE_CAP_D24_UNORM_S8_UINT;
+   if (d3d11_format_takes(d, DXGI_FORMAT_B5G6R5_UNORM, sample))
+      caps |= LATTE_CAP_R5G6B5_UNORM_PACK;
+   if (d3d11_format_takes(d, DXGI_FORMAT_B5G5R5A1_UNORM, sample))
+      caps |= LATTE_CAP_A1R5G5B5_UNORM_PACK;
+   /* both spellings of each, as a texture may arrive as either */
+   if (d3d11_format_takes(d, DXGI_FORMAT_BC1_UNORM, sample) && d3d11_format_takes(d, DXGI_FORMAT_BC1_UNORM_SRGB, sample))
+      caps |= LATTE_CAP_BC1;
+   if (d3d11_format_takes(d, DXGI_FORMAT_BC2_UNORM, sample) && d3d11_format_takes(d, DXGI_FORMAT_BC2_UNORM_SRGB, sample))
+      caps |= LATTE_CAP_BC2;
+   if (d3d11_format_takes(d, DXGI_FORMAT_BC3_UNORM, sample) && d3d11_format_takes(d, DXGI_FORMAT_BC3_UNORM_SRGB, sample))
+      caps |= LATTE_CAP_BC3;
+   if (d3d11_format_takes(d, DXGI_FORMAT_BC4_UNORM, sample) && d3d11_format_takes(d, DXGI_FORMAT_BC4_SNORM, sample))
+      caps |= LATTE_CAP_BC4;
+   if (d3d11_format_takes(d, DXGI_FORMAT_BC5_UNORM, sample) && d3d11_format_takes(d, DXGI_FORMAT_BC5_SNORM, sample))
+      caps |= LATTE_CAP_BC5;
+   return caps;
 }
 
 bool d3d11_format_is_depth(DXGI_FORMAT f)

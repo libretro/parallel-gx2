@@ -43,9 +43,9 @@ void d3d11_device_forget_bindings(d3d11_device *d);
 
 /* ---- formats ---- */
 
-/* The DXGI format of a Vulkan format (VkFormat's value): Cemu chooses its
- * host formats and decoders once, for Vulkan, and Direct3D has the same
- * formats under other names. DXGI_FORMAT_UNKNOWN where it has none. For a
+/* The DXGI format of a Vulkan format (VkFormat's value):
+ * latte_format_choose names host formats so for every renderer, and
+ * Direct3D has the same formats under other names. DXGI_FORMAT_UNKNOWN where it has none. For a
  * depth format, the typeless one the texture is made with (its depth and
  * shader views are typed by d3d11_format_view). */
 DXGI_FORMAT d3d11_format_from_vk(unsigned vk_format);
@@ -54,6 +54,12 @@ DXGI_FORMAT d3d11_format_from_vk(unsigned vk_format);
 DXGI_FORMAT d3d11_format_depth_view(DXGI_FORMAT typeless);
 DXGI_FORMAT d3d11_format_shader_view(DXGI_FORMAT typeless, bool stencil);
 bool d3d11_format_is_depth(DXGI_FORMAT typeless);
+
+/* What the device takes of the host formats latte_format_choose picks
+ * among (LATTE_CAP_*): the 16-bit packed layouts and the BC formats where
+ * it can sample them, D24S8 where it can depth-test it. Direct3D has no
+ * 4-bit or 5-5-5-1 layouts Latte's can be held in, so those are never in. */
+uint32_t d3d11_format_caps(d3d11_device *d);
 /* Octets a texel (or a 4x4 block of a compressed format) takes, and the
  * block's side: 1 or 4 */
 unsigned d3d11_format_block_bytes(DXGI_FORMAT f);
