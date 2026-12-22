@@ -21,7 +21,8 @@
  *    format's blocks to the integer format of their size and back; the
  *    surface copy's depth to colour and colour to depth; reads, made ready
  *    without waiting, from staging textures the pool reuses;
- *  - the frontend (d3d11_present.c, d3d11_present_test.c).
+ *  - the frontend (d3d11_present.c, d3d11_present_test.c);
+ *  - what a draw binds (d3d11_bind.c, d3d11_bind_test.c).
  * C89. */
 
 #define COBJMACROS
@@ -1075,6 +1076,7 @@ static void test_copies(void)
 }
 
 int d3d11_present_tests(ID3D11Device *dev, ID3D11DeviceContext *ctx, d3d11_device *d);
+int d3d11_bind_tests(ID3D11Device *dev, d3d11_device *d);
 
 int main(void)
 {
@@ -1100,6 +1102,7 @@ int main(void)
       test_latte_formats();
       test_copies();
       s_failures += d3d11_present_tests(s_dev, s_ctx, s_d);
+      s_failures += d3d11_bind_tests(s_dev, s_d);
       d3d11_device_free(s_d);
    }
    ID3D11DeviceContext_Release(s_ctx);
