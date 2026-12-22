@@ -20,6 +20,7 @@ extern "C" {
 enum
 {
    LATTE_FMT_A1_B5_G5_R5_UNORM = 0xC,
+   LATTE_FMT_A2_B10_G10_R10_UNORM = 0x1B,
    LATTE_FMT_BC1_SRGB = 0x431,
    LATTE_FMT_BC1_UNORM = 0x31,
    LATTE_FMT_BC2_SRGB = 0x432,
@@ -156,6 +157,14 @@ typedef struct
 } latte_format_choice;
 
 void latte_format_choose(uint32_t format, int isDepth, uint32_t caps, latte_format_choice *out);
+
+/* A texture's component select (0 to 3 a channel, 4 zero, 5 one, 6 and 7
+ * zero) as the host format chosen for @format holds its channels */
+uint32_t latte_format_comp_sel(uint32_t format, uint32_t sel);
+/* The four selects of a sampler's swizzle (SQ_TEX_RESOURCE_WORD4's DST_SEL,
+ * bits 16 to 27), adjusted so, three bits each from bit 0: what a renderer
+ * whose views cannot swizzle hands the shader (uf_tex<N>Swizzle) */
+uint32_t latte_format_swizzle(uint32_t format, uint32_t word4);
 
 #ifdef __cplusplus
 }

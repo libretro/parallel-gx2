@@ -2341,6 +2341,17 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 		return;
 	}
 
+	// Direct3D: the unit's swizzle, which a view there cannot hold, applied
+	// to what the call returns (_swzF/_swzU/_swzC), and for a gather by the
+	// channel gathered
+	const sint32 texUnit = texInstruction->textureFetch.textureIndex;
+	const bool swizzleInShader = shaderContext->options->textureSwizzleInShader;
+	const bool texIsInt = shaderContext->shader->textureIsIntegerFormat[texUnit];
+	const bool texCompare = texOpcode == GPU7_TEX_INST_SAMPLE_C || texOpcode == GPU7_TEX_INST_SAMPLE_C_L || texOpcode == GPU7_TEX_INST_SAMPLE_C_LZ;
+	const bool texGather = texOpcode == GPU7_TEX_INST_FETCH4;
+	const uint32 texCallStart = src->getLen();
+	if (swizzleInShader && !texGather)
+		src->add(texCompare ? "_swzC(" : texIsInt ? "_swzU(" : "_swzF(");
 
 	if (texOpcode == GPU7_TEX_INST_SAMPLE && (texInstruction->textureFetch.unnormalized[0] && texInstruction->textureFetch.unnormalized[1] && texInstruction->textureFetch.unnormalized[2] && texInstruction->textureFetch.unnormalized[3]) )
 	{
@@ -2656,6 +2667,21 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 	{
 		src->add(",");
 		_emitTEXSampleCoordInputComponent(shaderContext, texInstruction, 3, LATTE_DECOMPILER_DTYPE_FLOAT);
+	}
+	if (swizzleInShader)
+	{
+		if (texGather)
+		{
+			// the call as written so far, once for each channel it may gather
+			const std::string call(src->c_str() + texCallStart, src->getLen() - texCallStart);
+			src->setLen(texCallStart);
+			src->addFmt("((uf_tex{0}Swizzle & 7u) == 0u ? {1}, 0) : (uf_tex{0}Swizzle & 7u) == 1u ? {1}, 1) : "
+				"(uf_tex{0}Swizzle & 7u) == 2u ? {1}, 2) : (uf_tex{0}Swizzle & 7u) == 3u ? {1}, 3) : "
+				"(uf_tex{0}Swizzle & 7u) == 5u ? {2}(1{3}) : {2}(0{3})", texUnit, call,
+				texIsInt ? "uvec4" : "vec4", texIsInt ? "u" : ".0");
+		}
+		else
+			src->addFmt("), uf_tex{}Swizzle", texUnit);
 	}
 	if( texOpcode == GPU7_TEX_INST_SAMPLE_C || texOpcode == GPU7_TEX_INST_SAMPLE_C_LZ )
 	{

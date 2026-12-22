@@ -354,6 +354,7 @@ void LatteDecompiler_analyzeTEXClause(LatteDecompilerShaderContext* shaderContex
 				cemu_assert_debug(false);
 			}
 			shaderContext->output->textureUnitMask[texInstruction.textureFetch.textureIndex] = true;
+			shaderContext->analyzer.texUnitSampled.set(texInstruction.textureFetch.textureIndex);
 			shader->textureUnitSamplerAssignment[texInstruction.textureFetch.textureIndex] = texInstruction.textureFetch.samplerIndex;
 			if( texInstruction.opcode == GPU7_TEX_INST_SAMPLE_C || texInstruction.opcode == GPU7_TEX_INST_SAMPLE_C_L || texInstruction.opcode == GPU7_TEX_INST_SAMPLE_C_LZ)
 				shader->textureUsesDepthCompare[texInstruction.textureFetch.textureIndex] = true;
@@ -626,6 +627,8 @@ namespace LatteDecompiler
 				decompilerContext->hasUniformVarBlock = true; // uf_tex%dScale
 			}
 		}
+		if (decompilerContext->options->textureSwizzleInShader && decompilerContext->analyzer.texUnitSampled.any())
+			decompilerContext->hasUniformVarBlock = true; // uf_tex%dSwizzle
 		// assign binding point to uniform var block
 		if (decompilerContext->hasUniformVarBlock)
 		{

@@ -1208,6 +1208,7 @@ struct Decompiled
 	// directed programs' expected pixels
 	const char* beyond = nullptr;
 	sint32 texBinding[LATTE_NUM_MAX_TEX_UNITS]{}; // -1: the unit is not used
+	uint32 intTex = 0; // the units read as integers
 	bool shadow[LATTE_NUM_MAX_TEX_UNITS]{}; // a shadow sampler: the depth texture
 	sint8 attrLoc[LATTE_NUM_MAX_ATTRIBUTE_LOCATIONS]{}; // a vertex shader's
 	sint32 tfBinding = -1; // the streamout storage buffer's, where written
@@ -1226,13 +1227,14 @@ static const char* const kD3DGaps[] = {
 	"dxil: no output signature",
 };
 static int s_d3dCompiled[2], s_d3dGap[2];
+static int s_d3dSwizzleCompiled[2], s_d3dSwizzleGap[2]; // the swizzle-in-shader decompiles
 
 // Each stage compiled for Vulkan compiled for Direct3D as its renderer
 // would: the rounding mode left out (Direct3D rounds to nearest even), the
 // interface by location so stages compiled apart link. Written to
 // DECOMPILER_D3D_OUT (vs/ps/gs, a number, .dxbc or .dxil) for the runtimes
 // to take (test/d3d_shaders).
-static void CompileD3D(const std::string& source, rslc_stage stage)
+static void CompileD3D(const std::string& source, rslc_stage stage, int* compiled = s_d3dCompiled, int* gaps = s_d3dGap)
 {
 	const std::string glsl = RslcGlsl(source, false);
 	for (int k = 0; k < 2; k++)
@@ -1255,10 +1257,11 @@ static void CompileD3D(const std::string& source, rslc_stage stage)
 				std::printf("FAIL: %s: %s\n", k ? "DXIL" : "DXBC", err);
 				s_failures++;
 			}
-			s_d3dGap[k]++;
+
+			gaps[k]++;
 			continue;
 		}
-		s_d3dCompiled[k]++;
+		compiled[k]++;
 		if (const char* dir = getenv("DECOMPILER_D3D_OUT"))
 		{
 			static int n;
@@ -1356,10 +1359,11 @@ static unsigned long long AllocBound(const LatteDecompilerShader* shader)
 	return (shader->spirv.capacity() > s_spirvCapacity) + (shader->shaderSource.capacity() > s_sourceCapacity);
 }
 
-static Decompiled Decompile(const std::vector<uint32>& program, bool direct, bool strictMul, bool rte)
+static Decompiled Decompile(const std::vector<uint32>& program, bool direct, bool strictMul, bool rte, bool swizzleInShader = false)
 {
 	Decompiled d;
 	LatteDecompilerOptions options;
+	options.textureSwizzleInShader = swizzleInShader;
 	options.usesGeometryShader = s_usesGS;
 	options.strictMul = strictMul;
 	options.directSPIRV = direct;
@@ -1374,6 +1378,9 @@ static Decompiled Decompile(const std::vector<uint32>& program, bool direct, boo
 	d.remapped.assign(shader->list_remappedUniformEntries.begin(), shader->list_remappedUniformEntries.end());
 	d.uniformMode = shader->uniformMode;
 	d.setIndex = out.resourceMappingVK.setIndex;
+	d.intTex = 0;
+	for (int i = 0; i < LATTE_NUM_MAX_TEX_UNITS; i++)
+		d.intTex |= shader->textureIsIntegerFormat[i] ? (1u << i) : 0u;
 	d.binding = out.resourceMappingVK.uniformVarsBufferBindingPoint;
 	for (int b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
 		d.ubBinding[b] = out.resourceMappingVK.uniformBuffersBindingPoint[b];
@@ -1548,6 +1555,7 @@ struct Context
 		VkDeviceMemory mem = VK_NULL_HANDLE;
 		VkImageView view = VK_NULL_HANDLE;
 		VkSampler sampler = VK_NULL_HANDLE;
+		VkImageViewCreateInfo viewInfo{}; // its view's, for swizzled ones
 	} tex[TEX_KINDS], depth[TEX_KINDS]; // depth: a 2D's and a 2D array's, compared
 	// a vertex shader drawn: a fragment shader passing on the flat
 	// parameter at each location, one the depth; the vertex data
@@ -1744,6 +1752,7 @@ static void CreateTexture(Context& c, TexKind kind, bool depth = false)
 	vi.format = ii.format;
 	vi.subresourceRange = {aspect, 0, levels, 0, layers};
 	VKCHECK(vkCreateImageView(c.device, &vi, nullptr, &t.view));
+	t.viewInfo = vi;
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 	sci.magFilter = sci.minFilter = isUint ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
 	sci.mipmapMode = isUint ? VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR;
@@ -2125,7 +2134,7 @@ static void WriteUniformBuffers(const Context& c, const Decompiled& d, VkDescrip
 // cw: the triangle's front face clockwise (so drawn as a back face);
 // depth: into the depth target too, its values after the pixels'
 static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uint8 texKind[4], const float inputs[16], const uint32* uniforms, size_t uniformBytes,
-	bool cw = false, bool depth = false, bool points = false)
+	bool cw = false, bool depth = false, bool points = false, const VkImageView* unitViews = nullptr)
 {
 	// the uniform block and the texture units at the shader's set and
 	// bindings (set 0 empty, as the renderer's vertex set)
@@ -2157,7 +2166,7 @@ static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uin
 		b[nb].descriptorCount = 1;
 		b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 		nb++;
-		texInfos[nTex] = {t.sampler, t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+		texInfos[nTex] = {t.sampler, unitViews && unitViews[i] ? unitViews[i] : t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 		texWrites[nTex].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		texWrites[nTex].dstBinding = (uint32)d.texBinding[i];
 		texWrites[nTex].descriptorCount = 1;
@@ -2443,22 +2452,161 @@ static std::string ShapeDiff(const std::map<uint32, int>& a, const std::map<uint
 }
 
 // 1: drawn differently, 0: the same, -1: not drawn both ways
-static int Differs(const Context& c, const Case& k, std::vector<uint32>* outA = nullptr, std::vector<uint32>* outB = nullptr)
+// Direct3D's texture swizzle (textureSwizzleInShader): a program drawn with
+// each sampled unit's swizzle in its Vulkan view, as the Vulkan renderer
+// has it, and from plain views with the swizzle applied in the shader from
+// uf_tex<N>Swizzle, which rslc also compiles for Direct3D. Every pixel the
+// same. -1 where it does not apply (no unit sampled, no decompile).
+static int s_swizzleDrawn, s_swizzleDiffering, s_swizzleGathers, s_swizzleCompares, s_swizzleInts;
+static void FillUniforms(const Decompiled& ref, const Case& k, uint32* uniforms);
+static int SwizzleDiffers(const Context& c, const Case& k, std::mt19937& rng)
 {
+	static const VkComponentSwizzle kSel[8] = { VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B,
+		VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ZERO };
 	std::vector<uint32> words = Assemble(k.p);
 	s_regs[Latte::REGADDR::SX_ALPHA_TEST_CONTROL] = k.alphaRaw;
 	g_testPreventInfiniteLoops = k.preventLoops;
 	g_testRoundToPrecision = k.roundPrecision;
 	SetPSInputs(k.usesGS, k.fragCoord, k.psControl1, k.paramGenGpr, k.interp, k.spriteMask, k.points);
 	SetTextureRegisters(s_regs, k.p);
-	Decompiled viaGlsl = Decompile(words, false, k.strictMul, k.rte);
-	Decompiled viaSpirv = Decompile(words, true, k.strictMul, k.rte);
-	const bool beyond = !viaGlsl.ok && viaSpirv.ok && viaSpirv.beyond;
-	if (viaSpirv.declined || (!viaGlsl.ok && !beyond) || !viaSpirv.ok)
+	Decompiled inView = Decompile(words, false, k.strictMul, k.rte);
+	Decompiled inShader = Decompile(words, false, k.strictMul, k.rte, true);
+	if (inView.ok != inShader.ok)
+	{
+		std::printf("FAIL: with the swizzle in the shader the GLSL %s\n", inShader.ok ? "compiles where it did not" : "does not compile");
+		s_failures++;
 		return -1;
-	// the uniforms by the layout of the module drawn first
-	const Decompiled& ref = beyond ? viaSpirv : viaGlsl;
-	uint32 uniforms[2048] = {}; // a full register file (4 KiB) and what follows it
+	}
+	if (!inView.ok)
+		return -1;
+	uint32 uA[2048] = {}, uB[2048] = {};
+	FillUniforms(inView, k, uA);
+	FillUniforms(inShader, k, uB);
+	VkImageView views[LATTE_NUM_MAX_TEX_UNITS] = {};
+	bool any = false;
+	for (int u = 0; u < LATTE_NUM_MAX_TEX_UNITS; u++)
+	{
+		if (inShader.offsets.offset_texSwizzle[u] < 0)
+			continue;
+		if (u >= 4 || inView.texBinding[u] < 0)
+		{
+			std::printf("FAIL: unit %d has a swizzle but is not sampled\n", u);
+			s_failures++;
+			continue;
+		}
+		any = true;
+		// red's select stepping through all eight, kind by kind (a gather
+		// reads red's alone), the others any of the eight or their own
+		static uint32 s_step[3];
+		const int kind = inView.shadow[u] ? 1 : ((inView.intTex >> u) & 1) ? 2 : 0;
+		uint32 sel[4], word = 0;
+		for (int ch = 0; ch < 4; ch++)
+		{
+			sel[ch] = ch == 0 ? s_step[kind]++ % 8 : (rng() & 1) ? (uint32)ch : rng() % 8;
+			word |= sel[ch] << (3 * ch);
+		}
+		std::memcpy(uB + inShader.offsets.offset_texSwizzle[u] / 4, &word, 4);
+		const Context::Texture& t = inView.shadow[u] ? c.depth[k.p.texKind[u]] : c.tex[k.p.texKind[u]];
+		VkImageViewCreateInfo vi = t.viewInfo;
+		vi.components = { kSel[sel[0]], kSel[sel[1]], kSel[sel[2]], kSel[sel[3]] };
+		VKCHECK(vkCreateImageView(c.device, &vi, nullptr, &views[u]));
+		s_swizzleCompares += inView.shadow[u];
+		s_swizzleInts += (inView.intTex >> u) & 1;
+	}
+	if (!any)
+		return -1;
+	s_swizzleGathers += inShader.glsl.find("textureGather(") != std::string::npos;
+	if (getenv("DECOMPILER_SWIZZLE_SHOW") && inShader.glsl.find("textureGather(") != std::string::npos)
+		std::printf("%s\n----\n", inShader.glsl.c_str());
+	CompileD3D(inShader.glsl, RSLC_STAGE_FRAGMENT, s_d3dSwizzleCompiled, s_d3dSwizzleGap);
+	const bool depth = k.p.depthGpr >= 0;
+	std::vector<uint32> a = Draw(c, inView, k.p.texKind, k.inputs, uA, sizeof(uA), k.cw, depth, k.points, views);
+	std::vector<uint32> b = Draw(c, inShader, k.p.texKind, k.inputs, uB, sizeof(uB), k.cw, depth, k.points);
+	for (VkImageView v : views)
+		if (v)
+			vkDestroyImageView(c.device, v, nullptr);
+	s_swizzleDrawn++;
+	if (SamePixels(a, b))
+		return 0;
+	s_swizzleDiffering++;
+	if (getenv("DECOMPILER_SWIZZLE_DUMP"))
+		std::printf("%s\n", inShader.glsl.c_str());
+	return 1;
+}
+
+// Each kind of read straight into the export, under every select of red
+// (a gather reads red's alone): a gather, an integer sample (turned to
+// float, so a select of one is 1.0 rather than a denormal), a float
+// sample and a compared one
+static void SwizzleDirected(const Context& c)
+{
+	static const uint32 kOps[4] = { GPU7_TEX_INST_FETCH4, GPU7_TEX_INST_SAMPLE_LZ, GPU7_TEX_INST_SAMPLE_LZ, GPU7_TEX_INST_SAMPLE_C_LZ };
+	static const uint8 kKinds[4] = { TEX_2D, TEX_2D_UINT, TEX_2D, TEX_2D };
+	std::mt19937 rng(77);
+	int drawn = 0;
+	const int differingBefore = s_swizzleDiffering;
+	for (int v = 0; v < 4; v++)
+	{
+		for (int r = 0; r < 16; r++)
+		{
+			Case k{};
+			Program& p = k.p;
+			TexOp t{};
+			t.opcode = kOps[v];
+			t.srcGpr = 0;
+			t.dstGpr = 1;
+			for (uint8 ch = 0; ch < 4; ch++)
+			{
+				t.srcSel[ch] = ch;
+				t.dstSel[ch] = ch;
+			}
+			p.texClauses.push_back({ t });
+			p.cf = { { GPU7_CF_INST_TEX, 0, 0 } };
+			p.exportGpr = 1;
+			if (kKinds[v] == TEX_2D_UINT)
+			{
+				for (uint8 ch = 0; ch < 4; ch++)
+				{
+					AluGroup g{};
+					AluOp cvt{};
+					cvt.opcode = ALU_OP2_INST_UINT_TO_FLOAT;
+					cvt.src[0] = 1;
+					cvt.chan[0] = ch;
+					cvt.destGpr = 2;
+					cvt.destElem = ch;
+					cvt.writeMask = 1;
+					g.ops.push_back(cvt);
+					if (p.clauses.empty())
+						p.clauses.push_back({});
+					p.clauses[0].push_back(g);
+				}
+				p.cf.push_back({ GPU7_CF_INST_ALU, 0, 0 });
+				p.exportGpr = 2;
+			}
+			p.texKind[0] = kKinds[v];
+			for (int ch = 0; ch < 4; ch++)
+				p.exportSel[ch] = (uint8)ch;
+			const float in[4] = { 0.3f, 0.55f, 0.4f, 0.5f };
+			for (int q = 0; q < 16; q++)
+				k.inputs[q] = in[q % 4];
+			const int result = SwizzleDiffers(c, k, rng);
+			if (result < 0)
+			{
+				std::printf("FAIL: directed swizzle read %d (%d) was not drawn\n", v, r);
+				s_failures++;
+				continue;
+			}
+			drawn++;
+			if (result == 1)
+				std::printf("FAIL: directed swizzle read %d (%d) draws differently\n", v, r);
+		}
+	}
+	std::printf("decompiler: %d directed reads drawn with the swizzle in the shader, %d differing\n", drawn, s_swizzleDiffering - differingBefore);
+}
+
+// a case's uniforms (2048 words) by a decompile's layout
+static void FillUniforms(const Decompiled& ref, const Case& k, uint32* uniforms)
+{
 	if (ref.uniformMode == LATTE_DECOMPILER_UNIFORM_MODE_REMAPPED)
 	{
 		for (auto& e : ref.remapped)
@@ -2475,6 +2623,25 @@ static int Differs(const Context& c, const Case& k, std::vector<uint32>* outA = 
 	}
 	if (ref.offsets.offset_fragCoordScale >= 0)
 		std::memcpy(uniforms + ref.offsets.offset_fragCoordScale / 4, k.fragScale, 16);
+}
+
+static int Differs(const Context& c, const Case& k, std::vector<uint32>* outA = nullptr, std::vector<uint32>* outB = nullptr)
+{
+	std::vector<uint32> words = Assemble(k.p);
+	s_regs[Latte::REGADDR::SX_ALPHA_TEST_CONTROL] = k.alphaRaw;
+	g_testPreventInfiniteLoops = k.preventLoops;
+	g_testRoundToPrecision = k.roundPrecision;
+	SetPSInputs(k.usesGS, k.fragCoord, k.psControl1, k.paramGenGpr, k.interp, k.spriteMask, k.points);
+	SetTextureRegisters(s_regs, k.p);
+	Decompiled viaGlsl = Decompile(words, false, k.strictMul, k.rte);
+	Decompiled viaSpirv = Decompile(words, true, k.strictMul, k.rte);
+	const bool beyond = !viaGlsl.ok && viaSpirv.ok && viaSpirv.beyond;
+	if (viaSpirv.declined || (!viaGlsl.ok && !beyond) || !viaSpirv.ok)
+		return -1;
+	// the uniforms by the layout of the module drawn first
+	const Decompiled& ref = beyond ? viaSpirv : viaGlsl;
+	uint32 uniforms[2048] = {}; // a full register file (4 KiB) and what follows it
+	FillUniforms(ref, k, uniforms);
 	const bool depth = k.p.depthGpr >= 0;
 	std::vector<uint32> a = Draw(c, ref, k.p.texKind, k.inputs, uniforms, sizeof(uniforms), k.cw, depth, k.points);
 	std::vector<uint32> b = Draw(c, viaSpirv, k.p.texKind, k.inputs, uniforms, sizeof(uniforms), k.cw, depth, k.points);
@@ -4013,6 +4180,9 @@ static Decompiled DecompileVertex(const std::vector<uint32>& program, bool direc
 	d.remapped.assign(shader->list_remappedUniformEntries.begin(), shader->list_remappedUniformEntries.end());
 	d.uniformMode = shader->uniformMode;
 	d.setIndex = out.resourceMappingVK.setIndex;
+	d.intTex = 0;
+	for (int i = 0; i < LATTE_NUM_MAX_TEX_UNITS; i++)
+		d.intTex |= shader->textureIsIntegerFormat[i] ? (1u << i) : 0u;
 	d.binding = out.resourceMappingVK.uniformVarsBufferBindingPoint;
 	for (int b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
 		d.ubBinding[b] = out.resourceMappingVK.uniformBuffersBindingPoint[b];
@@ -5141,6 +5311,7 @@ int main(int argc, char** argv)
 	CHECK(LatteShader_SpriteKey(2u | (2u << 2)) != LatteShader_SpriteKey(2u | (3u << 2)));
 	CHECK(LatteShader_SpriteKey(2u) != LatteShader_SpriteKey(2u | (1u << 14)));
 	CHECK(directed.size() == 29);
+	std::mt19937 swizzleRng(0x5eed);
 	for (int i = 0; i < count + (int)directed.size(); i++)
 	{
 		const bool allowDeclined = (i % 5) == 0;
@@ -5396,6 +5567,20 @@ int main(int argc, char** argv)
 			if (differing == 1 && getenv("DECOMPILER_MINIMIZE"))
 				Minimize(c, k, outDir);
 		}
+		if (SwizzleDiffers(c, k, swizzleRng) == 1)
+			std::printf("FAIL: program %d draws differently with its texture swizzle in the shader\n", i);
+	}
+	// Direct3D's swizzle in the shader against Vulkan's in the view: the
+	// textured programs, their gathers, comparisons and integer textures
+	SwizzleDirected(c);
+	std::printf("decompiler: %d textured pixel shaders drawn with the swizzle in the shader (%d gathering, %d units compared, %d integer), %d differing\n",
+		s_swizzleDrawn, s_swizzleGathers, s_swizzleCompares, s_swizzleInts, s_swizzleDiffering);
+	if (s_swizzleDiffering)
+		s_failures++;
+	if (count >= 100 && (s_swizzleDrawn < count / 10 || !s_swizzleGathers || !s_swizzleCompares || !s_swizzleInts))
+	{
+		std::printf("FAIL: too few textured shaders drawn with the swizzle in the shader\n");
+		s_failures++;
 	}
 	// the direct path at least kSpeedFloor times as fast (about 11 at -O1,
 	// sanitizers and emulators slowing both alike): a change that makes it
@@ -5731,6 +5916,11 @@ int main(int argc, char** argv)
 	// fail is only what kD3DGaps names)
 	CHECK(s_d3dCompiled[0] > 2 * s_d3dGap[0]);
 	CHECK(s_d3dCompiled[1] > 2 * s_d3dGap[1]);
+	// the swizzle-in-shader decompiles compile for Direct3D too, but for
+	// the same gaps
+	std::printf("decompiler: %d with the swizzle in the shader as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet)\n",
+		s_d3dSwizzleCompiled[0], s_d3dSwizzleGap[0], s_d3dSwizzleCompiled[1], s_d3dSwizzleGap[1]);
+	CHECK(!device || s_swizzleDrawn == 0 || (s_d3dSwizzleCompiled[0] > 0 && s_d3dSwizzleCompiled[1] > 0));
 	DestroyContext(c);
 	if (s_failures)
 	{

@@ -151,6 +151,21 @@ namespace LatteDecompiler
 			}
 		}
 
+		// each sampled unit's swizzle (textureSwizzleInShader), last: what
+		// comes before keeps its offset
+		if (rendererType == RendererAPI::Vulkan && decompilerContext->options->textureSwizzleInShader)
+		{
+			for (sint32 t = 0; t < LATTE_NUM_MAX_TEX_UNITS; t++)
+			{
+				if (!decompilerContext->analyzer.texUnitSampled.test(t))
+					continue;
+				uniformCurrentOffset = (uniformCurrentOffset + 3) & ~3;
+				shaderSrc->addFmt("uniform uint uf_tex{}Swizzle;" _CRLF, t);
+				uniformOffsets.offset_texSwizzle[t] = uniformCurrentOffset;
+				uniformCurrentOffset += 4;
+			}
+		}
+
 		uniformOffsets.offset_endOfBlock = uniformCurrentOffset;
 		if (rendererType == RendererAPI::Vulkan)
 		{
@@ -609,6 +624,18 @@ namespace LatteDecompiler
 		_emitUniformBuffers(decompilerContext);
 		// textures
 		_emitTextureDefinitions(decompilerContext);
+		if (decompilerContext->options->textureSwizzleInShader && decompilerContext->analyzer.texUnitSampled.any())
+		{
+			// a unit's swizzle (uf_tex<N>Swizzle): three bits a channel, 0 to 3
+			// a channel, 5 one, anything else zero, as a Vulkan view has it
+			decompilerContext->shaderSource->add(
+				"float _swzSel(vec4 v, uint c) { return c == 0u ? v.x : c == 1u ? v.y : c == 2u ? v.z : c == 3u ? v.w : c == 5u ? 1.0 : 0.0; }" _CRLF
+				"vec4 _swzF(vec4 v, uint s) { return vec4(_swzSel(v, s & 7u), _swzSel(v, (s >> 3u) & 7u), _swzSel(v, (s >> 6u) & 7u), _swzSel(v, (s >> 9u) & 7u)); }" _CRLF
+				"uint _swzSelU(uvec4 v, uint c) { return c == 0u ? v.x : c == 1u ? v.y : c == 2u ? v.z : c == 3u ? v.w : c == 5u ? 1u : 0u; }" _CRLF
+				"uvec4 _swzU(uvec4 v, uint s) { return uvec4(_swzSelU(v, s & 7u), _swzSelU(v, (s >> 3u) & 7u), _swzSelU(v, (s >> 6u) & 7u), _swzSelU(v, (s >> 9u) & 7u)); }" _CRLF
+				// a comparison's result is red, with green and blue zero and alpha one
+				"float _swzC(float r, uint s) { return _swzSel(vec4(r, 0.0, 0.0, 1.0), s & 7u); }" _CRLF);
+		}
 		// attributes
 		_emitAttributes(decompilerContext);
 		// misc stuff

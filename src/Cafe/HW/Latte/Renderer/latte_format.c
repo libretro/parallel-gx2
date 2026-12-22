@@ -438,3 +438,58 @@ void latte_format_choose(uint32_t format, int isDepth, uint32_t caps, latte_form
 		}
 	}
 }
+
+uint32_t latte_format_comp_sel(uint32_t format, uint32_t sel)
+{
+	switch ((int)format)
+	{
+	case LATTE_FMT_R8_UNORM: /* R8 is replicated on all channels (while OpenGL would return 1.0 for BGA instead) */
+	case LATTE_FMT_R8_SNORM: /* probably the same as _UNORM, but needs testing */
+		if (sel >= 1 && sel <= 3)
+			sel = 0;
+		break;
+	case LATTE_FMT_A1_B5_G5_R5_UNORM: /* order of components is reversed (RGBA -> ABGR) */
+		if (sel <= 3)
+			sel = 3 - sel;
+		break;
+	case LATTE_FMT_BC4_UNORM:
+	case LATTE_FMT_BC4_SNORM:
+		if (sel >= 1 && sel <= 3)
+			sel = 0;
+		break;
+	case LATTE_FMT_BC5_UNORM:
+	case LATTE_FMT_BC5_SNORM:
+		/* RG maps to RG; alpha read as green (guessed) */
+		if (sel == 3)
+			sel = 1;
+		break;
+	case LATTE_FMT_A2_B10_G10_R10_UNORM:
+		/* reverse components (Wii U: ABGR, host: RGBA); Resident Evil Revelations */
+		if (sel <= 3)
+			sel = 3 - sel;
+		break;
+	case LATTE_FMT_X24_G8_UINT:
+		/* everything to alpha */
+		if (sel <= 3)
+			sel = 3;
+		break;
+	case LATTE_FMT_R4_G4_UNORM:
+		/* red and green swapped */
+		if (sel == 0)
+			sel = 1;
+		else if (sel == 1)
+			sel = 0;
+		break;
+	default:
+		break;
+	}
+	return sel;
+}
+
+uint32_t latte_format_swizzle(uint32_t format, uint32_t word4)
+{
+	return latte_format_comp_sel(format, (word4 >> 16) & 7)
+		| (latte_format_comp_sel(format, (word4 >> 19) & 7) << 3)
+		| (latte_format_comp_sel(format, (word4 >> 22) & 7) << 6)
+		| (latte_format_comp_sel(format, (word4 >> 25) & 7) << 9);
+}

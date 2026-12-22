@@ -67,6 +67,13 @@ public:
 		return length;
 	}
 
+	// back to an earlier length
+	void setLen(uint32 len)
+	{
+		cemu_assert_debug(len <= length);
+		length = len;
+	}
+
 	const char* c_str() const
 	{
 		str[length] = '\0';

@@ -4,7 +4,9 @@
 //    golden.txt, which Vulkan's own code made before it moved to C;
 //  - a depth format without a host format gets the placeholder;
 //  - the surface format values are LatteReg.h's;
-//  - every decoder is there, and writes the texels its host format holds.
+//  - every decoder is there, and writes the texels its host format holds;
+//  - a component select adjusted as Vulkan's view did it (selects.txt), the
+//    rest left, and a sampler's four packed for the shader as each alone.
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
 #include "Cafe/HW/Latte/Renderer/LatteFormatDecoder.h"
 #define VK_NO_PROTOTYPES
@@ -66,6 +68,7 @@ static_assert(LATTE_FMT_R8_UINT == (uint32)Latte::E_GX2SURFFMT::R8_UINT);
 static_assert(LATTE_FMT_R8_UNORM == (uint32)Latte::E_GX2SURFFMT::R8_UNORM);
 static_assert(LATTE_FMT_X24_G8_UINT == (uint32)Latte::E_GX2SURFFMT::X24_G8_UINT);
 static_assert(LATTE_FMT_BIT_SRGB == (uint32)Latte::E_GX2SURFFMT::FMT_BIT_SRGB);
+static_assert(LATTE_FMT_A2_B10_G10_R10_UNORM == (uint32)Latte::E_GX2SURFFMT::A2_B10_G10_R10_UNORM);
 
 static const char *s_names[] = { "NONE", "A1_B5_G5_R5_UNORM_VULKAN", "A1_B5_G5_R5_UNORM_VULKAN_TO_RGBA8", "BC1", "BC1_RGB5A1", "BC1_RGBA8", "BC2", "BC2_RGBA8", "BC3", "BC3_RGBA8", "BC4", "BC4_R8", "BC5", "BC5_RG8", "D24_S8", "D32_S8_UINT_X24", "NULLDATA64", "R10_G10_B10_A2_SNORM_TO_RGBA16", "R10_G10_B10_A2_UNORM", "R11_G11_B10_FLOAT", "R16_FLOAT", "R16_G16", "R16_G16_B16_A16", "R16_G16_B16_A16_FLOAT", "R16_G16_B16_A16_UINT", "R16_G16_FLOAT", "R16_SNORM", "R16_UINT", "R16_UNORM", "R24_X8", "R32_FLOAT", "R32_G32_B32_A32_FLOAT", "R32_G32_B32_A32_UINT", "R32_G32_FLOAT", "R32_G32_UINT", "R32_UINT", "R4G4B4A4_UNORM_TO_RGBA8", "R4G4_UNORM_TO_RGBA8", "R4_G4", "R4_G4_B4_A4_UNORM", "R4_G4_UNORM_TO_ABGR4", "R5G6B5_UNORM_TO_RGBA8", "R5_G5_B5_A1_UNORM_SWAPPEDRB", "R5_G5_B5_A1_UNORM_SWAPPEDRB_TO_RGBA8", "R5_G6_B5_SWAPPEDRB", "R8", "R8_G8", "R8_G8_B8_A8", "R8_UINT", "X24_G8_UINT" };
 static_assert(sizeof(s_names) / sizeof(s_names[0]) == LATTE_DEC_COUNT);
@@ -111,9 +114,62 @@ static int vk_texel_bytes(uint32 f)
 	}
 }
 
+// selects.txt: every adjusted select; any other left as it is
+static void test_selects(const char* path)
+{
+	static uint8 want[0x1000][8];
+	unsigned f, s, a, rows = 0, packed = 0;
+	char line[128];
+	FILE* fp = fopen(path, "r");
+	CHECK(fp != nullptr);
+	if (!fp)
+		return;
+	for (f = 0; f < 0x1000; f++)
+		for (s = 0; s < 8; s++)
+			want[f][s] = (uint8)s;
+	while (fgets(line, sizeof(line), fp))
+	{
+		if (line[0] == '#')
+			continue;
+		if (sscanf(line, "%x %u %u", &f, &s, &a) != 3 || f >= 0x1000 || s >= 8)
+		{
+			CHECK(!"a row of selects.txt");
+			continue;
+		}
+		want[f][s] = (uint8)a;
+		rows++;
+	}
+	fclose(fp);
+	CHECK(rows >= 27);
+	for (f = 0; f < 0x1000; f++)
+		for (s = 0; s < 8; s++)
+			if (latte_format_comp_sel(f, s) != want[f][s])
+			{
+				printf("FAIL: format %x select %u adjusted to %u, was %u\n", f, s, latte_format_comp_sel(f, s), want[f][s]);
+				s_failures++;
+			}
+	// the four of a sampler's word4, each where the shader reads it
+	for (f = 0; f < 0x1000; f += 5)
+		for (s = 0; s < 0x1000; s += 3)
+		{
+			const uint32 word4 = (s << 16) | 0xF000FFFFu;
+			const uint32 r = latte_format_swizzle(f, word4);
+			packed++;
+			for (unsigned c = 0; c < 4; c++)
+				if (((r >> (3 * c)) & 7) != want[f][(s >> (3 * c)) & 7])
+				{
+					printf("FAIL: format %x swizzle %03x channel %u\n", f, s, c);
+					s_failures++;
+				}
+			CHECK((r >> 12) == 0);
+		}
+	printf("latte_format: %u selects adjusted as Vulkan's view did, %u swizzles packed\n", rows, packed);
+}
+
 int main(int argc, char **argv)
 {
 	const char *path = argc > 1 ? argv[1] : "golden.txt";
+	test_selects(argc > 2 ? argv[2] : "selects.txt");
 	FILE *fp = fopen(path, "r");
 	char line[256];
 	unsigned rows = 0, sized = 0, i, j;

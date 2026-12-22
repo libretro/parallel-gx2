@@ -265,6 +265,7 @@ struct LatteDecompilerOutputUniformOffsets
 	sint32 offset_framebufferFetchSize[LATTE_NUM_MAX_TEX_UNITS];
 	sint32 offset_windowSpaceToClipSpaceTransform;
 	sint32 offset_texScale[LATTE_NUM_MAX_TEX_UNITS];
+	sint32 offset_texSwizzle[LATTE_NUM_MAX_TEX_UNITS]; // textureSwizzleInShader
 	sint32 offset_verticesPerInstance{-1};
 	sint32 offset_streamoutBufferBase[LATTE_NUM_STREAMOUT_BUFFER]{ -1, -1, -1, -1 };
 	sint32 offset_endOfBlock; // stores size of uniform variable block
@@ -282,6 +283,7 @@ struct LatteDecompilerOutputUniformOffsets
 		{
 			offset_framebufferFetchSize[i] = -1;
 			offset_texScale[i] = -1;
+			offset_texSwizzle[i] = -1;
 		}
 		offset_endOfBlock = 0;
 	}
@@ -296,6 +298,10 @@ struct LatteDecompilerOptions
 	// shader (GLSL as well when shaders are dumped), GLSL for rslc otherwise;
 	// off, always GLSL (test/decompiler compares the two)
 	bool directSPIRV{ true };
+	// Direct3D, whose views have no component swizzle: each sampled unit's
+	// (the texture resource's DST_SEL, three bits a channel) is applied in
+	// the shader from uf_tex<N>Swizzle. Vulkan's dialect otherwise, from GLSL
+	bool textureSwizzleInShader{ false };
 	// Vulkan-specific
 	bool useTFViaSSBO{ false };
 	struct
