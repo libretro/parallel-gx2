@@ -1,5 +1,5 @@
 # The Direct3D 11 renderer's device layer on a runtime (d3d11_device_test.c,
-# run_tests.sh): a Windows program, made with MinGW. C89, as the C89 lane
+# d3d11_present_test.c, run_tests.sh): a Windows program, made with MinGW. C89, as the C89 lane
 # builds it; rslc as the core builds it.
 SRC := ../../src
 DEP := ../../dependencies
@@ -12,13 +12,13 @@ include ../file_io.mk
 FLAGS := -O1 -g -I$(SRC) -I$(LRC)/include -isystem $(DEP)/Vulkan-Headers/include -DVK_NO_PROTOTYPES
 RSLC := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c \
 	$(LRC)/gfx/shaders/rslc_dxil.c
-UNITS := d3d11_device_test.c $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.c \
+UNITS := d3d11_device_test.c d3d11_present_test.c $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.c \
 	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.c $(SRC)/Cafe/HW/Latte/Renderer/latte_format.c \
-	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.c
+	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.c $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_present.c
 
 d3d11_device_test.exe: $(UNITS) $(RSLC) $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.h \
 	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.h $(SRC)/Cafe/HW/Latte/Renderer/latte_format.h \
-	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.h
+	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.h $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_present.h
 	for f in $(UNITS); do $(CC) $(C89_FLAGS) $(FLAGS) -c $$f -o $$(basename $$f .c).o || exit 1; done
 	for f in $(RSLC); do $(CC) $(FLAGS) -DRSLC_EXTENDED -DRSLC_NO_TEXT -c $$f -o $$(basename $$f .c).o || exit 1; done
 	$(CC) -static -o $@ *.o -ld3d11 -luuid -lm

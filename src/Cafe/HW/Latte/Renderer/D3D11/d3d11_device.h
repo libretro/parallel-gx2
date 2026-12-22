@@ -37,9 +37,11 @@ void d3d11_device_free(d3d11_device *d);
 ID3D11Device *d3d11_device_get(d3d11_device *d);
 ID3D11DeviceContext1 *d3d11_device_context(d3d11_device *d);
 
-/* The frontend had the context (lock_context answered true): nothing bound
- * is what this layer last bound */
+/* Something else had the context (the frontend: lock_context answered true;
+ * a copy): nothing bound is what the renderer last bound. Each call moves
+ * the epoch on, which the renderer compares with the one it bound at. */
 void d3d11_device_forget_bindings(d3d11_device *d);
+uint32_t d3d11_device_bindings_epoch(const d3d11_device *d);
 
 /* ---- formats ---- */
 
@@ -104,6 +106,10 @@ typedef struct d3d11_texture
 /* A texture for render targets and sampling (a depth one for a depth
  * target). False on failure, @t then empty. */
 bool d3d11_texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, DXGI_FORMAT format,
+      uint32_t width, uint32_t height, uint32_t depth, uint32_t mips, uint32_t samples);
+/* The same made in its own format, not its family's typeless one: a texture
+ * handed to the frontend, which views it in the format it was made in */
+bool d3d11_texture_make_typed(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, DXGI_FORMAT format,
       uint32_t width, uint32_t height, uint32_t depth, uint32_t mips, uint32_t samples);
 void d3d11_texture_free(d3d11_texture *t);
 

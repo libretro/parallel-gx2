@@ -47,6 +47,7 @@ struct d3d11_device
          raster[D3D11_STATE_SLOTS], sampler[D3D11_STATE_SLOTS];
    struct d3d11_layout_slot *layouts;
    uint32_t next_shader_id;
+   uint32_t epoch; /* d3d11_device_forget_bindings */
 };
 
 static uint64_t hash_bytes(const void *p, size_t n, uint64_t h)
@@ -150,8 +151,12 @@ ID3D11DeviceContext1 *d3d11_device_context(d3d11_device *d)
 
 void d3d11_device_forget_bindings(d3d11_device *d)
 {
-   /* (nothing here remembers a binding yet: the renderer's state does) */
-   (void)d;
+   d->epoch++;
+}
+
+uint32_t d3d11_device_bindings_epoch(const d3d11_device *d)
+{
+   return d->epoch;
 }
 
 /* ------------------------------------------------------------------ */
@@ -354,13 +359,13 @@ unsigned d3d11_format_block_bytes(DXGI_FORMAT f)
 /* Textures                                                            */
 /* ------------------------------------------------------------------ */
 
-bool d3d11_texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, DXGI_FORMAT format,
-      uint32_t width, uint32_t height, uint32_t depth, uint32_t mips, uint32_t samples)
+static bool texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, DXGI_FORMAT format,
+      uint32_t width, uint32_t height, uint32_t depth, uint32_t mips, uint32_t samples, bool typed)
 {
    const bool is_depth = d3d11_format_is_depth(format);
    const bool compressed = d3d11_format_block_side(format) > 1;
    const DXGI_FORMAT family = d3d11_format_typeless(format);
-   const DXGI_FORMAT made = family != DXGI_FORMAT_UNKNOWN ? family : format;
+   const DXGI_FORMAT made = family != DXGI_FORMAT_UNKNOWN && !typed ? family : format;
    UINT bind = D3D11_BIND_SHADER_RESOURCE;
    HRESULT hr;
    memset(t, 0, sizeof(*t));
@@ -429,6 +434,18 @@ bool d3d11_texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, D
    t->samples = samples;
    t->depth_target = is_depth;
    return true;
+}
+
+bool d3d11_texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, DXGI_FORMAT format,
+      uint32_t width, uint32_t height, uint32_t depth, uint32_t mips, uint32_t samples)
+{
+   return texture_make(d, t, dim, format, width, height, depth, mips, samples, false);
+}
+
+bool d3d11_texture_make_typed(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, DXGI_FORMAT format,
+      uint32_t width, uint32_t height, uint32_t depth, uint32_t mips, uint32_t samples)
+{
+   return texture_make(d, t, dim, format, width, height, depth, mips, samples, true);
 }
 
 void d3d11_texture_free(d3d11_texture *t)
