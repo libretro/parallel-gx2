@@ -54,6 +54,11 @@ DXGI_FORMAT d3d11_format_from_vk(unsigned vk_format);
 DXGI_FORMAT d3d11_format_depth_view(DXGI_FORMAT typeless);
 DXGI_FORMAT d3d11_format_shader_view(DXGI_FORMAT typeless, bool stencil);
 bool d3d11_format_is_depth(DXGI_FORMAT typeless);
+/* The typeless format of a typed one's family, DXGI_FORMAT_UNKNOWN where it
+ * has none (the 16-bit packed layouts, R11G11B10): a colour texture is made
+ * so, its views typed, so that a view of another format of the family (an
+ * integer one, for a copy of raw texels) can be made of it */
+DXGI_FORMAT d3d11_format_typeless(DXGI_FORMAT f);
 
 /* What the device takes of the host formats latte_format_choose picks
  * among (LATTE_CAP_*): the 16-bit packed layouts and the BC formats where
@@ -78,13 +83,13 @@ enum d3d11_dim
    D3D11_DIM_2D_MS
 };
 
-#define D3D11_TEXTURE_VIEWS 8
+#define D3D11_TEXTURE_VIEWS 16
 
 typedef struct d3d11_texture
 {
    ID3D11Resource *resource;
    enum d3d11_dim dim;
-   DXGI_FORMAT format;          /* as made: typeless for depth */
+   DXGI_FORMAT format;          /* as asked for: typeless for depth; made typeless (d3d11_format_typeless) */
    uint32_t width, height, depth; /* depth: slices of a 3D texture, layers of the others */
    uint32_t mips, samples;
    bool depth_target;
@@ -110,6 +115,13 @@ ID3D11RenderTargetView *d3d11_texture_rtv(d3d11_device *d, d3d11_texture *t, uin
 ID3D11DepthStencilView *d3d11_texture_dsv(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t first, uint32_t count);
 ID3D11ShaderResourceView *d3d11_texture_srv(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t mips,
       uint32_t first, uint32_t count, bool stencil);
+/* The same typed as @format, another of the texture's family (its own when
+ * DXGI_FORMAT_UNKNOWN); a shader's of the slices as a 2D array, or the depth
+ * slices of a 3D texture */
+ID3D11RenderTargetView *d3d11_texture_rtv_as(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t first,
+      uint32_t count, DXGI_FORMAT format);
+ID3D11ShaderResourceView *d3d11_texture_srv_as(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t first,
+      uint32_t count, DXGI_FORMAT format);
 
 /* Texels into one mip of one slice or layer: @rows rows of @row_pitch
  * octets (blocks of a compressed format) */

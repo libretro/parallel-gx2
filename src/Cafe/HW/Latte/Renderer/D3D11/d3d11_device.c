@@ -240,6 +240,44 @@ uint32_t d3d11_format_caps(d3d11_device *d)
    return caps;
 }
 
+DXGI_FORMAT d3d11_format_typeless(DXGI_FORMAT f)
+{
+   switch (f)
+   {
+      case DXGI_FORMAT_R8_UNORM: case DXGI_FORMAT_R8_SNORM: case DXGI_FORMAT_R8_UINT: case DXGI_FORMAT_R8_SINT:
+         return DXGI_FORMAT_R8_TYPELESS;
+      case DXGI_FORMAT_R8G8_UNORM: case DXGI_FORMAT_R8G8_SNORM: case DXGI_FORMAT_R8G8_UINT: case DXGI_FORMAT_R8G8_SINT:
+         return DXGI_FORMAT_R8G8_TYPELESS;
+      case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_SNORM: case DXGI_FORMAT_R8G8B8A8_UINT:
+      case DXGI_FORMAT_R8G8B8A8_SINT: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+         return DXGI_FORMAT_R8G8B8A8_TYPELESS;
+      case DXGI_FORMAT_R10G10B10A2_UNORM: case DXGI_FORMAT_R10G10B10A2_UINT:
+         return DXGI_FORMAT_R10G10B10A2_TYPELESS;
+      case DXGI_FORMAT_R16_UNORM: case DXGI_FORMAT_R16_SNORM: case DXGI_FORMAT_R16_UINT: case DXGI_FORMAT_R16_SINT:
+      case DXGI_FORMAT_R16_FLOAT:
+         return DXGI_FORMAT_R16_TYPELESS;
+      case DXGI_FORMAT_R16G16_UNORM: case DXGI_FORMAT_R16G16_SNORM: case DXGI_FORMAT_R16G16_UINT:
+      case DXGI_FORMAT_R16G16_SINT: case DXGI_FORMAT_R16G16_FLOAT:
+         return DXGI_FORMAT_R16G16_TYPELESS;
+      case DXGI_FORMAT_R16G16B16A16_UNORM: case DXGI_FORMAT_R16G16B16A16_SNORM: case DXGI_FORMAT_R16G16B16A16_UINT:
+      case DXGI_FORMAT_R16G16B16A16_SINT: case DXGI_FORMAT_R16G16B16A16_FLOAT:
+         return DXGI_FORMAT_R16G16B16A16_TYPELESS;
+      case DXGI_FORMAT_R32_UINT: case DXGI_FORMAT_R32_SINT: case DXGI_FORMAT_R32_FLOAT:
+         return DXGI_FORMAT_R32_TYPELESS;
+      case DXGI_FORMAT_R32G32_UINT: case DXGI_FORMAT_R32G32_SINT: case DXGI_FORMAT_R32G32_FLOAT:
+         return DXGI_FORMAT_R32G32_TYPELESS;
+      case DXGI_FORMAT_R32G32B32A32_UINT: case DXGI_FORMAT_R32G32B32A32_SINT: case DXGI_FORMAT_R32G32B32A32_FLOAT:
+         return DXGI_FORMAT_R32G32B32A32_TYPELESS;
+      case DXGI_FORMAT_BC1_UNORM: case DXGI_FORMAT_BC1_UNORM_SRGB: return DXGI_FORMAT_BC1_TYPELESS;
+      case DXGI_FORMAT_BC2_UNORM: case DXGI_FORMAT_BC2_UNORM_SRGB: return DXGI_FORMAT_BC2_TYPELESS;
+      case DXGI_FORMAT_BC3_UNORM: case DXGI_FORMAT_BC3_UNORM_SRGB: return DXGI_FORMAT_BC3_TYPELESS;
+      case DXGI_FORMAT_BC4_UNORM: case DXGI_FORMAT_BC4_SNORM: return DXGI_FORMAT_BC4_TYPELESS;
+      case DXGI_FORMAT_BC5_UNORM: case DXGI_FORMAT_BC5_SNORM: return DXGI_FORMAT_BC5_TYPELESS;
+      default:
+         return DXGI_FORMAT_UNKNOWN;
+   }
+}
+
 bool d3d11_format_is_depth(DXGI_FORMAT f)
 {
    return f == DXGI_FORMAT_R16_TYPELESS || f == DXGI_FORMAT_R32_TYPELESS
@@ -321,6 +359,8 @@ bool d3d11_texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, D
 {
    const bool is_depth = d3d11_format_is_depth(format);
    const bool compressed = d3d11_format_block_side(format) > 1;
+   const DXGI_FORMAT family = d3d11_format_typeless(format);
+   const DXGI_FORMAT made = family != DXGI_FORMAT_UNKNOWN ? family : format;
    UINT bind = D3D11_BIND_SHADER_RESOURCE;
    HRESULT hr;
    memset(t, 0, sizeof(*t));
@@ -341,7 +381,7 @@ bool d3d11_texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, D
       desc.Width = width;
       desc.MipLevels = mips;
       desc.ArraySize = depth;
-      desc.Format = format;
+      desc.Format = made;
       desc.Usage = D3D11_USAGE_DEFAULT;
       desc.BindFlags = bind;
       hr = ID3D11Device_CreateTexture1D(d->device, &desc, NULL, (ID3D11Texture1D **)&t->resource);
@@ -354,7 +394,7 @@ bool d3d11_texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, D
       desc.Height = height;
       desc.Depth = depth;
       desc.MipLevels = mips;
-      desc.Format = format;
+      desc.Format = made;
       desc.Usage = D3D11_USAGE_DEFAULT;
       desc.BindFlags = bind;
       hr = ID3D11Device_CreateTexture3D(d->device, &desc, NULL, (ID3D11Texture3D **)&t->resource);
@@ -367,7 +407,7 @@ bool d3d11_texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, D
       desc.Height = height;
       desc.MipLevels = dim == D3D11_DIM_2D_MS ? 1 : mips;
       desc.ArraySize = depth;
-      desc.Format = format;
+      desc.Format = made;
       desc.SampleDesc.Count = dim == D3D11_DIM_2D_MS ? samples : 1;
       desc.Usage = D3D11_USAGE_DEFAULT;
       desc.BindFlags = bind;
@@ -403,10 +443,12 @@ void d3d11_texture_free(d3d11_texture *t)
 }
 
 /* A view's key: its kind, mips and slices; 0 is no view */
-static uint64_t view_key(unsigned kind, uint32_t mip, uint32_t mips, uint32_t first, uint32_t count, bool stencil)
+static uint64_t view_key(unsigned kind, uint32_t mip, uint32_t mips, uint32_t first, uint32_t count, bool stencil,
+      DXGI_FORMAT format)
 {
    return ((uint64_t)kind + 1) | ((uint64_t)stencil << 3) | ((uint64_t)(mip & 0xFF) << 4)
-         | ((uint64_t)(mips & 0xFF) << 12) | ((uint64_t)(first & 0xFFFFF) << 20) | ((uint64_t)(count & 0xFFFFF) << 40);
+         | ((uint64_t)(mips & 0xFF) << 12) | ((uint64_t)(first & 0xFFFF) << 20) | ((uint64_t)(count & 0xFFFF) << 36)
+         | ((uint64_t)(format & 0xFF) << 52);
 }
 
 /* The view of @key kept with the texture, or the free place for it in @place */
@@ -433,7 +475,13 @@ static bool is_array(const d3d11_texture *t)
 
 ID3D11RenderTargetView *d3d11_texture_rtv(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t first, uint32_t count)
 {
-   const uint64_t key = view_key(0, mip, 1, first, count, false);
+   return d3d11_texture_rtv_as(d, t, mip, first, count, DXGI_FORMAT_UNKNOWN);
+}
+
+ID3D11RenderTargetView *d3d11_texture_rtv_as(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t first,
+      uint32_t count, DXGI_FORMAT format)
+{
+   const uint64_t key = view_key(0, mip, 1, first, count, false, format);
    D3D11_RENDER_TARGET_VIEW_DESC desc;
    ID3D11RenderTargetView *v;
    int place;
@@ -441,7 +489,7 @@ ID3D11RenderTargetView *d3d11_texture_rtv(d3d11_device *d, d3d11_texture *t, uin
    if (v || place < 0 || t->depth_target)
       return v;
    memset(&desc, 0, sizeof(desc));
-   desc.Format = t->format;
+   desc.Format = format != DXGI_FORMAT_UNKNOWN ? format : t->format;
    switch (t->dim)
    {
       case D3D11_DIM_1D:
@@ -477,7 +525,7 @@ ID3D11RenderTargetView *d3d11_texture_rtv(d3d11_device *d, d3d11_texture *t, uin
 
 ID3D11DepthStencilView *d3d11_texture_dsv(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t first, uint32_t count)
 {
-   const uint64_t key = view_key(1, mip, 1, first, count, false);
+   const uint64_t key = view_key(1, mip, 1, first, count, false, DXGI_FORMAT_UNKNOWN);
    D3D11_DEPTH_STENCIL_VIEW_DESC desc;
    ID3D11DepthStencilView *v;
    int place;
@@ -509,7 +557,7 @@ ID3D11DepthStencilView *d3d11_texture_dsv(d3d11_device *d, d3d11_texture *t, uin
 ID3D11ShaderResourceView *d3d11_texture_srv(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t mips,
       uint32_t first, uint32_t count, bool stencil)
 {
-   const uint64_t key = view_key(2, mip, mips, first, count, stencil);
+   const uint64_t key = view_key(2, mip, mips, first, count, stencil, DXGI_FORMAT_UNKNOWN);
    D3D11_SHADER_RESOURCE_VIEW_DESC desc;
    ID3D11ShaderResourceView *v;
    const UINT levels = mips ? mips : (UINT)-1;
@@ -566,6 +614,53 @@ ID3D11ShaderResourceView *d3d11_texture_srv(d3d11_device *d, d3d11_texture *t, u
             desc.Texture2D.MipLevels = levels;
          }
          break;
+   }
+   if (FAILED(ID3D11Device_CreateShaderResourceView(d->device, t->resource, &desc, &v)))
+      return NULL;
+   t->views[place].key = key;
+   t->views[place].view = (ID3D11View *)v;
+   return v;
+}
+
+ID3D11ShaderResourceView *d3d11_texture_srv_as(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t first,
+      uint32_t count, DXGI_FORMAT format)
+{
+   const uint64_t key = view_key(3, mip, 1, first, count, false, format);
+   D3D11_SHADER_RESOURCE_VIEW_DESC desc;
+   ID3D11ShaderResourceView *v;
+   int place;
+   v = (ID3D11ShaderResourceView *)view_find(t, key, &place);
+   if (v || place < 0)
+      return v;
+   memset(&desc, 0, sizeof(desc));
+   desc.Format = format != DXGI_FORMAT_UNKNOWN ? format : d3d11_format_shader_view(t->format, false);
+   if (t->dim == D3D11_DIM_3D)
+   {
+      desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
+      desc.Texture3D.MostDetailedMip = mip;
+      desc.Texture3D.MipLevels = 1;
+   }
+   else if (t->dim == D3D11_DIM_2D_MS)
+   {
+      desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY;
+      desc.Texture2DMSArray.FirstArraySlice = first;
+      desc.Texture2DMSArray.ArraySize = count;
+   }
+   else if (t->dim == D3D11_DIM_1D)
+   {
+      desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE1DARRAY;
+      desc.Texture1DArray.MostDetailedMip = mip;
+      desc.Texture1DArray.MipLevels = 1;
+      desc.Texture1DArray.FirstArraySlice = first;
+      desc.Texture1DArray.ArraySize = count;
+   }
+   else
+   {
+      desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+      desc.Texture2DArray.MostDetailedMip = mip;
+      desc.Texture2DArray.MipLevels = 1;
+      desc.Texture2DArray.FirstArraySlice = first;
+      desc.Texture2DArray.ArraySize = count;
    }
    if (FAILED(ID3D11Device_CreateShaderResourceView(d->device, t->resource, &desc, &v)))
       return NULL;
