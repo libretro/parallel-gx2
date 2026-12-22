@@ -1,7 +1,10 @@
 #pragma once
 
+#include "util/highresolutiontimer/hr_timer.h"
+
 using HRTick = uint64;
 
+// The host's monotonic clock, over the C (hr_timer.c)
 class HighResolutionTimer
 {
 public:
@@ -17,40 +20,39 @@ public:
 
 	uint64 getTickInSeconds() const
 	{
-		return m_timePoint / m_freq;
+		return m_timePoint / hr_timer_frequency();
 	}
 
 	// return time difference in seconds, this is an utility function mainly intended for debugging/benchmarking purposes. Avoid using doubles for precise timing
 	static double getTimeDiff(HRTick startTime, HRTick endTime)
 	{
-		return (double)(endTime - startTime) / (double)m_freq;
+		return (double)(endTime - startTime) / (double)hr_timer_frequency();
 	}
 
 	// returns tick difference and frequency
 	static uint64 getTimeDiffEx(HRTick startTime, HRTick endTime, uint64& freq)
 	{
-		freq = m_freq;
+		freq = hr_timer_frequency();
 		return endTime - startTime;
 	}
 
-	static HighResolutionTimer now();
-	static HRTick getFrequency();
+	static HighResolutionTimer now() { return HighResolutionTimer(hr_timer_now()); }
+	static HRTick getFrequency() { return hr_timer_frequency(); }
 
 	static HRTick microsecondsToTicks(uint64 microseconds)
 	{
-		return microseconds * m_freq / 1000000;
+		return hr_timer_us_to_ticks(microseconds);
 	}
 
 	static uint64 ticksToMicroseconds(HRTick ticks)
 	{
-		return ticks * 1000000 / m_freq;
+		return hr_timer_ticks_to_us(ticks);
 	}
 
 private:
 	HighResolutionTimer(uint64 timePoint) : m_timePoint(timePoint) {};
 
 	uint64 m_timePoint;
-	static uint64 m_freq;
 };
 
 // benchmark helper utility
@@ -82,20 +84,3 @@ private:
 	HRTick m_startTime{};
 	HRTick m_stopTime{};
 };
-
-// Sums up CPU time within scope over 100 frames and prints average
-class FrameBenchmarkHelper
-{
-public:
-	FrameBenchmarkHelper(std::string_view name);
-	~FrameBenchmarkHelper();
-
-	FrameBenchmarkHelper(const FrameBenchmarkHelper&) = delete;
-	FrameBenchmarkHelper& operator=(const FrameBenchmarkHelper&) = delete;
-
-	static void FrameEnd();
-
-	struct Entry;
-	Entry* m_entry;
-};
-

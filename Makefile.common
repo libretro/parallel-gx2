@@ -90,6 +90,8 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/util/helpers/use_gate.c \
 	$(CORE_DIR)/src/Cemu/Logging/log_sink.c \
 	$(CORE_DIR)/src/Cafe/IOSU/legacy/ioctl_queue.c \
+	$(CORE_DIR)/src/util/highresolutiontimer/hr_timer.c \
+	$(CORE_DIR)/src/util/VirtualHeap/virtual_heap.c \
 	$(CORE_DIR)/src/util/helpers/thread_end.c \
 	$(CORE_DIR)/src/libretro/libretro_mic.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/fsa_clients.c \
@@ -384,12 +386,10 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/libretro/LibretroWindowSystem.cpp \
 	$(CORE_DIR)/src/main.cpp \
 	$(CORE_DIR)/src/resource/CafeDefaultFont.cpp \
-	$(CORE_DIR)/src/util/VirtualHeap/VirtualHeap.cpp \
 	$(CORE_DIR)/src/util/Zir/Core/IR.cpp \
 	$(CORE_DIR)/src/util/Zir/EmitterGLSL/ZpIREmitGLSL.cpp \
 	$(CORE_DIR)/src/util/Zir/Passes/RegisterAllocatorForGLSL.cpp \
 	$(CORE_DIR)/src/util/helpers/helpers.cpp \
-	$(CORE_DIR)/src/util/highresolutiontimer/HighResolutionTimer.cpp
 
 CORE_SOURCES_CXX += $(GRAPHIC_PACKS_C)
 

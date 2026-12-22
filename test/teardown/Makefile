@@ -22,9 +22,9 @@ ifneq (,$(findstring mingw,$(CC)))
    LIBS += -static
    EXE := .exe
 endif
-LRC_SRCS := $(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c
-CXX_SRCS := teardown_test.cpp stubs.cpp $(SRC)/Cafe/HW/Espresso/PPCTimer.cpp \
-	$(SRC)/util/highresolutiontimer/HighResolutionTimer.cpp
+LRC_SRCS := $(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c \
+	$(SRC)/util/highresolutiontimer/hr_timer.c
+CXX_SRCS := teardown_test.cpp stubs.cpp $(SRC)/Cafe/HW/Espresso/PPCTimer.cpp
 HDRS := $(SRC)/Cafe/HW/Espresso/PPCState.h $(SRC)/Cafe/HW/Espresso/PPCTimerClock.h \
 	$(SRC)/util/helpers/EventWake.h
 

@@ -1195,6 +1195,33 @@ test-ioctl-queue:
     - make -C test/ioctl_queue clean
     - SANITIZER=thread ./test/ioctl_queue/run_tests.sh
 
+# The C (C89) host clock: never back, conversions that do not overflow.
+test-hr-timer:
+  stage: test
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-amd64-ubuntu:backports
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    CC: gcc-12
+  script:
+    - ./test/hr_timer/run_tests.sh
+    - make -C test/hr_timer clean
+    - SANITIZER=address,undefined ./test/hr_timer/run_tests.sh
+
+# The C (C89) heap the OpenGL index cache places ranges with, against the
+# C++ one it replaced.
+test-virtual-heap:
+  stage: test
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-amd64-ubuntu:backports
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    CC: gcc-12
+  script:
+    - ./test/virtual_heap/run_tests.sh
+    - make -C test/virtual_heap clean
+    - SANITIZER=address,undefined ./test/virtual_heap/run_tests.sh
+
 # Threads registering the same HLE calls at once each get an index whose
 # entry is that call; the stubs RPLLoader_MakePPCCallable hands out stand on it.
 test-hle-table:
