@@ -1215,6 +1215,66 @@ struct Decompiled
 	std::string glsl;
 };
 
+// --- Direct3D: the same GLSL as SM 5.0 bytecode and SM 6.0 DXIL -------------
+
+// What rslc does not take for Direct3D yet: Direct3D has no point sprites,
+// shader model 5 compares at level zero alone, and its DXIL has no geometry
+// stage. Anything else refused is a failure.
+static const char* const kD3DGaps[] = {
+	"only the SPIR-V destination takes gl_PointCoord",
+	"a compared lookup at a level other than a constant zero",
+	"dxil: no output signature",
+};
+static int s_d3dCompiled[2], s_d3dGap[2];
+
+// Each stage compiled for Vulkan compiled for Direct3D as its renderer
+// would: the rounding mode left out (Direct3D rounds to nearest even), the
+// interface by location so stages compiled apart link. Written to
+// DECOMPILER_D3D_OUT (vs/ps/gs, a number, .dxbc or .dxil) for the runtimes
+// to take (test/d3d_shaders).
+static void CompileD3D(const std::string& source, rslc_stage stage)
+{
+	const std::string glsl = RslcGlsl(source, false);
+	for (int k = 0; k < 2; k++)
+	{
+		char err[512] = {};
+		rslc_opts opts{};
+		opts.dst = k ? RSLC_DST_DXIL : RSLC_DST_DXBC;
+		opts.version = 50;
+		opts.dx_link_by_location = true;
+		opts.err = err;
+		opts.err_cap = sizeof(err);
+		rslc_result res{};
+		if (!rslc_compile(glsl.data(), glsl.size(), stage, &opts, &res))
+		{
+			bool gap = false;
+			for (const char* g : kD3DGaps)
+				gap |= std::strstr(err, g) != nullptr;
+			if (!gap)
+			{
+				std::printf("FAIL: %s: %s\n", k ? "DXIL" : "DXBC", err);
+				s_failures++;
+			}
+			s_d3dGap[k]++;
+			continue;
+		}
+		s_d3dCompiled[k]++;
+		if (const char* dir = getenv("DECOMPILER_D3D_OUT"))
+		{
+			static int n;
+			char name[512];
+			std::snprintf(name, sizeof(name), "%s/%s%05d.%s", dir,
+				stage == RSLC_STAGE_VERTEX ? "vs" : stage == RSLC_STAGE_FRAGMENT ? "ps" : "gs", n++, k ? "dxil" : "dxbc");
+			if (FILE* f = std::fopen(name, "wb"))
+			{
+				std::fwrite(res.spirv, 4, res.spirv_len, f);
+				std::fclose(f);
+			}
+		}
+		rslc_result_free(&res, &opts);
+	}
+}
+
 static bool CompileGlsl(const std::string& source, std::vector<uint32>& out, bool rte, rslc_stage stage = RSLC_STAGE_FRAGMENT)
 {
 	const std::string glsl = RslcGlsl(source, rte);
@@ -1228,6 +1288,7 @@ static bool CompileGlsl(const std::string& source, std::vector<uint32>& out, boo
 		return false;
 	out.assign(res.spirv, res.spirv + res.spirv_len);
 	rslc_result_free(&res, &opts);
+	CompileD3D(source, stage);
 	return true;
 }
 
@@ -5664,6 +5725,12 @@ int main(int argc, char** argv)
 	}
 	(void)glslFailed;
 	(void)offsetsDiffer;
+	std::printf("decompiler: %d stages as Direct3D bytecode (%d not yet: point sprites, compared levels), %d as DXIL (%d not yet: those, geometry)\n",
+		s_d3dCompiled[0], s_d3dGap[0], s_d3dCompiled[1], s_d3dGap[1]);
+	// most of what is compiled for Vulkan is compiled for Direct3D (what may
+	// fail is only what kD3DGaps names)
+	CHECK(s_d3dCompiled[0] > 2 * s_d3dGap[0]);
+	CHECK(s_d3dCompiled[1] > 2 * s_d3dGap[1]);
 	DestroyContext(c);
 	if (s_failures)
 	{

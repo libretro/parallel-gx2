@@ -23,7 +23,7 @@ else
    # the Vulkan loader the key's setters would call through
    LIBS += -ldl
 endif
-LRC_SRCS := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c \
+LRC_SRCS := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c $(LRC)/gfx/shaders/rslc_dxil.c \
 	$(LRC)/encodings/encoding_deflate.c $(LRC)/encodings/encoding_crc32.c \
 	$(LRC)/features/features_cpu.c $(LRC)/compat/compat_strl.c $(LRC)/time/rtime.c \
 	$(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c \

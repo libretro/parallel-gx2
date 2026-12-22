@@ -15,7 +15,7 @@ ifneq (,$(findstring mingw,$(CC)))
    LIBS += -static
    EXE := .exe
 endif
-C_SRCS := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c
+C_SRCS := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c $(LRC)/gfx/shaders/rslc_dxil.c
 
 shaders_test$(EXE): shaders_test.cpp $(C_SRCS) $(SRC)/Cafe/HW/Latte/Renderer/Vulkan/RslcGlsl.h
 	for f in $(C_SRCS); do $(CC) $(FLAGS) -std=gnu99 -c $$f -o $$(basename $$f .c).o || exit 1; done

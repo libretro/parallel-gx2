@@ -569,6 +569,7 @@ LRC_SOURCES_C := \
 	$(LRC_DIR)/formats/zar/zar_write.c \
 	$(LRC_DIR)/formats/xml/rxml.c \
 	$(LRC_DIR)/gfx/shaders/rslc_dxbc.c \
+	$(LRC_DIR)/gfx/shaders/rslc_dxil.c \
 	$(LRC_DIR)/gfx/shaders/rslc_front.c \
 	$(LRC_DIR)/gfx/shaders/rslc_ir.c \
 	$(LRC_DIR)/hash/lrc_hash.c \

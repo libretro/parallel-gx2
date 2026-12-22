@@ -1207,6 +1207,12 @@ jobs:
         # MinGW runs a thread_local's destructor on storage already freed
         run: CC=gcc CXX=g++ DECOMPILER_TOGETHER_ONLY=1 DECOMPILER_COUNT=30 EXE=.exe ./test/decompiler/run_tests.sh
 
+      - name: "Direct3D shaders"
+        # the decompiler's stages compiled by rslc to DXBC and DXIL and made
+        # by Direct3D 11 and 12 on WARP: the runtimes check the bytecode, the
+        # DXIL against its validator and the container's hash
+        run: CC=gcc CXX=g++ EXE=.exe ./test/d3d_shaders/run_tests.sh
+
       - name: "Upload artifact"
         uses: actions/upload-artifact@v6
         with:

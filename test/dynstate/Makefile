@@ -18,7 +18,7 @@ ifneq (,$(findstring mingw,$(CXX)))
    LIBS := -static
    EXE := .exe
 endif
-LRC_SRCS := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c \
+LRC_SRCS := $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c $(LRC)/gfx/shaders/rslc_dxil.c \
 	$(LRC)/compat/compat_strl.c $(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c \
 	$(SRC)/util/helpers/lf_ring.c
 SRCS := dynstate_test.cpp stubs.cpp $(SRC)/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineKey.cpp \
