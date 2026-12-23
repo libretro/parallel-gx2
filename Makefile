@@ -106,6 +106,7 @@ HAVE_LIBUSB := 1
 HAVE_VULKAN := 1
 HAVE_OPENGL := 0
 HAVE_METAL  := 0
+HAVE_D3D11  := 0
 
 FLAGS    :=
 CFLAGS   :=
@@ -215,6 +216,7 @@ else
    SHARED := -shared -Wl,--no-undefined -Wl,--version-script=$(CORE_DIR)/src/libretro/link.T
    FLAGS  += -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DWIN32_LEAN_AND_MEAN
    HAVE_OPENGL := 1
+   HAVE_D3D11 := 1
    LDFLAGS += -static-libgcc -static-libstdc++ -static
    LIBS += -ldbghelp -lgdi32 -lntdll -lpsapi -liphlpapi -lws2_32 -lbcrypt \
 	-ladvapi32 -lsetupapi -lole32 -luuid -lshell32 -luser32 -lkernel32 -lwinpthread

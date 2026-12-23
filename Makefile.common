@@ -446,6 +446,18 @@ ifeq ($(HAVE_VULKAN),1)
       CORE_SOURCES_CXX += $(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineRecord.cpp
    endif
 endif
+# the Direct3D 11 renderer: its C89 layers and the renderer over them
+ifeq ($(HAVE_D3D11),1)
+   CORE_SOURCES_C += \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_buffer.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_bind.c
+   CORE_SOURCES_CXX += \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/LatteTextureD3D11.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/RendererD3D11.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/RendererShaderD3D11.cpp
+endif
 ifeq ($(HAVE_METAL),1)
    CORE_SOURCES_CXX += \
 	$(addprefix $(SRC_DIR)/Cafe/HW/Latte/Renderer/Metal/, \
@@ -505,6 +517,9 @@ ifeq ($(HAVE_VULKAN),1)
 endif
 ifeq ($(HAVE_OPENGL),1)
    CORE_FLAGS += -DENABLE_OPENGL
+endif
+ifeq ($(HAVE_D3D11),1)
+   CORE_FLAGS += -DENABLE_D3D11
 endif
 ifeq ($(HAVE_METAL),1)
    CORE_FLAGS += -DENABLE_METAL -I$(DEP_DIR)/metal-cpp
