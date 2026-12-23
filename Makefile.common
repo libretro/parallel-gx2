@@ -454,7 +454,8 @@ ifeq ($(HAVE_D3D11),1)
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_buffer.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_bind.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.c \
-	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_present.c
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/d3d11_present.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/granule_heap.c
    CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/LatteTextureD3D11.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/RendererD3D11.cpp \

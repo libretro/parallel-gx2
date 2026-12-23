@@ -63,6 +63,9 @@ uint32_t d3d12_device_epoch(const d3d12_device *d);
 uint64_t d3d12_device_completed(d3d12_device *d);
 /* The value the list being recorded will signal, once submitted */
 uint64_t d3d12_device_pending(const d3d12_device *d);
+/* The value by which everything recorded so far is done: the pending one
+ * while a list is being recorded, the last submitted otherwise */
+uint64_t d3d12_device_retire(const d3d12_device *d);
 ID3D12Fence *d3d12_device_fence(d3d12_device *d);
 /* Until the GPU has reached @value: where something must be read now (a
  * read the guest waits on) or at teardown */

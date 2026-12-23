@@ -19,7 +19,9 @@
  *  - the frontend: a texture per sync index, waited for before it is drawn
  *    into, handed over in the state asked for with the value of the submit
  *    that drew it, which the GPU reaches; an index the frontend did not say
- *    it has refused.
+ *    it has refused;
+ *  - the buffers (d3d12_buffer.c, d3d12_buffer_test.c);
+ *  - the state translation and pipelines (d3d12_state.c, d3d12_state_test.c).
  * C89. */
 
 #define COBJMACROS
@@ -34,6 +36,9 @@
 
 #include "Cafe/HW/Latte/Renderer/D3D12/d3d12_device.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/d3d12_present.h"
+
+int d3d12_buffer_tests(ID3D12Device *dev, d3d12_device *d, void (*draw)(void));
+int d3d12_state_tests(d3d12_device *d);
 
 static int s_failures;
 #define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
@@ -421,6 +426,20 @@ static void test_shaders(void)
    d3d12_texture_free(s_d, &rt);
 }
 
+/* draw_top's triangle in an 8 x 8 target, for the occlusion query check */
+static d3d12_texture s_query_rt;
+static uint32_t s_query_rtv = ~0u;
+static void query_draw(void)
+{
+   if (!s_query_rt.resource)
+   {
+      CHECK(d3d12_texture_make(s_d, &s_query_rt, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, true, D3D12_RESOURCE_STATE_COMMON));
+      s_query_rtv = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
+   }
+   if (s_pso && s_query_rt.resource)
+      draw_top(s_pso, &s_query_rt, s_query_rtv);
+}
+
 /* ---- the frontend ---- */
 
 struct fake_frontend
@@ -562,6 +581,11 @@ int main(void)
       test_release();
       test_shaders();
       test_present();
+      s_failures += d3d12_buffer_tests(s_dev, s_d, s_pso ? query_draw : NULL);
+      s_failures += d3d12_state_tests(s_d);
+      d3d12_texture_free(s_d, &s_query_rt);
+      if (s_query_rtv != ~0u)
+         d3d12_slot_free(s_d, D3D12_HEAP_RTV, s_query_rtv);
       if (s_pso)
          ID3D12PipelineState_Release(s_pso);
       d3d12_shader_free(&s_vs_dxil);

@@ -11,8 +11,8 @@
  * Index data: a heap in one index buffer, with a copy of it in memory the
  * core writes indices into. An allocation lives until it is released (the
  * core keeps converted indices for later draws), its range of the buffer
- * written when the core uploads it. Granules of D3D11_INDEX_GRANULE octets,
- * found next-fit in a bitmap: nothing is allocated after init.
+ * written when the core uploads it. Granules of D3D11_INDEX_GRANULE octets
+ * (granule_heap): nothing is allocated after init.
  *
  * Occlusion queries: a fixed pool, made at init.
  *
@@ -22,6 +22,7 @@
 #define CEMU_D3D11_BUFFER_H
 
 #include "d3d11_device.h"
+#include "../granule_heap.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -44,11 +45,7 @@ typedef struct d3d11_buffers
    /* the index heap */
    ID3D11Buffer *index;
    unsigned char *index_mem;
-   uint32_t *index_used;                  /* a bit a granule */
-   uint32_t *index_len;                   /* granules, at an allocation's first */
-   uint32_t index_granules;
-   uint32_t index_next;                   /* where the next search starts */
-   uint32_t index_free;                   /* granules free */
+   granule_heap index_heap;
    /* occlusion queries */
    ID3D11Query *query[D3D11_QUERIES];
    uint32_t query_free[D3D11_QUERIES];
@@ -75,8 +72,8 @@ void d3d11_buffers_copy_streamout(d3d11_buffers *b, uint32_t src, uint32_t dst, 
  * no run that long */
 uint32_t d3d11_index_reserve(d3d11_buffers *b, uint32_t size);
 unsigned char *d3d11_index_memory(d3d11_buffers *b, uint32_t offset);
-/* What was written into an allocation, @size octets of it, to the GPU */
-void d3d11_index_upload(d3d11_buffers *b, uint32_t offset, uint32_t size);
+/* What was written into the allocation at @offset to the GPU */
+void d3d11_index_upload(d3d11_buffers *b, uint32_t offset);
 void d3d11_index_release(d3d11_buffers *b, uint32_t offset);
 
 /* A query from the pool, its index; ~0 when all are taken */

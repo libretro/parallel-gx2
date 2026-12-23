@@ -329,10 +329,8 @@ void RendererD3D11::indexData_uploadIndexMemory(IndexAllocation& allocation)
 	EnsureContext();
 	if (!allocation.rendererInternal)
 		return;
-	const uint32 offset = (uint32)((uintptr_t)allocation.rendererInternal - 1);
 	// the allocation's whole run: what the core wrote is in its first octets
-	const uint32 g = offset / D3D11_INDEX_GRANULE;
-	d3d11_index_upload(&m_buffers, offset, m_buffers.index_len[g] * D3D11_INDEX_GRANULE);
+	d3d11_index_upload(&m_buffers, (uint32)((uintptr_t)allocation.rendererInternal - 1));
 }
 
 LatteQueryObject* RendererD3D11::occlusionQuery_create()

@@ -159,7 +159,7 @@ static void test_index(d3d11_buffers *b)
             owner[g] = 1;
          }
          fill(d3d11_index_memory(b, o), size);
-         d3d11_index_upload(b, o, size);
+         d3d11_index_upload(b, o);
          memcpy(want + o, d3d11_index_memory(b, o), size);
          off[live] = o;
          len[live] = n;
@@ -197,7 +197,7 @@ static void test_index(d3d11_buffers *b)
    UCHECK(d3d11_index_reserve(b, D3D11_INDEX_GRANULE) == 37 * D3D11_INDEX_GRANULE);
    for (g = 0; g < INDEX / D3D11_INDEX_GRANULE; g++)
       d3d11_index_release(b, g * D3D11_INDEX_GRANULE);
-   UCHECK(b->index_free == INDEX / D3D11_INDEX_GRANULE);
+   UCHECK(b->index_heap.free == INDEX / D3D11_INDEX_GRANULE);
    printf("d3d11: 2000 index heap reserves and releases, %d refused for want of a run\n", refused);
 }
 

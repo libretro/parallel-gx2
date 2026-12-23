@@ -389,6 +389,11 @@ uint64_t d3d12_device_pending(const d3d12_device *d)
    return d->fence_value + 1;
 }
 
+uint64_t d3d12_device_retire(const d3d12_device *d)
+{
+   return d->recording ? d->fence_value + 1 : d->fence_value;
+}
+
 ID3D12Fence *d3d12_device_fence(d3d12_device *d)
 {
    return d->fence;
@@ -431,7 +436,7 @@ void d3d12_device_wait(d3d12_device *d, uint64_t value)
 
 void d3d12_device_release(d3d12_device *d, IUnknown *object)
 {
-   const uint64_t last = d->recording ? d->fence_value + 1 : d->fence_value;
+   const uint64_t last = d3d12_device_retire(d);
    if (!object)
       return;
    if (last <= d3d12_device_completed(d))
