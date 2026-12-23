@@ -8,6 +8,7 @@
 #include "Cafe/HW/Latte/Core/LatteQueryObject.h"
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_device.h"
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.h"
+#include <vulkan/vulkan.h>
 #include "util/helpers/PoolNew.h"
 
 class RendererD3D11;
@@ -69,6 +70,9 @@ public:
 	ID3D11Resource* rtResource[8]{};
 	ID3D11DepthStencilView* dsv{};
 	ID3D11Resource* dsResource{};
+	// each colour target's host format as Vulkan names it, for the blend
+	// state VulkanPipelineKey_Blend reads (VK_FORMAT_UNDEFINED where none)
+	VkFormat vkFormat[8]{};
 };
 
 class LatteTextureReadbackInfoD3D11 : public LatteTextureReadbackInfo, public PoolNew<LatteTextureReadbackInfoD3D11, 64>

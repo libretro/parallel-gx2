@@ -39,7 +39,8 @@
 //  - a new pipeline's descriptor set bindings and dynamic states, built in
 //    place, are what the vectors built before (the reference below) for
 //    every resource mapping and every set of dynamic state, and building
-//    them allocates nothing.
+//    them allocates nothing;
+//  - a texture unit's sampler as read from its registers (VulkanPipelineKey_Sampler).
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineKey.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineLibrary.h"
 #include "Cafe/HW/Latte/ISA/RegDefines.h"
@@ -554,6 +555,60 @@ static void TestPipelineState()
 	CHECK(allocs == 0);
 }
 
+// VulkanPipelineKey_Sampler: the sampler a unit reads through, from its
+// sampler's registers - by the stage's base index, the unit's assignment -
+// with a graphic pack's lod bias and anisotropy; nothing of it where the
+// unit has no sampler
+static void TestSampler()
+{
+	auto lcr = std::make_unique<LatteContextRegister>();
+	std::memset(lcr.get(), 0, sizeof(LatteContextRegister));
+	const uint32 word0 = 1u /* clamp x: mirror */ | (6u << 3) /* y: border */ | (0u << 6) /* z: wrap */ |
+		(0u << 9) /* mag: point */ | (1u << 12) /* min: bilinear */ | (2u << 17) /* mip: linear */ |
+		(3u << 19) /* aniso 8 */ | (3u << 22) /* border: register */ | (3u << 26) /* lequal */;
+	const uint32 word1 = 64u | (640u << 10) | ((uint32)(-32 & 0xfff) << 20);
+	// vertex sampler 2: at its stage's base; pixel sampler 2 differs
+	const uint32 words[3] = { word0, word1, 0 };
+	std::memcpy(&lcr->SQ_TEX_SAMPLER[Latte::SAMPLER_BASE_INDEX_VERTEX + 2], words, sizeof(words));
+	const uint32 other[3] = { 2u | (2u << 3) | (2u << 6), 0, 0 };
+	std::memcpy(&lcr->SQ_TEX_SAMPLER[2], other, sizeof(other));
+	const float bc[4] = { 0.25f, 0.5f, 0.75f, 1.0f };
+	std::memcpy(&lcr->TD_VS_SAMPLER_BORDER_COLOR[2], bc, sizeof(bc));
+	LatteDecompilerShader vs(LatteConst::ShaderType::Vertex);
+	std::fill(std::begin(vs.textureUnitSamplerAssignment), std::end(vs.textureUnitSamplerAssignment), (uint16)LATTE_DECOMPILER_SAMPLER_NONE);
+	vs.textureUnitSamplerAssignment[5] = 2;
+	vs.textureUsesDepthCompare[5] = true;
+
+	VkSamplerCreateInfo info{};
+	float border[4];
+	VulkanPipelineKey_Sampler(*lcr, vs, 5, 0, VULKAN_SAMPLER_NO_LOD_BIAS, -1, true, info, border);
+	CHECK(info.addressModeU == VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT);
+	CHECK(info.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
+	CHECK(info.addressModeW == VK_SAMPLER_ADDRESS_MODE_REPEAT);
+	CHECK(info.magFilter == VK_FILTER_NEAREST && info.minFilter == VK_FILTER_LINEAR);
+	CHECK(info.mipmapMode == VK_SAMPLER_MIPMAP_MODE_LINEAR);
+	CHECK(info.minLod == 1.0f && info.maxLod == 10.0f && info.mipLodBias == -0.5f);
+	CHECK(info.anisotropyEnable && info.maxAnisotropy == 8.0f);
+	CHECK(info.compareEnable && info.compareOp == VK_COMPARE_OP_LESS_OR_EQUAL);
+	CHECK(info.borderColor == VK_BORDER_COLOR_FLOAT_CUSTOM_EXT);
+	CHECK(border[0] == 0.25f && border[1] == 0.5f && border[2] == 0.75f && border[3] == 1.0f);
+
+	// a pack's relative bias, then its absolute one, then its anisotropy
+	VulkanPipelineKey_Sampler(*lcr, vs, 5, 16, VULKAN_SAMPLER_NO_LOD_BIAS, 0, false, info, border);
+	CHECK(info.mipLodBias == -0.25f && !info.anisotropyEnable);
+	CHECK(info.borderColor == VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK);
+	VulkanPipelineKey_Sampler(*lcr, vs, 5, 16, 128, -1, false, info, border);
+	CHECK(info.mipLodBias == 2.0f);
+
+	// no sampler: what the caller set stays
+	vs.textureUnitSamplerAssignment[5] = LATTE_DECOMPILER_SAMPLER_NONE;
+	VkSamplerCreateInfo none{};
+	none.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+	none.maxLod = 3.0f;
+	VulkanPipelineKey_Sampler(*lcr, vs, 5, 0, VULKAN_SAMPLER_NO_LOD_BIAS, -1, true, none, border);
+	CHECK(none.maxLod == 3.0f && none.addressModeU == 0 && none.minFilter == 0);
+}
+
 static void SetReg(LatteContextRegister& r, uint32 addr, uint32 v)
 {
 	r.GetRawView()[addr] = v;
@@ -561,6 +616,7 @@ static void SetReg(LatteContextRegister& r, uint32 addr, uint32 v)
 
 int main()
 {
+	TestSampler();
 	auto base = std::make_unique<LatteContextRegister>();
 	std::memset(base.get(), 0, sizeof(LatteContextRegister));
 	// depth on, less-equal, written; stencil on, two-sided

@@ -1,6 +1,7 @@
 #include "Cafe/HW/Latte/Renderer/D3D11/LatteTextureD3D11.h"
 #include "Cafe/HW/Latte/Renderer/D3D11/RendererD3D11.h"
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_buffer.h"
+#include "Cafe/HW/Latte/Renderer/latte_format.h"
 
 static enum d3d11_dim DimOf(Latte::E_DIM dim)
 {
@@ -120,6 +121,9 @@ CachedFBOD3D11::CachedFBOD3D11(uint64 key) : LatteCachedFBO(key)
 			continue;
 		rtv[i] = view->GetRTV();
 		rtResource[i] = rtv[i] ? view->GetBase()->GetTexture().resource : nullptr;
+		latte_format_choice choice;
+		latte_format_choose((uint32)view->format, 0, RendererD3D11::GetInstance()->GetFormatCaps(), &choice);
+		vkFormat[i] = (VkFormat)choice.vk_format;
 	}
 	if (auto* view = (LatteTextureViewD3D11*)depthBuffer.texture)
 	{

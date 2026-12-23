@@ -15,9 +15,9 @@ class CachedFBOD3D11;
 // The Direct3D 11 renderer: the core's Renderer over the C89 layers in this
 // directory (d3d11_device, d3d11_state, d3d11_copy, d3d11_buffer,
 // d3d11_bind, d3d11_present), on the frontend's device and immediate
-// context, which only the GPU thread uses. This part holds the objects -
-// textures, views, framebuffers, shaders, buffers, reads, queries - and what
-// the core sets for a draw; the draw itself and presentation come on top.
+// context, which only the GPU thread uses: the objects - textures, views,
+// framebuffers, shaders, buffers, reads, queries - what the core sets for a
+// draw, and the draw (RendererD3D11Draw.cpp). Presentation comes on top.
 class RendererD3D11 : public Renderer
 {
 public:
@@ -95,10 +95,10 @@ public:
 	void streamout_begin() override {}
 	void streamout_rendererFinishDrawcall() override;
 
-	// draws: the draw itself comes on top of what is set here
-	void draw_beginSequence() override {}
+	// draws (RendererD3D11Draw.cpp)
+	void draw_beginSequence() override;
 	void draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR,
-		Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType, const LatteDrawcallContext& drawcallContext) override {}
+		Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType, const LatteDrawcallContext& drawcallContext) override;
 	void draw_endSequence() override {}
 
 	// indices
@@ -126,6 +126,11 @@ public:
 	d3d11_binds m_binds{};
 
 private:
+	void draw_fillUniformVars(struct LatteDecompilerShader* shader, uint32 stage);
+	void draw_bindResources(struct LatteDecompilerShader* shader);
+
+	bool m_skipSequence{};
+	uint32 m_verticesPerInstance{};
 	bool m_ready{};
 	d3d11_device* m_d{};
 	d3d11_copy* m_copy{};

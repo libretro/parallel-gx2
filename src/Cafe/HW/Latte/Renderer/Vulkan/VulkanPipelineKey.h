@@ -146,3 +146,16 @@ enum
 };
 #define VULKAN_PIPELINE_MAX_DYNAMIC_STATES 24
 uint32 VulkanPipelineKey_DynamicStates(uint32 dynamic, uint32 uses, VkDynamicState out[VULKAN_PIPELINE_MAX_DYNAMIC_STATES]);
+
+// The sampler a texture unit (relative to the stage) of a shader reads
+// through, from the SQ_TEX_SAMPLER registers into samplerInfo (sType and
+// what else the caller set stay as they were where the unit has none): the
+// Vulkan renderer's and, translated, Direct3D's. A graphic pack's overrides
+// of the texture: a relative lod bias (0 none), an absolute one
+// (VULKAN_SAMPLER_NO_LOD_BIAS none), an anisotropy level (-1 none). With
+// customBorder a register border colour goes into border and borderColor
+// is VK_BORDER_COLOR_FLOAT_CUSTOM_EXT; without, transparent black.
+#define VULKAN_SAMPLER_NO_LOD_BIAS (-0x7fffffff)
+struct LatteDecompilerShader;
+void VulkanPipelineKey_Sampler(const LatteContextRegister& lcr, const LatteDecompilerShader& shader, uint32 relativeTextureUnit,
+	sint32 relativeLodBias, sint32 lodBias, sint32 anisotropicLevel, bool customBorder, VkSamplerCreateInfo& samplerInfo, float border[4]);

@@ -139,13 +139,10 @@ void RendererShaderD3D11::Compile(d3d11_shader_scratch& scratch)
 	ShaderD3D11Room& room = RoomOfThread();
 	RslcGlslInto(m_glsl, false, room.glsl);
 	const enum d3d11_stage stage = GetStage();
-	// y turned in the last stage before the rasterizer: a geometry stage, or
-	// a vertex stage with none after it (one feeding a geometry stage writes
-	// its outputs for it, V2G_LAYOUT, and no position)
-	const bool flipY = stage == D3D11_STAGE_GEOMETRY ||
-		(stage == D3D11_STAGE_VERTEX && room.glsl.find("#define V2G_LAYOUT") == std::string::npos);
+	// y as the decompiler writes it: Vulkan draws it through a viewport of
+	// negative height, Direct3D's own viewport maps it the same way
 	char err[512];
-	if (!d3d11_shader_make_in(m_device, &m_shader, stage, flipY, room.glsl.data(), room.glsl.size(), &scratch, err, sizeof(err)))
+	if (!d3d11_shader_make_in(m_device, &m_shader, stage, false, room.glsl.data(), room.glsl.size(), &scratch, err, sizeof(err)))
 	{
 		cemuLog_log(LogType::Force, "Direct3D 11: shader {:016x}_{:016x} not made: {}", m_baseHash, m_auxHash, err);
 		cemuLog_logDebug(LogType::Force, "GLSL source:\n{}", m_glsl);

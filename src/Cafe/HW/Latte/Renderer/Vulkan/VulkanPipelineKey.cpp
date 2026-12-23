@@ -641,3 +641,155 @@ uint32 VulkanPipelineKey_DynamicStates(uint32 dynamic, uint32 uses, VkDynamicSta
 	}
 	return n;
 }
+
+void VulkanPipelineKey_Sampler(const LatteContextRegister& lcr, const LatteDecompilerShader& shader, uint32 relativeTextureUnit,
+	sint32 relativeLodBias, sint32 lodBias, sint32 anisotropicLevel, bool customBorder, VkSamplerCreateInfo& samplerInfo, float border[4])
+{
+	border[0] = border[1] = border[2] = border[3] = 0.0f;
+	uint32 stageSamplerIndex = shader.textureUnitSamplerAssignment[relativeTextureUnit];
+	if (stageSamplerIndex != LATTE_DECOMPILER_SAMPLER_NONE)
+	{
+		uint32 samplerIndex = stageSamplerIndex + (shader.shaderType == LatteConst::ShaderType::Vertex ? Latte::SAMPLER_BASE_INDEX_VERTEX : shader.shaderType == LatteConst::ShaderType::Geometry ? Latte::SAMPLER_BASE_INDEX_GEOMETRY : Latte::SAMPLER_BASE_INDEX_PIXEL);
+		const _LatteRegisterSetSampler* samplerWords = lcr.SQ_TEX_SAMPLER + samplerIndex;
+
+		// lod
+		uint32 iMinLOD = samplerWords->WORD1.get_MIN_LOD();
+		uint32 iMaxLOD = samplerWords->WORD1.get_MAX_LOD();
+		sint32 iLodBias = samplerWords->WORD1.get_LOD_BIAS();
+
+		// a graphic pack's relative, then absolute, lod bias
+		iLodBias += relativeLodBias;
+		if (lodBias != VULKAN_SAMPLER_NO_LOD_BIAS)
+			iLodBias = lodBias;
+
+		auto filterMip = samplerWords->WORD0.get_MIP_FILTER();
+		if (filterMip == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_Z_FILTER::NONE)
+		{
+			samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+			samplerInfo.minLod = 0;
+			samplerInfo.maxLod = 0.25f;
+		}
+		else if (filterMip == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_Z_FILTER::POINT)
+		{
+			samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+			samplerInfo.minLod = (float)iMinLOD / 64.0f;
+			samplerInfo.maxLod = (float)iMaxLOD / 64.0f;
+		}
+		else if (filterMip == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_Z_FILTER::LINEAR)
+		{
+			samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+			samplerInfo.minLod = (float)iMinLOD / 64.0f;
+			samplerInfo.maxLod = (float)iMaxLOD / 64.0f;
+		}
+		else
+		{
+			// fallback for invalid constants
+			samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+			samplerInfo.minLod = (float)iMinLOD / 64.0f;
+			samplerInfo.maxLod = (float)iMaxLOD / 64.0f;
+		}
+
+		auto filterMin = samplerWords->WORD0.get_XY_MIN_FILTER();
+		cemu_assert_debug(filterMin != Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_XY_FILTER::BICUBIC); // todo
+		samplerInfo.minFilter = (filterMin == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_XY_FILTER::POINT || filterMin == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_XY_FILTER::ANISO_POINT) ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+
+		auto filterMag = samplerWords->WORD0.get_XY_MAG_FILTER();
+		samplerInfo.magFilter = (filterMag == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_XY_FILTER::POINT || filterMag == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_XY_FILTER::ANISO_POINT) ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+
+		auto filterZ = samplerWords->WORD0.get_Z_FILTER();
+		// todo: z-filter for texture array samplers is customizable for GPU7 but OpenGL/Vulkan doesn't expose this functionality?
+
+		static const VkSamplerAddressMode s_vkClampTable[] = {
+			VK_SAMPLER_ADDRESS_MODE_REPEAT, // WRAP
+			VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, // MIRROR
+			VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, // CLAMP_LAST_TEXEL
+			VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE, // MIRROR_ONCE_LAST_TEXEL
+			VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, // unsupported HALF_BORDER
+			VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, // unsupported MIRROR_ONCE_HALF_BORDER
+			VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, // CLAMP_BORDER
+			VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER // MIRROR_ONCE_BORDER
+		};
+
+		auto clampX = samplerWords->WORD0.get_CLAMP_X();
+		auto clampY = samplerWords->WORD0.get_CLAMP_Y();
+		auto clampZ = samplerWords->WORD0.get_CLAMP_Z();
+
+		samplerInfo.addressModeU = s_vkClampTable[(size_t)clampX];
+		samplerInfo.addressModeV = s_vkClampTable[(size_t)clampY];
+		samplerInfo.addressModeW = s_vkClampTable[(size_t)clampZ];
+
+		auto maxAniso = samplerWords->WORD0.get_MAX_ANISO_RATIO();
+
+		if (anisotropicLevel >= 0)
+			maxAniso = anisotropicLevel;
+
+		if (maxAniso > 0)
+		{
+			samplerInfo.anisotropyEnable = VK_TRUE;
+			samplerInfo.maxAnisotropy = (float)(1 << maxAniso);
+		}
+		else
+		{
+			samplerInfo.anisotropyEnable = VK_FALSE;
+			samplerInfo.maxAnisotropy = 1.0f;
+		}
+
+		samplerInfo.mipLodBias = (float)iLodBias / 64.0f;
+
+		// depth compare
+		uint8 depthCompareMode = shader.textureUsesDepthCompare[relativeTextureUnit] ? 1 : 0;
+		static const VkCompareOp s_vkCompareOps[]
+		{
+			VK_COMPARE_OP_NEVER,
+			VK_COMPARE_OP_LESS,
+			VK_COMPARE_OP_EQUAL,
+			VK_COMPARE_OP_LESS_OR_EQUAL,
+			VK_COMPARE_OP_GREATER,
+			VK_COMPARE_OP_NOT_EQUAL,
+			VK_COMPARE_OP_GREATER_OR_EQUAL,
+			VK_COMPARE_OP_ALWAYS,
+		};
+		if (depthCompareMode == 1)
+		{
+			samplerInfo.compareEnable = VK_TRUE;
+			samplerInfo.compareOp = s_vkCompareOps[(size_t)samplerWords->WORD0.get_DEPTH_COMPARE_FUNCTION()];
+		}
+		else
+		{
+			samplerInfo.compareEnable = VK_FALSE;
+		}
+
+		// border
+		auto borderType = samplerWords->WORD0.get_BORDER_COLOR_TYPE();
+
+		if (borderType == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_BORDER_COLOR_TYPE::TRANSPARENT_BLACK)
+			samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+		else if (borderType == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_BORDER_COLOR_TYPE::OPAQUE_BLACK)
+			samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+		else if (borderType == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_BORDER_COLOR_TYPE::OPAQUE_WHITE)
+			samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+		else
+		{
+			if (customBorder)
+			{
+				const _LatteRegisterSetSamplerBorderColor* borderColorReg;
+				if (shader.shaderType == LatteConst::ShaderType::Vertex)
+					borderColorReg = lcr.TD_VS_SAMPLER_BORDER_COLOR + stageSamplerIndex;
+				else if (shader.shaderType == LatteConst::ShaderType::Pixel)
+					borderColorReg = lcr.TD_PS_SAMPLER_BORDER_COLOR + stageSamplerIndex;
+				else // geometry
+					borderColorReg = lcr.TD_GS_SAMPLER_BORDER_COLOR + stageSamplerIndex;
+				border[0] = borderColorReg->red.get_channelValue();
+				border[1] = borderColorReg->green.get_channelValue();
+				border[2] = borderColorReg->blue.get_channelValue();
+				border[3] = borderColorReg->alpha.get_channelValue();
+				samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_CUSTOM_EXT;
+			}
+			else
+			{
+				// default to transparent black if custom border color is not supported
+				samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+			}
+		}
+	}
+}
