@@ -1,0 +1,575 @@
+/* The Direct3D 12 renderer's device layer (d3d12_device.c) and its frontend
+ * hand-off (d3d12_present.c) on a runtime: WARP on Windows, the device's
+ * own with D3D12_TEST_HARDWARE (vkd3d-proton under wine).
+ *  - submits: one with nothing recorded signals nothing new, each other
+ *    one the next value, which the GPU reaches; the bindings epoch moves;
+ *  - the upload ring: what is written comes back as it went in, across the
+ *    ring's end many times over, nothing handed out twice while the GPU may
+ *    still read it; no room while the list being recorded holds it all,
+ *    room once it is submitted; more than the ring refused;
+ *  - the shader-visible rings: tables made of the CPU heap's descriptors,
+ *    no room while the list holds it all;
+ *  - the CPU heaps: every slot handed out once, none past the last, a slot
+ *    given back handed out again;
+ *  - objects let go of only once the work recorded before is done;
+ *  - stages compiled by rslc to DXIL from Vulkan's GLSL drawn under the
+ *    root signature: clip space's y up drawn at the top unturned (the
+ *    renderer's viewport is Vulkan's), the colour read from the vertex
+ *    stage's b0, a view of the upload ring;
+ *  - the frontend: a texture per sync index, waited for before it is drawn
+ *    into, handed over in the state asked for with the value of the submit
+ *    that drew it, which the GPU reaches; an index the frontend did not say
+ *    it has refused.
+ * C89. */
+
+#define COBJMACROS
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <initguid.h>
+#include <d3d12.h>
+#include <dxgi1_4.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "Cafe/HW/Latte/Renderer/D3D12/d3d12_device.h"
+#include "Cafe/HW/Latte/Renderer/D3D12/d3d12_present.h"
+
+static int s_failures;
+#define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
+
+typedef HRESULT (WINAPI *pfn_create_factory)(REFIID, void **);
+typedef HRESULT (WINAPI *pfn_create_device)(IUnknown *, D3D_FEATURE_LEVEL, REFIID, void **);
+
+#define UPLOAD_BYTES 65536
+#define VIEW_RING 256
+#define SAMPLER_RING 64
+
+static ID3D12Device *s_dev;
+static ID3D12CommandQueue *s_queue;
+static d3d12_device *s_d;
+
+static ID3D12Resource *buffer_make(D3D12_HEAP_TYPE type, uint32_t size, D3D12_RESOURCE_STATES state)
+{
+   D3D12_HEAP_PROPERTIES hp;
+   D3D12_RESOURCE_DESC rd;
+   ID3D12Resource *r = NULL;
+   memset(&hp, 0, sizeof(hp));
+   hp.Type = type;
+   memset(&rd, 0, sizeof(rd));
+   rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+   rd.Width = size;
+   rd.Height = 1;
+   rd.DepthOrArraySize = 1;
+   rd.MipLevels = 1;
+   rd.SampleDesc.Count = 1;
+   rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   if (FAILED(ID3D12Device_CreateCommittedResource(s_dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, state, NULL,
+         &IID_ID3D12Resource, (void **)&r)))
+      return NULL;
+   return r;
+}
+
+static void test_submits(void)
+{
+   const uint64_t before = d3d12_device_submit(s_d);
+   const uint32_t epoch = d3d12_device_epoch(s_d);
+   uint64_t v;
+   /* nothing recorded: nothing new */
+   CHECK(d3d12_device_submit(s_d) == before);
+   CHECK(d3d12_device_epoch(s_d) == epoch);
+   d3d12_device_list(s_d);
+   CHECK(d3d12_device_pending(s_d) == before + 1);
+   v = d3d12_device_submit(s_d);
+   CHECK(v == before + 1);
+   CHECK(d3d12_device_epoch(s_d) == epoch + 1);
+   d3d12_device_wait(s_d, v);
+   CHECK(d3d12_device_completed(s_d) == v);
+   /* more lists than allocators: each waits only for its own */
+   {
+      unsigned i;
+      for (i = 0; i < D3D12_FRAMES * 3; i++)
+      {
+         d3d12_device_list(s_d);
+         v = d3d12_device_submit(s_d);
+      }
+      CHECK(v == before + 1 + D3D12_FRAMES * 3);
+      d3d12_device_wait(s_d, v);
+      CHECK(d3d12_device_completed(s_d) == v);
+   }
+}
+
+/* Pieces of the upload ring filled with a pattern each and copied on the
+ * GPU into a buffer read back: every one as it was written, though the
+ * ring went round many times while the GPU had them */
+static void test_upload_ring(void)
+{
+   enum { PIECES = 96, PIECE = 4096 - 64 };
+   ID3D12Resource *out = buffer_make(D3D12_HEAP_TYPE_READBACK, PIECES * PIECE, D3D12_RESOURCE_STATE_COPY_DEST);
+   unsigned char *back = NULL;
+   D3D12_RANGE all;
+   d3d12_upload u;
+   unsigned i, bad = 0, wrapped = 0;
+   uint64_t last = 0;
+   CHECK(out != NULL);
+   if (!out)
+      return;
+   for (i = 0; i < PIECES; i++)
+   {
+      if (!d3d12_upload_alloc(s_d, PIECE, 256, &u))
+      {
+         CHECK(!"no room in the upload ring");
+         break;
+      }
+      CHECK(u.offset % 256 == 0 && u.offset + PIECE <= UPLOAD_BYTES);
+      if (u.offset < last)
+         wrapped++;
+      last = u.offset;
+      memset(u.cpu, (int)(i * 7 + 1), PIECE);
+      ID3D12GraphicsCommandList_CopyBufferRegion(d3d12_device_list(s_d), out, (UINT64)i * PIECE, u.buffer, u.offset, PIECE);
+      /* a submit every few: the ring's room comes back as the GPU goes */
+      if (i % 5 == 4)
+         d3d12_device_submit(s_d);
+   }
+   d3d12_device_wait(s_d, d3d12_device_submit(s_d));
+   CHECK(wrapped >= 4);
+   all.Begin = 0;
+   all.End = PIECES * PIECE;
+   CHECK(SUCCEEDED(ID3D12Resource_Map(out, 0, &all, (void **)&back)));
+   if (back)
+   {
+      for (i = 0; i < PIECES; i++)
+      {
+         unsigned j;
+         for (j = 0; j < PIECE; j++)
+            if (back[i * PIECE + j] != (unsigned char)(i * 7 + 1))
+            {
+               bad++;
+               break;
+            }
+      }
+      ID3D12Resource_Unmap(out, 0, NULL);
+   }
+   printf("d3d12: upload ring: %u pieces, round %u times, %u overwritten\n", PIECES, wrapped, bad);
+   CHECK(bad == 0);
+   ID3D12Resource_Release(out);
+   /* the whole ring: at the latest once the list that skipped to its start
+    * is submitted */
+   if (!d3d12_upload_alloc(s_d, UPLOAD_BYTES, 1, &u))
+   {
+      d3d12_device_submit(s_d);
+      CHECK(d3d12_upload_alloc(s_d, UPLOAD_BYTES, 1, &u));
+   }
+   CHECK(u.offset == 0);
+   /* all of it the list's: no room until it is submitted; more than the
+    * ring never */
+   d3d12_device_list(s_d);
+   CHECK(!d3d12_upload_alloc(s_d, 256, 256, &u));
+   d3d12_device_submit(s_d);
+   CHECK(d3d12_upload_alloc(s_d, 4096, 256, &u));
+   CHECK(!d3d12_upload_alloc(s_d, UPLOAD_BYTES + 1, 1, &u));
+   d3d12_device_wait(s_d, d3d12_device_submit(s_d));
+}
+
+static void test_tables(void)
+{
+   D3D12_CPU_DESCRIPTOR_HANDLE src[VIEW_RING];
+   D3D12_GPU_DESCRIPTOR_HANDLE a, b;
+   unsigned i;
+   for (i = 0; i < VIEW_RING; i++)
+      src[i] = (i & 1) ? d3d12_null_uav(s_d) : d3d12_null_srv(s_d);
+   d3d12_device_list(s_d);
+   CHECK(d3d12_table(s_d, D3D12_TABLE_VIEWS, src, VIEW_RING / 2, &a));
+   CHECK(d3d12_table(s_d, D3D12_TABLE_VIEWS, src, VIEW_RING / 2, &b));
+   CHECK(a.ptr != b.ptr);
+   /* all of it the list's */
+   CHECK(!d3d12_table(s_d, D3D12_TABLE_VIEWS, src, 1, &a));
+   d3d12_device_submit(s_d);
+   CHECK(d3d12_table(s_d, D3D12_TABLE_VIEWS, src, VIEW_RING, &a));
+   CHECK(!d3d12_table(s_d, D3D12_TABLE_VIEWS, src, VIEW_RING + 1, &a));
+   {
+      D3D12_CPU_DESCRIPTOR_HANDLE smp[SAMPLER_RING];
+      for (i = 0; i < SAMPLER_RING; i++)
+         smp[i] = d3d12_null_sampler(s_d);
+      CHECK(d3d12_table(s_d, D3D12_TABLE_SAMPLERS, smp, SAMPLER_RING, &a));
+      CHECK(!d3d12_table(s_d, D3D12_TABLE_SAMPLERS, smp, 1, &a));
+   }
+   d3d12_device_wait(s_d, d3d12_device_submit(s_d));
+}
+
+static void test_slots(void)
+{
+   uint32_t got[16], again;
+   unsigned i, j, dup = 0;
+   for (i = 0; i < 16; i++)
+      got[i] = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
+   for (i = 0; i < 16; i++)
+   {
+      CHECK(got[i] < 16);
+      for (j = 0; j < i; j++)
+         dup += got[i] == got[j];
+   }
+   CHECK(dup == 0);
+   CHECK(d3d12_slot_alloc(s_d, D3D12_HEAP_RTV) == ~0u);
+   d3d12_slot_free(s_d, D3D12_HEAP_RTV, got[5]);
+   again = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
+   CHECK(again == got[5]);
+   CHECK(d3d12_slot_cpu(s_d, D3D12_HEAP_RTV, 1).ptr != d3d12_slot_cpu(s_d, D3D12_HEAP_RTV, 2).ptr);
+   for (i = 0; i < 16; i++)
+      d3d12_slot_free(s_d, D3D12_HEAP_RTV, got[i]);
+}
+
+static void test_release(void)
+{
+   ID3D12Resource *r = buffer_make(D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_STATE_COMMON);
+   uint64_t v;
+   CHECK(r != NULL);
+   if (!r)
+      return;
+   /* one reference ours, one the device's to let go of */
+   ID3D12Resource_AddRef(r);
+   d3d12_device_list(s_d);
+   d3d12_device_release(s_d, (IUnknown *)r);
+   /* still the list's: two references */
+   CHECK(ID3D12Resource_AddRef(r) == 3);
+   ID3D12Resource_Release(r);
+   v = d3d12_device_submit(s_d);
+   d3d12_device_wait(s_d, v);
+   /* the GPU is done: the device's let go of */
+   CHECK(ID3D12Resource_AddRef(r) == 2);
+   ID3D12Resource_Release(r);
+   ID3D12Resource_Release(r);
+}
+
+static const char s_vs[] =
+   "#version 450\n"
+   "layout(location = 0) in vec2 pos;\n"
+   "layout(location = 0) out vec4 v_colour;\n"
+   "layout(binding = 0, std140) uniform Colour { vec4 c; } u;\n"
+   "void main()\n"
+   "{\n"
+   "   gl_Position = vec4(pos, 0.5, 1.0);\n"
+   "   v_colour = u.c;\n"
+   "}\n";
+static const char s_ps[] =
+   "#version 450\n"
+   "layout(location = 0) in vec4 v_colour;\n"
+   "layout(location = 0) out vec4 o;\n"
+   "void main()\n"
+   "{\n"
+   "   o = v_colour;\n"
+   "}\n";
+
+/* @t's mip 0 (8 x 8 RGBA8) into @px, through a readback buffer */
+static bool read_back(d3d12_texture *t, unsigned char *px)
+{
+   D3D12_RESOURCE_DESC desc;
+   D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+   D3D12_TEXTURE_COPY_LOCATION dst, src;
+   ID3D12Resource *rb;
+   unsigned char *m = NULL;
+   UINT64 total = 0;
+   unsigned y;
+   ((void (STDMETHODCALLTYPE *)(ID3D12Resource *, D3D12_RESOURCE_DESC *))(void (*)(void))t->resource->lpVtbl->GetDesc)(t->resource, &desc);
+   ID3D12Device_GetCopyableFootprints(s_dev, &desc, 0, 1, 0, &fp, NULL, NULL, &total);
+   rb = buffer_make(D3D12_HEAP_TYPE_READBACK, (uint32_t)total, D3D12_RESOURCE_STATE_COPY_DEST);
+   if (!rb)
+      return false;
+   d3d12_transition(s_d, t->resource, &t->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+   memset(&dst, 0, sizeof(dst));
+   dst.pResource = rb;
+   dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+   dst.PlacedFootprint = fp;
+   memset(&src, 0, sizeof(src));
+   src.pResource = t->resource;
+   src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   ID3D12GraphicsCommandList_CopyTextureRegion(d3d12_device_list(s_d), &dst, 0, 0, 0, &src, NULL);
+   d3d12_device_wait(s_d, d3d12_device_submit(s_d));
+   if (FAILED(ID3D12Resource_Map(rb, 0, NULL, (void **)&m)))
+   {
+      ID3D12Resource_Release(rb);
+      return false;
+   }
+   for (y = 0; y < 8; y++)
+      memcpy(px + y * 32, m + fp.Offset + y * fp.Footprint.RowPitch, 32);
+   ID3D12Resource_Unmap(rb, 0, NULL);
+   ID3D12Resource_Release(rb);
+   return true;
+}
+
+static ID3D12PipelineState *pipeline(const d3d12_shader *vs, const d3d12_shader *ps)
+{
+   D3D12_GRAPHICS_PIPELINE_STATE_DESC p;
+   D3D12_INPUT_ELEMENT_DESC el;
+   ID3D12PipelineState *pso = NULL;
+   HRESULT hr;
+   memset(&el, 0, sizeof(el));
+   el.SemanticName = "TEXCOORD";
+   el.Format = DXGI_FORMAT_R32G32_FLOAT;
+   el.InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+   memset(&p, 0, sizeof(p));
+   p.pRootSignature = d3d12_device_root_signature(s_d);
+   p.VS.pShaderBytecode = vs->code;
+   p.VS.BytecodeLength = vs->size;
+   p.PS.pShaderBytecode = ps->code;
+   p.PS.BytecodeLength = ps->size;
+   p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+   p.SampleMask = 0xFFFFFFFFu;
+   p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+   p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+   p.RasterizerState.DepthClipEnable = TRUE;
+   p.InputLayout.pInputElementDescs = &el;
+   p.InputLayout.NumElements = 1;
+   p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+   p.NumRenderTargets = 1;
+   p.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+   p.SampleDesc.Count = 1;
+   hr = ID3D12Device_CreateGraphicsPipelineState(s_dev, &p, &IID_ID3D12PipelineState, (void **)&pso);
+   if (FAILED(hr))
+   {
+      printf("d3d12: pipeline refused (0x%08lx)\n", (unsigned long)hr);
+      return NULL;
+   }
+   return pso;
+}
+
+/* A triangle over clip space's upper half (y from 0 to 1: up, as Cemu's
+ * and OpenGL's is, which Direct3D draws at the top unturned) in green into
+ * @rt: its RTV in slot @rtv_slot */
+static void draw_top(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t rtv_slot)
+{
+   static const float tri[6] = { -3.f, 1.f, 3.f, 1.f, 0.f, 0.f };
+   static const float colour[4] = { 0.f, 1.f, 0.f, 1.f };
+   static const float black[4] = { 0.f, 0.f, 0.f, 0.f };
+   ID3D12GraphicsCommandList *l;
+   D3D12_CPU_DESCRIPTOR_HANDLE rtv = d3d12_slot_cpu(s_d, D3D12_HEAP_RTV, rtv_slot);
+   D3D12_VERTEX_BUFFER_VIEW vbv;
+   D3D12_VIEWPORT vp;
+   D3D12_RECT sc;
+   d3d12_upload vb, cb;
+   ID3D12Device_CreateRenderTargetView(s_dev, rt->resource, NULL, rtv);
+   d3d12_transition(s_d, rt->resource, &rt->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   l = d3d12_device_list(s_d);
+   CHECK(d3d12_upload_alloc(s_d, sizeof(tri), 16, &vb));
+   memcpy(vb.cpu, tri, sizeof(tri));
+   /* (a piece ahead of the colour: it is not at the ring's front) */
+   CHECK(d3d12_upload_alloc(s_d, 16, 256, &cb));
+   CHECK(d3d12_upload_alloc(s_d, 256, 256, &cb));
+   memcpy(cb.cpu, colour, sizeof(colour));
+   ID3D12GraphicsCommandList_ClearRenderTargetView(l, rtv, black, 0, NULL);
+   ID3D12GraphicsCommandList_SetGraphicsRootSignature(l, d3d12_device_root_signature(s_d));
+   ID3D12GraphicsCommandList_SetPipelineState(l, pso);
+   ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, D3D12_ROOT_CBV + D3D12_STAGE_VERTEX, cb.gpu);
+   vbv.BufferLocation = vb.gpu;
+   vbv.SizeInBytes = sizeof(tri);
+   vbv.StrideInBytes = 8;
+   ID3D12GraphicsCommandList_IASetVertexBuffers(l, 0, 1, &vbv);
+   ID3D12GraphicsCommandList_IASetPrimitiveTopology(l, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+   vp.TopLeftX = vp.TopLeftY = 0.f;
+   vp.Width = vp.Height = 8.f;
+   vp.MinDepth = 0.f;
+   vp.MaxDepth = 1.f;
+   sc.left = sc.top = 0;
+   sc.right = sc.bottom = 8;
+   ID3D12GraphicsCommandList_RSSetViewports(l, 1, &vp);
+   ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
+   ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, NULL);
+   ID3D12GraphicsCommandList_DrawInstanced(l, 3, 1, 0, 0);
+}
+
+static int top_drawn(const unsigned char *px, const char *what)
+{
+   const int top = px[1] == 255 && px[0] == 0 && px[2] == 0;
+   const int bottom = px[7 * 32 + 1] == 0;
+   printf("d3d12: drawn %s: top %s, bottom %s\n", what, top ? "green" : "NOT green", bottom ? "black" : "NOT black");
+   if (!top || !bottom)
+      printf("d3d12: top %02x%02x%02x%02x, bottom %02x%02x%02x%02x\n", px[0], px[1], px[2], px[3],
+            px[7 * 32], px[7 * 32 + 1], px[7 * 32 + 2], px[7 * 32 + 3]);
+   return top && bottom;
+}
+
+static d3d12_shader s_vs_dxil, s_ps_dxil;
+static ID3D12PipelineState *s_pso;
+
+static void test_shaders(void)
+{
+   d3d12_shader_scratch sc;
+   d3d12_shader gs;
+   d3d12_texture rt;
+   char err[512];
+   unsigned char px[8 * 8 * 4];
+   uint32_t slot;
+   memset(&sc, 0, sizeof(sc));
+   CHECK(d3d12_shader_make(&s_vs_dxil, D3D12_STAGE_VERTEX, s_vs, sizeof(s_vs) - 1, &sc, err, sizeof(err)));
+   CHECK(d3d12_shader_make(&s_ps_dxil, D3D12_STAGE_PIXEL, s_ps, sizeof(s_ps) - 1, &sc, err, sizeof(err)));
+   /* the scratch reused: grown only for the first */
+   CHECK(sc.grown == 2);
+   CHECK(s_vs_dxil.size > 32 && !memcmp(s_vs_dxil.code, "DXBC", 4));
+   /* rslc's DXIL has no geometry stage: refused, not made wrong */
+   CHECK(!d3d12_shader_make(&gs, D3D12_STAGE_GEOMETRY, s_vs, sizeof(s_vs) - 1, &sc, err, sizeof(err)));
+   d3d12_shader_scratch_free(&sc);
+   s_pso = pipeline(&s_vs_dxil, &s_ps_dxil);
+   CHECK(s_pso != NULL);
+   if (!s_pso)
+      return;
+   CHECK(d3d12_texture_make(s_d, &rt, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, true, D3D12_RESOURCE_STATE_COMMON));
+   slot = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
+   draw_top(s_pso, &rt, slot);
+   CHECK(read_back(&rt, px));
+   CHECK(top_drawn(px, "from DXIL"));
+   d3d12_slot_free(s_d, D3D12_HEAP_RTV, slot);
+   d3d12_texture_free(s_d, &rt);
+}
+
+/* ---- the frontend ---- */
+
+struct fake_frontend
+{
+   unsigned index, mask, waits, handed;
+   ID3D12Resource *texture;
+   DXGI_FORMAT format;
+   ID3D12Fence *fence;
+   UINT64 value;
+};
+static struct fake_frontend s_fe;
+
+static unsigned fe_index(void *h) { (void)h; return s_fe.index; }
+static unsigned fe_mask(void *h) { (void)h; return s_fe.mask; }
+static void fe_wait(void *h) { (void)h; s_fe.waits++; }
+static void fe_set(void *h, ID3D12Resource *t, DXGI_FORMAT f, ID3D12Fence *fence, UINT64 v)
+{
+   (void)h;
+   s_fe.handed++;
+   s_fe.texture = t;
+   s_fe.format = f;
+   s_fe.fence = fence;
+   s_fe.value = v;
+}
+
+static void test_present(void)
+{
+   struct retro_hw_render_interface_d3d12 iface;
+   d3d12_present *p;
+   d3d12_texture *t0, *t1, *t;
+   unsigned char px[8 * 8 * 4];
+   uint32_t slot = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
+   memset(&iface, 0, sizeof(iface));
+   iface.interface_type = RETRO_HW_RENDER_INTERFACE_D3D12;
+   iface.interface_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2;
+   iface.device = s_dev;
+   iface.queue = s_queue;
+   iface.required_state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+   iface.get_sync_index = fe_index;
+   iface.get_sync_index_mask = fe_mask;
+   iface.wait_sync_index = fe_wait;
+   iface.set_texture_fenced = fe_set;
+   memset(&s_fe, 0, sizeof(s_fe));
+   s_fe.mask = 3;
+   p = d3d12_present_new(&iface, s_d);
+   CHECK(p != NULL);
+   if (!p)
+      return;
+   /* nothing to hand over before a target */
+   CHECK(!d3d12_present_hand_over(p));
+   t0 = d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
+   CHECK(t0 != NULL && s_fe.waits == 1);
+   if (t0 && s_pso)
+      draw_top(s_pso, t0, slot);
+   CHECK(d3d12_present_hand_over(p));
+   CHECK(s_fe.handed == 1 && t0 && s_fe.texture == t0->resource && s_fe.format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   CHECK(s_fe.fence == d3d12_device_fence(s_d) && s_fe.value == d3d12_device_submit(s_d));
+   CHECK(t0 && t0->state == D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+   /* the GPU gets there: the frame drawn */
+   ID3D12Fence_SetEventOnCompletion(s_fe.fence, s_fe.value, NULL);
+   CHECK(ID3D12Fence_GetCompletedValue(s_fe.fence) >= s_fe.value);
+   if (t0 && s_pso)
+   {
+      CHECK(read_back(t0, px));
+      CHECK(top_drawn(px, "handed over"));
+   }
+   /* the other index: a texture of its own; the first again: the same */
+   s_fe.index = 1;
+   t1 = d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
+   CHECK(t1 != NULL && t1 != t0 && t1->resource != (t0 ? t0->resource : NULL));
+   CHECK(d3d12_present_hand_over(p) && s_fe.handed == 2);
+   s_fe.index = 0;
+   t = d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
+   CHECK(t == t0 && s_fe.waits == 3);
+   /* another size: made anew */
+   t = d3d12_present_target(p, 16, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
+   CHECK(t && t->width == 16);
+   CHECK(d3d12_present_hand_over(p));
+   /* an index the frontend did not say it has */
+   s_fe.index = 2;
+   CHECK(d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM) == NULL);
+   s_fe.index = 0;
+   /* another device's interface refused */
+   {
+      struct retro_hw_render_interface_d3d12 other = iface;
+      other.device = NULL;
+      CHECK(!d3d12_present_set_interface(p, &other));
+      CHECK(d3d12_present_set_interface(p, &iface));
+   }
+   s_fe.handed = 0;
+   d3d12_present_free(p);
+   /* the frontend left pointing at nothing */
+   CHECK(s_fe.handed == 1 && s_fe.texture == NULL);
+   d3d12_device_wait(s_d, d3d12_device_submit(s_d));
+   d3d12_slot_free(s_d, D3D12_HEAP_RTV, slot);
+}
+
+int main(void)
+{
+   const int hardware = getenv("D3D12_TEST_HARDWARE") != NULL;
+   HMODULE d3d12 = LoadLibraryA("d3d12.dll"), dxgi = LoadLibraryA("dxgi.dll");
+   pfn_create_factory create_factory = dxgi
+      ? (pfn_create_factory)(void (*)(void))GetProcAddress(dxgi, "CreateDXGIFactory1") : NULL;
+   pfn_create_device create_device = d3d12
+      ? (pfn_create_device)(void (*)(void))GetProcAddress(d3d12, "D3D12CreateDevice") : NULL;
+   IDXGIFactory4 *factory = NULL;
+   IUnknown *adapter = NULL;
+   D3D12_COMMAND_QUEUE_DESC qd;
+   if (!create_factory || !create_device || FAILED(create_factory(&IID_IDXGIFactory4, (void **)&factory)))
+   {
+      printf("FAIL: no Direct3D 12 runtime\n");
+      return 1;
+   }
+   if (!hardware)
+      IDXGIFactory4_EnumWarpAdapter(factory, &IID_IUnknown, (void **)&adapter);
+   if (FAILED(create_device(adapter, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void **)&s_dev)))
+   {
+      printf("FAIL: no Direct3D 12 device\n");
+      return 1;
+   }
+   if (adapter)
+      IUnknown_Release(adapter);
+   IDXGIFactory4_Release(factory);
+   memset(&qd, 0, sizeof(qd));
+   qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+   if (FAILED(ID3D12Device_CreateCommandQueue(s_dev, &qd, &IID_ID3D12CommandQueue, (void **)&s_queue)))
+   {
+      printf("FAIL: no queue\n");
+      return 1;
+   }
+   s_d = d3d12_device_new(s_dev, s_queue, UPLOAD_BYTES, VIEW_RING, SAMPLER_RING, 64, 16, 32);
+   CHECK(s_d != NULL);
+   if (s_d)
+   {
+      test_submits();
+      test_upload_ring();
+      test_tables();
+      test_slots();
+      test_release();
+      test_shaders();
+      test_present();
+      if (s_pso)
+         ID3D12PipelineState_Release(s_pso);
+      d3d12_shader_free(&s_vs_dxil);
+      d3d12_shader_free(&s_ps_dxil);
+      d3d12_device_free(s_d);
+   }
+   ID3D12CommandQueue_Release(s_queue);
+   ID3D12Device_Release(s_dev);
+   printf(s_failures ? "d3d12_device_test: %d failure(s)\n" : "d3d12_device_test: all passed\n", s_failures);
+   return s_failures ? 1 : 0;
+}

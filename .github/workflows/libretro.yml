@@ -1246,6 +1246,12 @@ jobs:
         # drawn at the top with and without a geometry stage
         run: CC=gcc ./test/d3d11_device/run_tests.sh
 
+      - name: "Direct3D 12 device layer"
+        # the D3D12 renderer's submits, rings, descriptor heaps, deferred
+        # releases and rslc's DXIL drawn on WARP, and the frame handed to
+        # the frontend fenced, one texture per sync index
+        run: CC=gcc ./test/d3d12_device/run_tests.sh
+
       - name: "Direct3D shaders"
         # the decompiler's stages compiled by rslc to DXBC and DXIL and made
         # by Direct3D 11 and 12 on WARP: the runtimes check the bytecode, the
