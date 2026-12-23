@@ -158,8 +158,8 @@ void RendererD3D11::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 {
 	EnsureContext();
 	d3d11_texture& t = ((LatteTextureD3D11*)hostTexture)->GetTexture();
-	// Direct3D 11 writes no depth texture from memory: those stay as cleared
-	if (!t.resource || t.depth_target || height <= 0)
+	// (a depth target's by a copy, from the texels as decoded)
+	if (!t.resource || height <= 0)
 		return;
 	const uint32 side = dxgi_format_block_side(t.format);
 	const uint32 rows = std::max<uint32>(1, ((uint32)height + side - 1) / side);

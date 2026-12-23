@@ -49,6 +49,15 @@ struct d3d11_device
    struct d3d11_layout_slot *layouts;
    retro_atomic_int_t next_shader_id; /* shaders are made on any thread */
    uint32_t epoch; /* d3d11_device_forget_bindings */
+   /* the textures depth uploads go through (a depth target is written by
+    * a copy alone), one a format and size, the oldest made again */
+   struct
+   {
+      ID3D11Texture2D *texture;
+      DXGI_FORMAT format;
+      uint32_t width, height;
+   } depth_stages[D3D11_DEPTH_STAGES];
+   uint32_t depth_stage_next, depth_stages_made;
 };
 
 static uint64_t hash_bytes(const void *p, size_t n, uint64_t h)
@@ -134,6 +143,9 @@ void d3d11_device_free(d3d11_device *d)
    for (i = 0; i < 2; i++)
       if (d->rings[i].buffer)
          ID3D11Buffer_Release(d->rings[i].buffer);
+   for (i = 0; i < D3D11_DEPTH_STAGES; i++)
+      if (d->depth_stages[i].texture)
+         ID3D11Texture2D_Release(d->depth_stages[i].texture);
    if (d->context)
       ID3D11DeviceContext1_Release(d->context);
    ID3D11Device_Release(d->device);
@@ -525,9 +537,76 @@ ID3D11ShaderResourceView *d3d11_texture_srv_as(d3d11_device *d, d3d11_texture *t
    return v;
 }
 
+/* A depth target's mip and layer: into a texture of its format the copy
+ * takes it from (Direct3D 11 writes a depth target by a whole subresource's
+ * copy alone), in the format's own layout, depth and stencil together */
+static void upload_depth(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t slice,
+      const void *data, uint32_t row_pitch, uint32_t slice_pitch)
+{
+   const uint32_t w = t->width >> mip ? t->width >> mip : 1, h = t->height >> mip ? t->height >> mip : 1;
+   const uint32_t texel = t->format == DXGI_FORMAT_R16_TYPELESS ? 2 : t->format == DXGI_FORMAT_R32G8X24_TYPELESS ? 8 : 4;
+   uint32_t i, rows;
+   int at = -1;
+   D3D11_BOX box;
+   if (t->dim == D3D11_DIM_3D || t->samples > 1 || row_pitch < w * texel)
+      return;
+   for (i = 0; i < D3D11_DEPTH_STAGES && at < 0; i++)
+      if (d->depth_stages[i].texture && d->depth_stages[i].format == t->format && d->depth_stages[i].width == w
+            && d->depth_stages[i].height == h)
+         at = (int)i;
+   if (at < 0)
+   {
+      D3D11_TEXTURE2D_DESC desc;
+      at = (int)(d->depth_stage_next++ % D3D11_DEPTH_STAGES);
+      if (d->depth_stages[at].texture)
+         ID3D11Texture2D_Release(d->depth_stages[at].texture);
+      d->depth_stages[at].texture = NULL;
+      memset(&desc, 0, sizeof(desc));
+      desc.Width = w;
+      desc.Height = h;
+      desc.MipLevels = 1;
+      desc.ArraySize = 1;
+      desc.Format = t->format;
+      desc.SampleDesc.Count = 1;
+      desc.Usage = D3D11_USAGE_DEFAULT;
+      if (FAILED(ID3D11Device_CreateTexture2D(d->device, &desc, NULL, &d->depth_stages[at].texture)))
+      {
+         d->depth_stages[at].texture = NULL;
+         return;
+      }
+      d->depth_stages[at].format = t->format;
+      d->depth_stages[at].width = w;
+      d->depth_stages[at].height = h;
+      d->depth_stages_made++;
+   }
+   /* (the rows given; the rest as the texture had them) */
+   rows = slice_pitch / row_pitch;
+   if (rows > h)
+      rows = h;
+   box.left = box.top = box.front = 0;
+   box.right = w;
+   box.bottom = rows;
+   box.back = 1;
+   if (rows)
+      ID3D11DeviceContext1_UpdateSubresource(d->context, (ID3D11Resource *)d->depth_stages[at].texture, 0, &box, data,
+            row_pitch, slice_pitch);
+   ID3D11DeviceContext1_CopySubresourceRegion(d->context, t->resource, D3D11_SUBRESOURCE(mip, slice, t->mips), 0, 0, 0,
+         (ID3D11Resource *)d->depth_stages[at].texture, 0, NULL);
+}
+
+uint32_t d3d11_device_depth_stages_made(const d3d11_device *d)
+{
+   return d->depth_stages_made;
+}
+
 void d3d11_texture_upload(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t slice,
       const void *data, uint32_t row_pitch, uint32_t slice_pitch)
 {
+   if (t->depth_target)
+   {
+      upload_depth(d, t, mip, slice, data, row_pitch, slice_pitch);
+      return;
+   }
    if (t->dim == D3D11_DIM_3D)
    {
       /* one depth slice of the mip */

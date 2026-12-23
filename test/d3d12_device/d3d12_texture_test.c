@@ -12,7 +12,9 @@
  *    a barrier only for what is not there already, all of it from one
  *    state with one; a clear of one mip while another is
  *    sampled leaves the other as it was;
- *  - clears of colour and depth read back; copies of a region bit for bit,
+ *  - clears of colour and depth read back; depth uploaded into every depth
+ *    format's mips and layers whole, read back, the rows not given zeroed;
+ *    copies of a region bit for bit,
  *    within a family and between a compressed format and the integer one
  *    of its block's size;
  *  - the readback pool: a buffer reused for the next read, none made past
@@ -336,6 +338,159 @@ static void test_clears(void)
    }
 }
 
+/* @t's stencil plane of @mip and @layer, @w x @h octets, into @out */
+static bool read_stencil(d3d12_texture *t, uint32_t mip, uint32_t layer, unsigned char *out, uint32_t w, uint32_t h)
+{
+   const UINT sub = mip + layer * t->mips + t->mips * t->layers;
+   D3D12_RESOURCE_DESC desc;
+   D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+   D3D12_TEXTURE_COPY_LOCATION to, from;
+   D3D12_HEAP_PROPERTIES hp;
+   D3D12_RESOURCE_DESC rd;
+   ID3D12Resource *rb = NULL;
+   unsigned char *m = NULL;
+   UINT rows = 0;
+   UINT64 row_size = 0, total = 0;
+   uint32_t y;
+   ((void (STDMETHODCALLTYPE *)(ID3D12Resource *, D3D12_RESOURCE_DESC *))(void (*)(void))t->resource->lpVtbl->GetDesc)(
+         t->resource, &desc);
+   ID3D12Device_GetCopyableFootprints(d3d12_device_get(s_d), &desc, sub, 1, 0, &fp, &rows, &row_size, &total);
+   fp.Offset = 0;
+   memset(&hp, 0, sizeof(hp));
+   hp.Type = D3D12_HEAP_TYPE_READBACK;
+   memset(&rd, 0, sizeof(rd));
+   rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+   rd.Width = total;
+   rd.Height = 1;
+   rd.DepthOrArraySize = 1;
+   rd.MipLevels = 1;
+   rd.SampleDesc.Count = 1;
+   rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   if (FAILED(ID3D12Device_CreateCommittedResource(d3d12_device_get(s_d), &hp, D3D12_HEAP_FLAG_NONE, &rd,
+         D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource, (void **)&rb)))
+      return false;
+   d3d12_texture_transition(s_d, t, mip, 1, layer, 1, D3D12_RESOURCE_STATE_COPY_SOURCE);
+   memset(&to, 0, sizeof(to));
+   to.pResource = rb;
+   to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+   to.PlacedFootprint = fp;
+   memset(&from, 0, sizeof(from));
+   from.pResource = t->resource;
+   from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   from.SubresourceIndex = sub;
+   ID3D12GraphicsCommandList_CopyTextureRegion(d3d12_device_list(s_d), &to, 0, 0, 0, &from, NULL);
+   d3d12_device_wait(s_d, d3d12_device_submit(s_d));
+   if (FAILED(ID3D12Resource_Map(rb, 0, NULL, (void **)&m)))
+   {
+      ID3D12Resource_Release(rb);
+      return false;
+   }
+   for (y = 0; y < h; y++)
+      memcpy(out + y * w, m + (size_t)y * fp.Footprint.RowPitch, w);
+   ID3D12Resource_Unmap(rb, 0, NULL);
+   ID3D12Resource_Release(rb);
+   return true;
+}
+
+/* Depth uploaded into every depth format from the texels the core decodes
+ * (D32S8 both as depth and stencil and as depth alone), each mip and layer
+ * of an array whole: the depth read back as it went in (the bits a format
+ * keeps), the stencil too where it is given and as it was where it is not,
+ * the rows not given zeroed */
+static void test_depth_uploads(void)
+{
+   static const struct { DXGI_FORMAT f; uint32_t texel, keep, stencil_at; } kinds[] = {
+      { DXGI_FORMAT_R16_TYPELESS, 2, 0xFFFFu, 0 },
+      { DXGI_FORMAT_R32_TYPELESS, 4, 0xFFFFFFFFu, 0 },
+      { DXGI_FORMAT_R24G8_TYPELESS, 4, 0xFFFFFFu, 3 },
+      { DXGI_FORMAT_R32G8X24_TYPELESS, 8, 0xFFFFFFFFu, 4 },
+      { DXGI_FORMAT_R32G8X24_TYPELESS, 4, 0xFFFFFFFFu, 0 } };
+   static unsigned char in[32 * 16 * 8], got[32 * 16 * 4], st[32 * 16];
+   unsigned i, bad = 0, checked = 0, stencils = 0;
+   for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+   {
+      const uint32_t texel = kinds[i].texel, keep = kinds[i].keep;
+      const uint32_t bytes = kinds[i].f == DXGI_FORMAT_R16_TYPELESS ? 2 : 4;
+      const bool two_planes = kinds[i].f == DXGI_FORMAT_R24G8_TYPELESS || kinds[i].f == DXGI_FORMAT_R32G8X24_TYPELESS;
+      const bool float_depth = kinds[i].f == DXGI_FORMAT_R32_TYPELESS || kinds[i].f == DXGI_FORMAT_R32G8X24_TYPELESS;
+      d3d12_texture t;
+      uint32_t mip, layer, x;
+      TCHECK(d3d12_texture_make(s_d, &t, D3D12_DIM_2D_ARRAY, kinds[i].f, 32, 16, 2, 3, D3D12_TEXTURE_TARGET));
+      /* the stencil set first: what an upload without one leaves */
+      for (layer = 0; layer < 2; layer++)
+         for (mip = 0; mip < 3; mip++)
+            d3d12_texture_clear_depth(s_d, &t, mip, layer, true, two_planes, 1.0f, 0x5A);
+      for (layer = 0; layer < 2; layer++)
+         for (mip = 0; mip < 3; mip++)
+         {
+            const uint32_t w = mip_size(32, mip), h = mip_size(16, mip);
+            /* the last rows given only for the first mip of the second layer */
+            const uint32_t given = layer && !mip ? h - 3 : h;
+            fill(in, sizeof(in));
+            /* (floats in [0, 1]: no NaN patterns or negatives) */
+            if (float_depth)
+               for (x = 0; x < w * h; x++)
+               {
+                  const float f = (float)rnd(1u << 20) / (float)(1u << 20);
+                  memcpy(in + x * texel, &f, 4);
+               }
+            if (!d3d12_texture_upload(s_d, &t, mip, layer, in, w * texel, w * texel * given))
+            {
+               printf("FAIL: depth format %d (%u octets) mip %u layer %u not uploaded\n", (int)kinds[i].f, texel, mip, layer);
+               bad++;
+               continue;
+            }
+            memset(got, 0xCD, sizeof(got));
+            if (!read_rows(&t, mip, layer, got, w * bytes, h))
+            {
+               bad++;
+               continue;
+            }
+            for (x = 0; x < w * h; x++)
+            {
+               uint32_t a = 0, b = 0;
+               memcpy(&a, in + x * texel, bytes);
+               memcpy(&b, got + x * bytes, bytes);
+               if (x >= w * given)
+                  a = 0;
+               if ((a & keep) != (b & keep))
+               {
+                  if (bad < 4)
+                     printf("FAIL: depth format %d mip %u layer %u texel %u: %08x, read %08x\n", (int)kinds[i].f, mip, layer, x,
+                           (unsigned)a, (unsigned)b);
+                  bad++;
+                  break;
+               }
+            }
+            if (two_planes)
+            {
+               memset(st, 0xCD, sizeof(st));
+               if (!read_stencil(&t, mip, layer, st, w, h))
+                  bad++;
+               else
+                  for (x = 0; x < w * h; x++)
+                  {
+                     const unsigned char want = !kinds[i].stencil_at ? 0x5A
+                        : x >= w * given ? 0 : in[x * texel + kinds[i].stencil_at];
+                     if (st[x] != want)
+                     {
+                        if (bad < 4)
+                           printf("FAIL: depth format %d (%u octets) mip %u layer %u stencil %u: %02x, want %02x\n",
+                                 (int)kinds[i].f, texel, mip, layer, x, st[x], want);
+                        bad++;
+                        break;
+                     }
+                  }
+               stencils++;
+            }
+            checked++;
+         }
+      d3d12_texture_free(s_d, &t);
+   }
+   printf("d3d12: %u depth uploads read back (%u with their stencil), %u wrong\n", checked, stencils, bad);
+   TCHECK(bad == 0 && checked == 30 && stencils == 18);
+}
+
 static void test_copies(void)
 {
    static unsigned char a[32 * 32 * 4], b[32 * 32 * 4], got[32 * 32 * 4];
@@ -405,6 +560,7 @@ int d3d12_texture_tests(d3d12_device *d)
    test_dims();
    test_states();
    test_clears();
+   test_depth_uploads();
    test_copies();
    test_pool();
    d3d12_readback_pool_free(s_d, &s_pool);

@@ -1242,8 +1242,9 @@ jobs:
 
       - name: "Direct3D 11 device layer"
         # the D3D11 renderer's formats, textures, rings, state caches and
-        # rslc-compiled stages on WARP: texels round-trip, Vulkan's top
-        # drawn at the top with and without a geometry stage
+        # rslc-compiled stages on WARP: texels round-trip (depth targets
+        # written from memory too), Vulkan's top drawn at the top with and
+        # without a geometry stage
         run: CC=gcc ./test/d3d11_device/run_tests.sh
 
       - name: "Direct3D 12 device layer"
@@ -1251,7 +1252,7 @@ jobs:
         # releases and rslc's DXIL drawn on WARP, the frame handed to the
         # frontend fenced, one texture per sync index, its buffers, queries,
         # pipelines from the state translation and the sampler cache,
-        # textures read back, copies by a draw, what a draw binds, frames
+        # textures read back (depth and stencil planes uploaded whole), copies by a draw, what a draw binds, frames
         # published from another thread, a geometry stage's rectangle and
         # the upscaler's motion pass (vectors of a moved triangle, the
         # history's places)

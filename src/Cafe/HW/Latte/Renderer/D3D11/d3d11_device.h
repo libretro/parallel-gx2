@@ -111,9 +111,16 @@ ID3D11ShaderResourceView *d3d11_texture_srv_as(d3d11_device *d, d3d11_texture *t
       uint32_t count, DXGI_FORMAT format);
 
 /* Texels into one mip of one slice or layer: @rows rows of @row_pitch
- * octets (blocks of a compressed format) */
+ * octets (blocks of a compressed format). A depth target's go through a
+ * texture of its format and size (one of D3D11_DEPTH_STAGES kept) and are
+ * copied in whole, as the core decodes them: two octets for D16, four for
+ * D32 and D24S8 (stencil the high octet), eight for D32S8 (depth, then
+ * stencil); the rows not given are what that texture had. */
+#define D3D11_DEPTH_STAGES 4
 void d3d11_texture_upload(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t slice,
       const void *data, uint32_t row_pitch, uint32_t slice_pitch);
+/* Those textures made so far, for the tests */
+uint32_t d3d11_device_depth_stages_made(const d3d11_device *d);
 void d3d11_texture_clear_color(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t slice, const float rgba[4]);
 void d3d11_texture_clear_depth(d3d11_device *d, d3d11_texture *t, uint32_t mip, uint32_t slice,
       bool depth, bool stencil, float depth_value, uint8_t stencil_value);

@@ -185,8 +185,8 @@ void RendererD3D12::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 	sint32 sliceIndex, sint32 mipIndex, uint32 compressedImageSize)
 {
 	d3d12_texture& t = ((LatteTextureD3D12*)hostTexture)->GetTexture();
-	// depth textures stay as cleared, as Direct3D 11's
-	if (!t.resource || dxgi_format_is_depth(t.format) || height <= 0)
+	// (a depth texture's planes whole, from the texels as decoded)
+	if (!t.resource || height <= 0)
 		return;
 	const uint32 side = dxgi_format_block_side(t.format);
 	const uint32 rows = std::max<uint32>(1, ((uint32)height + side - 1) / side);

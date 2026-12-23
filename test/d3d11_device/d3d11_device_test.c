@@ -19,7 +19,8 @@
  *  - copies (d3d11_copy.c): a region's texels bit for bit between every two
  *    formats of Cemu's of one size, each way, at offsets; a compressed
  *    format's blocks to the integer format of their size and back; the
- *    surface copy's depth to colour and colour to depth; reads, made ready
+ *    surface copy's depth to colour and colour to depth; depth targets
+ *    written from memory, stencil too, read back; reads, made ready
  *    without waiting, from staging textures the pool reuses;
  *  - the frontend (d3d11_present.c, d3d11_present_test.c);
  *  - what a draw binds (d3d11_bind.c, d3d11_bind_test.c).
@@ -1111,6 +1112,85 @@ static void test_copy_surface(void)
    CHECK(done == sizeof(kinds) / sizeof(kinds[0]));
 }
 
+/* Depth targets written from memory, as the core decodes their texels:
+ * each format's layers read back as they went in (the bits it keeps,
+ * stencil too), through textures kept for the format and size */
+static void test_depth_uploads(void)
+{
+   static const struct { DXGI_FORMAT f; uint32_t texel, check; uint32_t keep; } kinds[] = {
+      { DXGI_FORMAT_R16_TYPELESS, 2, 2, 0xFFFFu },
+      { DXGI_FORMAT_R32_TYPELESS, 4, 4, 0xFFFFFFFFu },
+      { DXGI_FORMAT_R24G8_TYPELESS, 4, 4, 0xFFFFFFFFu },
+      { DXGI_FORMAT_R32G8X24_TYPELESS, 8, 5, 0xFFFFFFFFu } };
+   static unsigned char in[16 * 8 * 8], got[16 * 8 * 8];
+   unsigned i, done = 0;
+   for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+   {
+      d3d11_texture t;
+      uint32_t layer, x;
+      bool ok = true;
+      if (!d3d11_texture_make(s_d, &t, D3D11_DIM_2D_ARRAY, kinds[i].f, 16, 8, 2, 2, 1))
+      {
+         printf("FAIL: depth format %d not made\n", (int)kinds[i].f);
+         s_failures++;
+         continue;
+      }
+      for (layer = 0; layer < 2; layer++)
+      {
+         for (x = 0; x < sizeof(in); x++)
+            in[x] = (unsigned char)next_random();
+         /* (floats in [0, 1]) */
+         if (kinds[i].f == DXGI_FORMAT_R32_TYPELESS || kinds[i].f == DXGI_FORMAT_R32G8X24_TYPELESS)
+            for (x = 0; x < 16 * 8; x++)
+            {
+               const float v = (float)(next_random() % 1000001) / 1000000.0f;
+               memcpy(in + x * kinds[i].texel, &v, 4);
+            }
+         d3d11_texture_upload(s_d, &t, 0, layer, in, 16 * kinds[i].texel, 16 * 8 * kinds[i].texel);
+         /* the next mip too, through a texture of its size */
+         d3d11_texture_upload(s_d, &t, 1, layer, in, 8 * kinds[i].texel, 8 * 4 * kinds[i].texel);
+         memset(got, 0xCD, sizeof(got));
+         ok &= read_rows(&t, layer, got, 16 * kinds[i].texel, 8);
+         for (x = 0; x < 16 * 8 && ok; x++)
+         {
+            /* (D24's depth within a step: a runtime may hold it as a float) */
+            const bool d24 = kinds[i].f == DXGI_FORMAT_R24G8_TYPELESS;
+            uint32_t a = 0, b = 0, da, db;
+            memcpy(&a, in + x * kinds[i].texel, kinds[i].check < 4 ? kinds[i].check : 4);
+            memcpy(&b, got + x * kinds[i].texel, kinds[i].check < 4 ? kinds[i].check : 4);
+            da = a & 0xFFFFFFu;
+            db = b & 0xFFFFFFu;
+            if ((d24 ? (a >> 24) != (b >> 24) || (da > db ? da - db : db - da) > 1 : (a & kinds[i].keep) != (b & kinds[i].keep))
+                  || (kinds[i].check == 5 && in[x * 8 + 4] != got[x * 8 + 4]))
+            {
+               printf("FAIL: depth format %d layer %u texel %u: %08x, read %08x\n", (int)kinds[i].f, layer, x,
+                     (unsigned)a, (unsigned)b);
+               ok = false;
+            }
+         }
+      }
+      if (!ok)
+         s_failures++;
+      d3d11_texture_free(&t);
+      done++;
+   }
+   {
+      /* one format and size uploaded over and over: one texture for it */
+      d3d11_texture t;
+      uint32_t made, k;
+      CHECK(d3d11_texture_make(s_d, &t, D3D11_DIM_2D, DXGI_FORMAT_R32_TYPELESS, 16, 8, 1, 1, 1));
+      memset(in, 0, sizeof(in));
+      d3d11_texture_upload(s_d, &t, 0, 0, in, 64, 64 * 8);
+      made = d3d11_device_depth_stages_made(s_d);
+      for (k = 0; k < 10; k++)
+         d3d11_texture_upload(s_d, &t, 0, 0, in, 64, 64 * 8);
+      CHECK(d3d11_device_depth_stages_made(s_d) == made);
+      d3d11_texture_free(&t);
+   }
+   printf("d3d11: %u depth formats written from memory and read back\n", done);
+   CHECK(done == sizeof(kinds) / sizeof(kinds[0]));
+}
+
 static void test_readback_pool(void)
 {
    d3d11_texture t, t2;
@@ -1182,6 +1262,7 @@ static void test_copies(void)
    test_copy_3d();
    test_copy_blocks();
    test_copy_surface();
+   test_depth_uploads();
    test_copy_blit();
    test_readback_pool();
    d3d11_copy_free(s_copy);

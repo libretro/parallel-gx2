@@ -387,6 +387,90 @@ D3D12_CPU_DESCRIPTOR_HANDLE d3d12_texture_srv_as(d3d12_device *d, d3d12_texture 
 
 /* ---- texels ---- */
 
+/* A plane of a depth texture's mip and layer whole, in one copy (Direct3D
+ * copies a depth-stencil subresource only whole): @size octets a texel of
+ * the plane's from @at in each of the given texels, @texel octets apart;
+ * the rows not given zeroed */
+static bool upload_plane(d3d12_device *d, d3d12_texture *t, UINT sub, const unsigned char *src, uint32_t row_pitch,
+      uint32_t given, uint32_t texel, uint32_t at, uint32_t size)
+{
+   D3D12_RESOURCE_DESC desc;
+   D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+   D3D12_TEXTURE_COPY_LOCATION dst, from;
+   UINT rows = 0;
+   UINT64 row_size = 0, total = 0;
+   d3d12_upload u;
+   uint32_t x, y;
+   ((void (STDMETHODCALLTYPE *)(ID3D12Resource *, D3D12_RESOURCE_DESC *))(void (*)(void))t->resource->lpVtbl->GetDesc)(
+         t->resource, &desc);
+   ID3D12Device_GetCopyableFootprints(d3d12_device_get(d), &desc, sub, 1, 0, &fp, &rows, &row_size, &total);
+   total = (UINT64)fp.Footprint.RowPitch * rows;
+   if (!rows || row_size != (UINT64)fp.Footprint.Width * size || (uint64_t)fp.Footprint.Width * texel > row_pitch
+         || total > d3d12_upload_capacity(d))
+      return false;
+   if (given > rows)
+      given = rows;
+   if (!d3d12_upload_alloc(d, (uint32_t)total, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &u))
+   {
+      d3d12_device_submit(d);
+      if (!d3d12_upload_alloc(d, (uint32_t)total, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &u))
+         return false;
+   }
+   for (y = 0; y < rows; y++)
+   {
+      unsigned char *row = (unsigned char *)u.cpu + (size_t)y * fp.Footprint.RowPitch;
+      const unsigned char *in = src + (size_t)y * row_pitch + at;
+      if (y >= given)
+         memset(row, 0, (size_t)row_size);
+      else if (texel == size)
+         memcpy(row, in, (size_t)row_size);
+      else
+         for (x = 0; x < fp.Footprint.Width; x++)
+            memcpy(row + (size_t)x * size, in + (size_t)x * texel, size);
+   }
+   memset(&dst, 0, sizeof(dst));
+   dst.pResource = t->resource;
+   dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   dst.SubresourceIndex = sub;
+   memset(&from, 0, sizeof(from));
+   from.pResource = u.buffer;
+   from.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+   from.PlacedFootprint = fp;
+   from.PlacedFootprint.Offset = u.offset;
+   ID3D12GraphicsCommandList_CopyTextureRegion(d3d12_device_list(d), &dst, 0, 0, 0, &from, NULL);
+   return true;
+}
+
+/* A depth texture's mip and layer, its planes whole, from the texels the
+ * core decodes: two octets a texel for D16, four for D32 and for D24S8
+ * (depth in the low 24 bits, stencil the high octet), eight for D32S8
+ * (depth, then stencil), or four for D32S8 with its stencil left as it is */
+static bool upload_depth(d3d12_device *d, d3d12_texture *t, uint32_t mip, uint32_t slice,
+      const unsigned char *src, uint32_t row_pitch, uint32_t slice_pitch)
+{
+   const UINT sub = mip + slice * t->mips;
+   const UINT stencil = sub + t->mips * t->layers;
+   const uint32_t w = mip_size(t->width, mip), given = slice_pitch / row_pitch;
+   if (mip >= t->mips || slice >= t->layers)
+      return false;
+   d3d12_texture_transition(d, t, mip, 1, slice, 1, D3D12_RESOURCE_STATE_COPY_DEST);
+   switch (t->made)
+   {
+      case DXGI_FORMAT_R16_TYPELESS:
+         return upload_plane(d, t, sub, src, row_pitch, given, 2, 0, 2);
+      case DXGI_FORMAT_R24G8_TYPELESS:
+         return upload_plane(d, t, sub, src, row_pitch, given, 4, 0, 4)
+               && upload_plane(d, t, stencil, src, row_pitch, given, 4, 3, 1);
+      case DXGI_FORMAT_R32G8X24_TYPELESS:
+         if (row_pitch < w * 8)
+            return upload_plane(d, t, sub, src, row_pitch, given, 4, 0, 4);
+         return upload_plane(d, t, sub, src, row_pitch, given, 8, 0, 4)
+               && upload_plane(d, t, stencil, src, row_pitch, given, 8, 4, 1);
+      default:
+         return upload_plane(d, t, sub, src, row_pitch, given, 4, 0, 4);
+   }
+}
+
 bool d3d12_texture_upload(d3d12_device *d, d3d12_texture *t, uint32_t mip, uint32_t slice,
       const void *data, uint32_t row_pitch, uint32_t slice_pitch)
 {
@@ -399,6 +483,8 @@ bool d3d12_texture_upload(d3d12_device *d, d3d12_texture *t, uint32_t mip, uint3
    const unsigned char *src = (const unsigned char *)data;
    D3D12_TEXTURE_COPY_LOCATION dst, from;
    uint32_t rows, done, n, y;
+   if (t->resource && row_pitch && dxgi_format_is_depth(t->format))
+      return upload_depth(d, t, mip, slice, src, row_pitch, slice_pitch);
    if (!t->resource || !bytes || !row_pitch || mip >= t->mips || slice >= (is3d ? mip_size(t->depth, mip) : t->layers)
          || row_pitch < row_bytes)
       return false;

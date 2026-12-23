@@ -97,7 +97,11 @@ D3D12_CPU_DESCRIPTOR_HANDLE d3d12_texture_srv_as(d3d12_device *d, d3d12_texture 
 /* Texels into one mip of one slice or layer: @slice_pitch / @row_pitch rows
  * of @row_pitch octets (rows of blocks of a compressed format), through the
  * upload ring a piece of rows at a time (submitting what was recorded where
- * the ring has no room). False where nothing could be put in. */
+ * the ring has no room). A depth texture's planes go in whole, each in one
+ * piece, from texels as the core decodes them: two octets for D16, four
+ * for D32 and D24S8 (stencil the high octet), eight for D32S8 (depth, then
+ * stencil; four, depth alone, leaves its stencil). False where nothing
+ * could be put in. */
 bool d3d12_texture_upload(d3d12_device *d, d3d12_texture *t, uint32_t mip, uint32_t slice,
       const void *data, uint32_t row_pitch, uint32_t slice_pitch);
 void d3d12_texture_clear_color(d3d12_device *d, d3d12_texture *t, uint32_t mip, uint32_t slice, const float rgba[4]);
