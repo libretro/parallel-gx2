@@ -46,12 +46,12 @@ bool d3d11_buffers_init(d3d11_buffers *b, d3d11_device *d, uint32_t cache_size, 
    /* a raw view counts 4-octet elements */
    b->cache_size = (cache_size + 3u) & ~3u;
    b->scratch_size = scratch_size;
-   b->streamout_size = streamout_size;
    b->index_granules = (index_size + D3D11_INDEX_GRANULE - 1) / D3D11_INDEX_GRANULE;
    b->cache = buffer_make(dev, b->cache_size, D3D11_BIND_VERTEX_BUFFER | D3D11_BIND_SHADER_RESOURCE,
          D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS);
    b->scratch = buffer_make(dev, scratch_size, 0, 0);
-   b->streamout = buffer_make(dev, streamout_size, D3D11_BIND_STREAM_OUTPUT, 0);
+   b->streamout_size = (streamout_size + 3u) & ~3u;
+   b->streamout = buffer_make(dev, b->streamout_size, D3D11_BIND_UNORDERED_ACCESS, D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS);
    b->index = buffer_make(dev, b->index_granules * D3D11_INDEX_GRANULE, D3D11_BIND_INDEX_BUFFER, 0);
    b->index_mem = (unsigned char *)malloc((size_t)b->index_granules * D3D11_INDEX_GRANULE);
    b->index_used = (uint32_t *)calloc((b->index_granules + 31) / 32, sizeof(uint32_t));
@@ -74,6 +74,20 @@ bool d3d11_buffers_init(d3d11_buffers *b, d3d11_device *d, uint32_t cache_size, 
       b->cache_srv = NULL;
       d3d11_buffers_free(b);
       return false;
+   }
+   {
+      D3D11_UNORDERED_ACCESS_VIEW_DESC uav;
+      memset(&uav, 0, sizeof(uav));
+      uav.Format = DXGI_FORMAT_R32_TYPELESS;
+      uav.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+      uav.Buffer.NumElements = b->streamout_size / 4;
+      uav.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+      if (FAILED(ID3D11Device_CreateUnorderedAccessView(dev, (ID3D11Resource *)b->streamout, &uav, &b->streamout_uav)))
+      {
+         b->streamout_uav = NULL;
+         d3d11_buffers_free(b);
+         return false;
+      }
    }
    memset(&qd, 0, sizeof(qd));
    qd.Query = D3D11_QUERY_OCCLUSION;
@@ -104,6 +118,8 @@ void d3d11_buffers_free(d3d11_buffers *b)
       ID3D11Buffer_Release(b->cache);
    if (b->scratch)
       ID3D11Buffer_Release(b->scratch);
+   if (b->streamout_uav)
+      ID3D11UnorderedAccessView_Release(b->streamout_uav);
    if (b->streamout)
       ID3D11Buffer_Release(b->streamout);
    if (b->index)

@@ -39,9 +39,12 @@ RendererD3D11::~RendererD3D11()
 	Shutdown();
 }
 
+void RendererD3D11_DeleteRectShaders();
+
 void RendererD3D11::Shutdown()
 {
 	RendererShaderD3D11::Shutdown();
+	RendererD3D11_DeleteRectShaders();
 	ReleaseContext();
 	if (m_present)
 	{
@@ -301,10 +304,6 @@ void RendererD3D11::streamout_setupXfbBuffer(uint32 bufferIndex, sint32 ringBuff
 	m_soMask |= 1u << bufferIndex;
 }
 
-void RendererD3D11::streamout_rendererFinishDrawcall()
-{
-	m_soMask = 0;
-}
 
 Renderer::IndexAllocation RendererD3D11::indexData_reserveIndexMemory(uint32 size)
 {

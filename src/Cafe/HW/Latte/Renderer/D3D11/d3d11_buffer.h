@@ -5,7 +5,8 @@
  * shaders read uniform buffers from (the decompiler's
  * uniformBuffersFromCache). Uploads go into it at offsets, copies within it
  * go through a scratch buffer (Direct3D 11 copies only between two
- * resources), streamout is written to a buffer of its own and copied in.
+ * resources), streamout is written by the shaders into a raw storage buffer
+ * of its own (the decompiler's TF-via-SSBO) and copied in.
  *
  * Index data: a heap in one index buffer, with a copy of it in memory the
  * core writes indices into. An allocation lives until it is released (the
@@ -38,6 +39,7 @@ typedef struct d3d11_buffers
    ID3D11Buffer *scratch;
    uint32_t scratch_size;
    ID3D11Buffer *streamout;
+   ID3D11UnorderedAccessView *streamout_uav;  /* raw, as the shaders write it (TF-via-SSBO) */
    uint32_t streamout_size;
    /* the index heap */
    ID3D11Buffer *index;

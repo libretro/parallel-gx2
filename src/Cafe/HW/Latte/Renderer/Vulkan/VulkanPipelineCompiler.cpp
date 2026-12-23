@@ -17,110 +17,6 @@
 #include "util/helpers/ThreadOwned.h"
 #include "util/helpers/AheadSlots.h"
 
-// The source of the rect emulation geometry shader for a vertex shader and
-// the pixel shader's inputs, written into gsSrc (emptied first). The inputs
-// are the registers' own: a pipeline the cache loads is made on a compile
-// thread from the state the cache stored, while the GPU thread's table is
-// whatever it draws now (check_pipeline_registers.sh).
-static void rectsEmulationGS_write(std::string& gsSrc, LatteDecompilerShader* vertexShader, const LatteContextRegister& latteRegister)
-{
-	gsSrc.clear();
-
-	gsSrc.append("#version 450\r\n");
-
-	LatteShaderPSInputTable inputs;
-	LatteShader_CreatePSInputTable(&inputs, latteRegister.GetRawView());
-	LatteShaderPSInputTable* psInputTable = &inputs;
-
-	// layout
-	gsSrc.append("layout(triangles) in;\r\n");
-	gsSrc.append("layout(triangle_strip) out;\r\n");
-	gsSrc.append("layout(max_vertices = 4) out;\r\n");
-
-	// inputs & outputs
-	auto parameterMask = vertexShader->outputParameterMask;
-	for (sint32 f = 0; f < 2; f++)
-	{
-		for (uint32 i = 0; i < 32; i++)
-		{
-			if ((parameterMask & (1 << i)) == 0)
-				continue;
-			sint32 vsSemanticId = psInputTable->getVertexShaderOutParamSemanticId(latteRegister.GetRawView(), i);
-			if (vsSemanticId < 0)
-				continue;
-			auto psImport = psInputTable->getPSImportBySemanticId(vsSemanticId);
-			if (psImport == nullptr)
-				continue;
-
-			fmt::format_to(std::back_inserter(gsSrc), "layout(location = {}) ", psInputTable->getPSImportLocationBySemanticId(vsSemanticId));
-			if (psImport->isFlat)
-				gsSrc.append("flat ");
-			if (psImport->isNoPerspective)
-				gsSrc.append("noperspective ");
-
-			if (f == 0)
-				gsSrc.append("in");
-			else
-				gsSrc.append("out");
-
-			if (f == 0)
-				fmt::format_to(std::back_inserter(gsSrc), " vec4 passParameterSem{}In[];\r\n", vsSemanticId);
-			else
-				fmt::format_to(std::back_inserter(gsSrc), " vec4 passParameterSem{}Out;\r\n", vsSemanticId);
-		}
-	}
-
-	// gen function
-	gsSrc.append("vec4 gen4thVertexA(vec4 a, vec4 b, vec4 c)\r\n");
-	gsSrc.append("{\r\n");
-	gsSrc.append("return b - (c - a);\r\n");
-	gsSrc.append("}\r\n");
-
-	gsSrc.append("vec4 gen4thVertexB(vec4 a, vec4 b, vec4 c)\r\n");
-	gsSrc.append("{\r\n");
-	gsSrc.append("return c - (b - a);\r\n");
-	gsSrc.append("}\r\n");
-
-	gsSrc.append("vec4 gen4thVertexC(vec4 a, vec4 b, vec4 c)\r\n");
-	gsSrc.append("{\r\n");
-	gsSrc.append("return c + (b - a);\r\n");
-	gsSrc.append("}\r\n");
-
-	// main
-	gsSrc.append("void main()\r\n");
-	gsSrc.append("{\r\n");
-
-	// there are two possible winding orders that need different triangle generation:
-	// 0 1
-	// 2 3
-	// and
-	// 0 1
-	// 3 2
-	// all others are just symmetries of these cases
-
-	// we can determine the case by comparing the distance 0<->1 and 0<->2
-
-	gsSrc.append("float dist0_1 = length(gl_in[1].gl_Position.xy - gl_in[0].gl_Position.xy);\r\n");
-	gsSrc.append("float dist0_2 = length(gl_in[2].gl_Position.xy - gl_in[0].gl_Position.xy);\r\n");
-	gsSrc.append("float dist1_2 = length(gl_in[2].gl_Position.xy - gl_in[1].gl_Position.xy);\r\n");
-
-	// emit vertices
-	gsSrc.append("if(dist0_1 > dist0_2 && dist0_1 > dist1_2)\r\n");
-	gsSrc.append("{\r\n");
-	// p0 to p1 is diagonal
-	rectsEmulationGS_outputVerticesCode(gsSrc, vertexShader, psInputTable, 2, 1, 0, 3, "A", latteRegister);
-	gsSrc.append("} else if ( dist0_2 > dist0_1 && dist0_2 > dist1_2 ) {\r\n");
-	// p0 to p2 is diagonal
-	rectsEmulationGS_outputVerticesCode(gsSrc, vertexShader, psInputTable, 1, 2, 0, 3, "B", latteRegister);
-	gsSrc.append("} else {\r\n");
-	// p1 to p2 is diagonal
-	rectsEmulationGS_outputVerticesCode(gsSrc, vertexShader, psInputTable, 0, 1, 2, 3, "C", latteRegister);
-	gsSrc.append("}\r\n");
-
-	gsSrc.append("}\r\n");
-
-}
-
 // The rect emulation geometry shaders, one for each source written: the
 // pipelines whose vertex shader outputs and pixel shader inputs are alike
 // share one, compiled once on a compile thread rather than once per pipeline
@@ -145,7 +41,7 @@ RectEmulationGS rectsEmulationGS_generate(LatteDecompilerShader* vertexShader, c
 	thread_local std::string* t_gsSrc;
 	std::string& gsSrc = ThreadOwned(t_gsSrc);
 	LatteDecompiler_SourceBuffers().Take(gsSrc);
-	rectsEmulationGS_write(gsSrc, vertexShader, latteRegister);
+	rectsEmulationGS_writeSource(gsSrc, vertexShader, latteRegister);
 	const uint64 key = RectGSHash(gsSrc, 0xcbf29ce484222325ull, 0x100000001b3ull) | 1;
 	const uint64 check = RectGSHash(gsSrc, 0x9E3779B97F4A7C15ull, 0xff51afd7ed558ccdull);
 	bool made = false;

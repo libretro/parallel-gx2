@@ -42,6 +42,9 @@ public:
 
 	void Shutdown() override;
 	bool IsPadWindowActive() override { return false; }
+	// streamout as the decompiler writes it into a storage buffer (u<n>,
+	// bound with the targets: Direct3D 11.1)
+	bool UseTFViaSSBO() const override { return true; }
 
 	// presentation (RendererD3D11Present.cpp): the screens composited into
 	// an image of the output size as Vulkan's are, which the swap copies
@@ -157,6 +160,7 @@ private:
 	void draw_bindResources(struct LatteDecompilerShader* shader);
 
 	bool m_skipSequence{};
+	bool m_rasterKill{}; // the sequence only writes streamout
 	uint32 m_verticesPerInstance{};
 	bool m_ready{};
 	d3d11_device* m_d{};

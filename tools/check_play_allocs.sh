@@ -2743,7 +2743,8 @@ src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp PipelineCompiler::C
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp PipelineCompiler::CompileThreadPool_Stop
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp PipelineCompiler::CompileThreadPool_QueueCompilation
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp PipelineCompiler::Compile
-src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp rectsEmulationGS_write
+src/Cafe/HW/Latte/Renderer/RendererCore.cpp rectsEmulationGS_writeSource
+src/Cafe/HW/Latte/Renderer/D3D11/RendererD3D11Draw.cpp RectGS
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp PartRobustness
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp RectGSHash
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp rectsEmulationGS_generate

@@ -19,6 +19,10 @@ keys=$(awk '/^uint64 (VulkanRenderer::draw_calculate(Minimal)?GraphicsPipelineHa
 	inside && /^}/ { inside = 0 }' \
 	src/Cafe/HW/Latte/Renderer/Vulkan/VulkanRendererCore.cpp \
 	src/Cafe/HW/Latte/Renderer/Metal/MetalPipelineCache.cpp)
+# the rect emulation geometry shader's source, shared with Direct3D 11
+keys="$keys$(awk '/^void rectsEmulationGS_writeSource\(/ { inside = 1 }
+	inside && /LatteGPUState|LatteSHRC_GetPSInputTable|_activePSImportTable/ { print FILENAME ":" FNR ": " $0 }
+	inside && /^}/ { inside = 0 }' src/Cafe/HW/Latte/Renderer/RendererCore.cpp)"
 if [ -n "$found$keys" ]; then
 	echo "a pipeline built or keyed from the live registers, not the state it is handed:"
 	[ -n "$found" ] && printf '%s\n' "$found"

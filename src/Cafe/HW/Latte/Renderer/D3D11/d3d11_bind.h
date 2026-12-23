@@ -53,6 +53,11 @@ typedef struct d3d11_bind_side
    ID3D11Resource *rt_resource[D3D11_BIND_RTVS];
    ID3D11DepthStencilView *dsv;
    ID3D11Resource *ds_resource;
+   /* one storage buffer a vertex or geometry stage writes (streamout,
+    * TF-via-SSBO), at u<uav_slot>: Direct3D 11.1 binds it with the targets,
+    * at a slot past the targets bound (those at uav_slot and after drop) */
+   ID3D11UnorderedAccessView *uav;
+   UINT uav_slot;
    D3D11_VIEWPORT viewport;
    D3D11_RECT scissor;
    ID3D11BlendState *blend;
@@ -96,6 +101,7 @@ void d3d11_bind_texture(d3d11_binds *b, enum d3d11_stage stage, unsigned slot, I
 void d3d11_bind_sampler(d3d11_binds *b, enum d3d11_stage stage, unsigned slot, ID3D11SamplerState *sampler);
 void d3d11_bind_target(d3d11_binds *b, unsigned slot, ID3D11RenderTargetView *view, ID3D11Resource *resource);
 void d3d11_bind_depth_target(d3d11_binds *b, ID3D11DepthStencilView *view, ID3D11Resource *resource);
+void d3d11_bind_storage(d3d11_binds *b, unsigned slot, ID3D11UnorderedAccessView *view);
 void d3d11_bind_viewport(d3d11_binds *b, const D3D11_VIEWPORT *viewport, const D3D11_RECT *scissor);
 void d3d11_bind_states(d3d11_binds *b, ID3D11BlendState *blend, const float factor[4],
       ID3D11DepthStencilState *depth, UINT stencil_ref, ID3D11RasterizerState *raster);

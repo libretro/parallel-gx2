@@ -11,6 +11,9 @@
 #include "Cafe/HW/Latte/Core/LatteCachedFBO.h"
 #include "Cafe/HW/Latte/Core/FetchShader.h"
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
+#include "Cafe/HW/Latte/LegacyShaderDecompiler/LatteDecompiler.h"
+#include "util/helpers/SharedByKey.h"
+#include "util/helpers/ThreadOwned.h"
 
 // A draw, from the registers and what the core set (textures, buffers,
 // framebuffer, viewport): Vulkan's reading of the registers
@@ -24,6 +27,43 @@ extern bool hasValidFramebufferAttached;
 
 // a stage's uniform var block, the GPU thread's
 static float s_uniformData[3][512 * 4];
+
+// The rect emulation geometry shaders (rectsEmulationGS_writeSource), one
+// for each source, made on the compile threads: the GPU thread writes a
+// rect draw's source into a recycled string and finds its shader by it
+static SharedByKey<RendererShaderD3D11, 256> s_rectGS;
+
+static uint64 RectGSHash(std::string_view src, uint64 h, uint64 mul)
+{
+	for (unsigned char c : src)
+		h = (h ^ c) * mul;
+	return h ^ (h >> 31);
+}
+
+static RendererShaderD3D11* RectGS(d3d11_device* d, LatteDecompilerShader* vs, const LatteContextRegister& lcr)
+{
+	// a source a compiled shader gave back: moved into the shader made, or
+	// given back again (as Vulkan's rectsEmulationGS_generate)
+	thread_local std::string* t_src;
+	std::string& src = ThreadOwned(t_src);
+	LatteDecompiler_SourceBuffers().Take(src);
+	rectsEmulationGS_writeSource(src, vs, lcr);
+	const uint64 key = RectGSHash(src, 0xcbf29ce484222325ull, 0x100000001b3ull) | 1;
+	const uint64 check = RectGSHash(src, 0x9E3779B97F4A7C15ull, 0xff51afd7ed558ccdull);
+	bool made = false;
+	RendererShaderD3D11* shader = s_rectGS.Get(key, check, [&] {
+		made = true;
+		return new RendererShaderD3D11(d, RendererShader::ShaderType::kGeometry, 0, 0, false, false, std::move(src));
+	});
+	if (!made)
+		LatteDecompiler_SourceBuffers().Give(src);
+	return shader;
+}
+
+void RendererD3D11_DeleteRectShaders()
+{
+	s_rectGS.Clear([](RendererShaderD3D11* shader) { delete shader; });
+}
 
 static enum d3d11_stage StageOf(LatteConst::ShaderType t)
 {
@@ -84,11 +124,10 @@ void RendererD3D11::draw_beginSequence()
 	bool rasterizerEnable = !LatteGPUState.contextNew.PA_CL_CLIP_CNTL.get_DX_RASTERIZATION_KILL();
 	if (!LatteGPUState.contextNew.PA_CL_VTE_CNTL.get_VPORT_X_OFFSET_ENA())
 		rasterizerEnable = true;
-	// streamout is not drawn yet: a sequence that only writes it is skipped
-	if (!rasterizerEnable)
+	// a sequence that only writes streamout draws nothing to its targets
+	m_rasterKill = !rasterizerEnable;
+	if (!rasterizerEnable && !streamoutEnable)
 		m_skipSequence = true;
-	if (streamoutEnable)
-		cemuLog_logOnce(LogType::Force, "Direct3D 11: streamout is not written yet");
 }
 
 void RendererD3D11::draw_fillUniformVars(LatteDecompilerShader* shader, uint32 stage)
@@ -128,7 +167,13 @@ void RendererD3D11::draw_fillUniformVars(LatteDecompilerShader* shader, uint32 s
 	if (shader->uniform.loc_fragCoordScale >= 0)
 		LatteMRT::GetCurrentFragCoordScale(at(shader->uniform.loc_fragCoordScale));
 	if (shader->uniform.loc_verticesPerInstance >= 0)
+	{
 		*(sint32*)at(shader->uniform.loc_verticesPerInstance) = (sint32)m_verticesPerInstance;
+		// where each streamout buffer is written in the storage buffer
+		for (sint32 b = 0; b < LATTE_NUM_STREAMOUT_BUFFER; b++)
+			if (shader->uniform.loc_streamoutBufferBase[b] >= 0)
+				*(uint32*)at(shader->uniform.loc_streamoutBufferBase[b]) = (uint32)m_soOffset[b];
+	}
 	// Direct3D's own: each sampled unit's swizzle (its view has none), each
 	// uniform buffer's base in the cache in vec4s
 	const uint32 unitBase = TexUnitBase(shader->shaderType), resBase = TexResourceBase(shader->shaderType);
@@ -194,6 +239,10 @@ void RendererD3D11::draw_bindResources(LatteDecompilerShader* shader)
 		d3d11_sampler_desc(&desc, &info, border);
 		d3d11_bind_sampler(&m_binds, stage, (unsigned)slot, d3d11_sampler(m_d, &desc));
 	}
+	// streamout's storage buffer, where this stage writes it
+	const sint32 tf = shader->resourceMapping.tfStorageBindingPoint;
+	if (tf >= 0 && m_soMask)
+		d3d11_bind_storage(&m_binds, (unsigned)tf, m_buffers.streamout_uav);
 	// uniform buffers read whole from the cache (uniformBuffersFromCache)
 	for (sint32 b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
 	{
@@ -236,11 +285,7 @@ void RendererD3D11::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 		return;
 	}
 	const LattePrimitiveMode mode = lcr.VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE();
-	if (mode == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::RECTS)
-	{
-		cemuLog_logOnce(LogType::Force, "Direct3D 11: rectangles are not drawn yet");
-		return;
-	}
+	const bool rects = mode == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::RECTS;
 	const VulkanInputAssembly ia = VulkanPipelineKey_InputAssembly(mode);
 	if (!ia.supported)
 		return;
@@ -255,6 +300,22 @@ void RendererD3D11::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	ID3D11DeviceChild* psStage = ps ? CompiledStage(ps) : nullptr;
 	if (!vsStage || !fetchShader || (gs && !gsStage) || (ps && !psStage))
 		return;
+	// rects: two triangles of three corners, by the emulation geometry shader
+	if (rects)
+	{
+		if (gs)
+		{
+			cemuLog_logOnce(LogType::Force, "Direct3D 11: rectangles with a geometry shader of the title's are not drawn");
+			return;
+		}
+		RendererShaderD3D11* rectGS = RectGS(m_d, vs, lcr);
+		gsStage = rectGS && rectGS->IsCompiled() ? rectGS->GetShader().shader : nullptr;
+		if (!gsStage)
+			return;
+	}
+	// only streamout: nothing rasterized into the targets
+	if (m_rasterKill)
+		psStage = nullptr;
 
 	m_verticesPerInstance = count;
 	LatteStreamout_PrepareDrawcall(count, instanceCount);
@@ -280,6 +341,7 @@ void RendererD3D11::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	uint8 stageUniformModifiedMask = 0;
 	LatteBufferCache_Sync(indexMax + baseVertex, baseInstance, instanceCount, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
 		stageUniformModifiedMask);
+	d3d11_bind_storage(&m_binds, 0, nullptr);
 	draw_fillUniformVars(vs, 0);
 	draw_bindResources(vs);
 	if (gs)
@@ -325,8 +387,8 @@ void RendererD3D11::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	if (!m_fbo)
 		return;
 	for (unsigned i = 0; i < 8; i++)
-		d3d11_bind_target(&m_binds, i, m_fbo->rtv[i], m_fbo->rtResource[i]);
-	d3d11_bind_depth_target(&m_binds, m_fbo->dsv, m_fbo->dsResource);
+		d3d11_bind_target(&m_binds, i, m_rasterKill ? nullptr : m_fbo->rtv[i], m_fbo->rtResource[i]);
+	d3d11_bind_depth_target(&m_binds, m_rasterKill ? nullptr : m_fbo->dsv, m_fbo->dsResource);
 	d3d11_bind_viewport(&m_binds, &m_viewport, &m_scissor);
 
 	// states
@@ -340,11 +402,11 @@ void RendererD3D11::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 		d3d11_vk_depth ds;
 		ds.cull = dsc.cullMode;
 		ds.front = dsc.frontFace;
-		ds.depth_test = dsc.depthTestEnable;
+		ds.depth_test = m_rasterKill ? VK_FALSE : dsc.depthTestEnable;
 		// no depth target: nothing written to one
-		ds.depth_write = m_fbo->dsv ? dsc.depthWriteEnable : VK_FALSE;
+		ds.depth_write = m_fbo->dsv && !m_rasterKill ? dsc.depthWriteEnable : VK_FALSE;
 		ds.depth_op = dsc.depthCompareOp;
-		ds.stencil_test = dsc.stencilTestEnable;
+		ds.stencil_test = m_rasterKill ? VK_FALSE : dsc.stencilTestEnable;
 		ds.front_fail = dsc.frontFailOp;
 		ds.front_pass = dsc.frontPassOp;
 		ds.front_depth_fail = dsc.frontDepthFailOp;
@@ -375,4 +437,9 @@ void RendererD3D11::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	else
 		ctx->DrawInstanced(count, instanceCount, baseVertex, baseInstance);
 	LatteStreamout_FinishDrawcall(false);
+}
+
+void RendererD3D11::streamout_rendererFinishDrawcall()
+{
+	m_soMask = 0;
 }

@@ -89,6 +89,12 @@ void d3d11_bind_depth_target(d3d11_binds *b, ID3D11DepthStencilView *view, ID3D1
    b->want.ds_resource = view ? resource : NULL;
 }
 
+void d3d11_bind_storage(d3d11_binds *b, unsigned slot, ID3D11UnorderedAccessView *view)
+{
+   b->want.uav = slot < D3D11_1_UAV_SLOT_COUNT ? view : NULL;
+   b->want.uav_slot = b->want.uav ? slot : 0;
+}
+
 void d3d11_bind_viewport(d3d11_binds *b, const D3D11_VIEWPORT *viewport, const D3D11_RECT *scissor)
 {
    b->want.viewport = *viewport;
@@ -238,17 +244,24 @@ void d3d11_bind_flush(d3d11_binds *b)
    /* the targets first: the runtime unbinds, wherever they are bound to be
     * read, the textures they render to */
    {
-      bool differ = all || w->dsv != o->dsv;
+      bool differ = all || w->dsv != o->dsv || w->uav != o->uav || w->uav_slot != o->uav_slot;
+      /* (the targets the storage buffer's slot drops are none) */
       for (i = 0; i < D3D11_BIND_RTVS && !differ; i++)
-         differ = w->rtv[i] != o->rtv[i];
+         differ = (w->uav && i >= w->uav_slot ? NULL : w->rtv[i]) != o->rtv[i];
       if (differ)
       {
-         ID3D11DeviceContext1_OMSetRenderTargets(c, D3D11_BIND_RTVS, w->rtv, w->dsv);
+         /* the storage buffer at its slot, the targets before it; none at
+          * all past the targets, which unbinds one bound before */
+         const UINT targets = w->uav && w->uav_slot < D3D11_BIND_RTVS ? w->uav_slot : D3D11_BIND_RTVS;
+         const UINT slot = w->uav ? w->uav_slot : D3D11_BIND_RTVS;
+         ID3D11DeviceContext1_OMSetRenderTargetsAndUnorderedAccessViews(c, targets, w->rtv, w->dsv, slot, 1, &w->uav, NULL);
          for (i = 0; i < D3D11_BIND_RTVS; i++)
          {
-            o->rtv[i] = w->rtv[i];
-            o->rt_resource[i] = w->rt_resource[i];
+            o->rtv[i] = i < targets ? w->rtv[i] : NULL;
+            o->rt_resource[i] = i < targets ? w->rt_resource[i] : NULL;
          }
+         o->uav = w->uav;
+         o->uav_slot = w->uav_slot;
          o->dsv = w->dsv;
          o->ds_resource = w->ds_resource;
          b->calls++;

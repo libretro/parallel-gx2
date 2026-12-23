@@ -227,8 +227,16 @@ static void test_queries(d3d11_buffers *b)
    d3d11_query_end(b, again);
    ID3D11DeviceContext1_Flush(s_ctx);
    /* nothing drawn: no samples, once the GPU is there */
-   while (!d3d11_query_result(b, again, &samples) && polls < 100000)
-      polls++;
+   /* the result reached without the pool waiting: asked again (the GPU
+    * flushed, the test giving it time) until it is there */
+   while (!d3d11_query_result(b, again, &samples) && polls < 20000)
+   {
+      if (++polls % 64 == 0)
+      {
+         ID3D11DeviceContext1_Flush(s_ctx);
+         Sleep(1);
+      }
+   }
    UCHECK(samples == 0);
    for (i = 0; i < D3D11_QUERIES; i++)
       d3d11_query_release(b, q[i]);

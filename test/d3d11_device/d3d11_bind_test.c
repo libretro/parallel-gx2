@@ -19,6 +19,7 @@
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_bind.h"
 
 static int s_fails;
+#define RELEASE(p) do { if (p) IUnknown_Release((IUnknown *)(p)); } while (0)
 #define BCHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_fails++; } } while (0)
 
 static uint32_t s_seed = 777;
@@ -36,7 +37,8 @@ static d3d11_device *s_d;
 static ID3D11Device *s_dev;
 static d3d11_shader s_vs[3], s_gs[2], s_ps[3];
 static ID3D11InputLayout *s_layout[2];
-static ID3D11Buffer *s_buf[BUFFERS], *s_cb[BUFFERS], *s_so[2];
+static ID3D11Buffer *s_buf[BUFFERS], *s_cb[BUFFERS], *s_so[2], *s_sto[2];
+static ID3D11UnorderedAccessView *s_uav[2];
 static d3d11_texture s_tex[TEXTURES], s_depth[DEPTHS];
 static ID3D11SamplerState *s_smp[3];
 static ID3D11BlendState *s_blend[2];
@@ -110,6 +112,29 @@ static bool make_objects(void)
    bd.BindFlags = D3D11_BIND_STREAM_OUTPUT;
    ID3D11Device_CreateBuffer(s_dev, &bd, NULL, &s_so[0]);
    ID3D11Device_CreateBuffer(s_dev, &bd, NULL, &s_so[1]);
+   /* storage buffers a vertex stage writes (streamout as the renderer does it) */
+   {
+      D3D11_BUFFER_DESC sb;
+      D3D11_UNORDERED_ACCESS_VIEW_DESC ud;
+      memset(&sb, 0, sizeof(sb));
+      sb.ByteWidth = 1024;
+      sb.Usage = D3D11_USAGE_DEFAULT;
+      sb.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+      sb.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+      memset(&ud, 0, sizeof(ud));
+      ud.Format = DXGI_FORMAT_R32_TYPELESS;
+      ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+      ud.Buffer.NumElements = 256;
+      ud.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+      for (i = 0; i < 2; i++)
+      {
+         s_sto[i] = NULL;
+         s_uav[i] = NULL;
+         if (FAILED(ID3D11Device_CreateBuffer(s_dev, &sb, NULL, &s_sto[i]))
+               || FAILED(ID3D11Device_CreateUnorderedAccessView(s_dev, (ID3D11Resource *)s_sto[i], &ud, &s_uav[i])))
+            return false;
+      }
+   }
    for (i = 0; i < TEXTURES; i++)
       d3d11_texture_make(s_d, &s_tex[i], D3D11_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 4, 4, 1, 1, 1);
    for (i = 0; i < DEPTHS; i++)
@@ -171,6 +196,11 @@ static void free_objects(void)
    }
    ID3D11Buffer_Release(s_so[0]);
    ID3D11Buffer_Release(s_so[1]);
+   for (i = 0; i < 2; i++)
+   {
+      RELEASE(s_uav[i]);
+      RELEASE(s_sto[i]);
+   }
    for (i = 0; i < TEXTURES; i++)
       d3d11_texture_free(&s_tex[i]);
    for (i = 0; i < DEPTHS; i++)
@@ -183,7 +213,7 @@ static enum d3d11_stage rnd_stage(void) { return (enum d3d11_stage)rnd(3); }
 
 static void change(d3d11_binds *b)
 {
-   const unsigned what = rnd(13);
+   const unsigned what = rnd(14);
    const enum d3d11_stage st = rnd_stage();
    switch (what)
    {
@@ -280,6 +310,11 @@ static void change(d3d11_binds *b)
          d3d11_bind_streamout(b, rnd(3), s_so, offsets);
          break;
       }
+      case 12:
+         /* past the targets mostly; now and then among them, which drops
+          * those from its slot on */
+         d3d11_bind_storage(b, rnd(4) ? 8 + rnd(16) : rnd(8), rnd(3) ? s_uav[rnd(2)] : NULL);
+         break;
       default:
          if (!rnd(40))
             d3d11_bind_reset(b);
@@ -329,7 +364,6 @@ static bool is_target(const d3d11_bind_side *s, const ID3D11Resource *r)
    return false;
 }
 
-#define RELEASE(p) do { if (p) IUnknown_Release((IUnknown *)(p)); } while (0)
 
 static unsigned verify(const d3d11_binds *b)
 {
@@ -374,14 +408,32 @@ static unsigned verify(const d3d11_binds *b)
    {
       ID3D11RenderTargetView *rtv[D3D11_BIND_RTVS];
       ID3D11DepthStencilView *dsv = NULL;
+      ID3D11UnorderedAccessView *uav = NULL;
       ID3D11DeviceContext1_OMGetRenderTargets(c, D3D11_BIND_RTVS, rtv, &dsv);
       for (i = 0; i < D3D11_BIND_RTVS; i++)
       {
-         bad += rtv[i] != w->rtv[i];
+         bad += rtv[i] != (w->uav && i >= w->uav_slot ? NULL : w->rtv[i]);
          RELEASE(rtv[i]);
       }
       bad += dsv != w->dsv;
       RELEASE(dsv);
+      if (w->uav)
+      {
+         ID3D11DeviceContext1_OMGetRenderTargetsAndUnorderedAccessViews(c, 0, NULL, NULL, w->uav_slot, 1, &uav);
+         bad += uav != w->uav;
+         RELEASE(uav);
+      }
+      else
+      {
+         /* none anywhere past the targets */
+         ID3D11UnorderedAccessView *all[D3D11_1_UAV_SLOT_COUNT];
+         ID3D11DeviceContext1_OMGetRenderTargetsAndUnorderedAccessViews(c, 0, NULL, NULL, 0, D3D11_1_UAV_SLOT_COUNT, all);
+         for (i = 0; i < D3D11_1_UAV_SLOT_COUNT; i++)
+         {
+            bad += all[i] != NULL;
+            RELEASE(all[i]);
+         }
+      }
    }
    for (st = 0; st < 3; st++)
    {
