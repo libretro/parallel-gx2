@@ -165,6 +165,21 @@ namespace LatteDecompiler
 				uniformCurrentOffset += 4;
 			}
 		}
+		// each uniform buffer's offset in the cache, in vec4s
+		// (uniformBuffersFromCache), after those
+		if (rendererType == RendererAPI::Vulkan && decompilerContext->options->uniformBuffersFromCache &&
+			decompilerContext->shader->uniformMode == LATTE_DECOMPILER_UNIFORM_MODE_FULL_CBANK)
+		{
+			for (uint32 i = 0; i < LATTE_NUM_MAX_UNIFORM_BUFFERS; i++)
+			{
+				if (!decompilerContext->analyzer.uniformBufferAccessTracker[i].HasAccess())
+					continue;
+				uniformCurrentOffset = (uniformCurrentOffset + 3) & ~3;
+				shaderSrc->addFmt("uniform int uf_ubBase{};" _CRLF, i);
+				uniformOffsets.offset_ubBase[i] = uniformCurrentOffset;
+				uniformCurrentOffset += 4;
+			}
+		}
 
 		uniformOffsets.offset_endOfBlock = uniformCurrentOffset;
 		if (rendererType == RendererAPI::Vulkan)
@@ -188,6 +203,14 @@ namespace LatteDecompiler
 				cemu_assert_debug(decompilerContext->output->resourceMappingGL.uniformBuffersBindingPoint[i] >= 0);
 				cemu_assert_debug(decompilerContext->output->resourceMappingVK.uniformBuffersBindingPoint[i] >= 0);
 
+				if (decompilerContext->options->uniformBuffersFromCache)
+				{
+					// the whole cache, read-only: indexed from uf_ubBase<N>
+					shaderSrc->addFmt("layout(set = {}, binding = {}, std430) readonly buffer {}{}" _CRLF "{{" _CRLF "vec4 {}{}[];" _CRLF "}};" _CRLF _CRLF,
+						(sint32)decompilerContext->output->resourceMappingVK.setIndex, (sint32)decompilerContext->output->resourceMappingVK.uniformBuffersBindingPoint[i],
+						_getShaderUniformBlockInterfaceName(decompilerContext->shaderType), i, _getShaderUniformBlockVariableName(decompilerContext->shaderType), i);
+					continue;
+				}
 				shaderSrc->addFmt("UNIFORM_BUFFER_LAYOUT({}, {}, {}) ", (sint32)decompilerContext->output->resourceMappingGL.uniformBuffersBindingPoint[i], (sint32)decompilerContext->output->resourceMappingVK.setIndex, (sint32)decompilerContext->output->resourceMappingVK.uniformBuffersBindingPoint[i]);
 
 				shaderSrc->addFmt("uniform {}{}" _CRLF, _getShaderUniformBlockInterfaceName(decompilerContext->shaderType), i);

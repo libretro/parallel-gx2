@@ -760,6 +760,8 @@ void _emitUniformAccessCode(LatteDecompilerShaderContext* shaderContext, LatteDe
 		_emitTypeConversionPrefix(shaderContext, LATTE_DECOMPILER_DTYPE_FLOAT, requiredType);
 		src->addFmt("{}{}[", _getShaderUniformBlockVariableName(shaderContext->shader->shaderType), uniformBufferIndex);
 		_emitUniformAccessIndexCode(shaderContext, aluInstruction, operandIndex);
+		if (shaderContext->options->uniformBuffersFromCache)
+			src->addFmt(" + uf_ubBase{}", uniformBufferIndex);
 		src->addFmt("]");
 
 		_appendChannelAccess(src, aluInstruction->sourceOperand[operandIndex].chan);
@@ -3022,6 +3024,8 @@ void _emitTEXVFetchCode(LatteDecompilerShaderContext* shaderContext, LatteDecomp
 		src->addFmt("{}.{}", _getRegisterVarName(shaderContext, texInstruction->srcGpr), resultElemTable[texInstruction->textureFetch.srcSel[0]]);
 	else
 		src->addFmt("floatBitsToInt({}.{})", _getRegisterVarName(shaderContext, texInstruction->srcGpr), resultElemTable[texInstruction->textureFetch.srcSel[0]]);
+	if (shaderContext->options->uniformBuffersFromCache)
+		src->addFmt(" + uf_ubBase{}", texInstruction->textureFetch.textureIndex - 0x80);
 	src->add("].");
 
 

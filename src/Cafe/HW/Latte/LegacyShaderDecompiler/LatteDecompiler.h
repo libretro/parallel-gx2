@@ -266,6 +266,7 @@ struct LatteDecompilerOutputUniformOffsets
 	sint32 offset_windowSpaceToClipSpaceTransform;
 	sint32 offset_texScale[LATTE_NUM_MAX_TEX_UNITS];
 	sint32 offset_texSwizzle[LATTE_NUM_MAX_TEX_UNITS]; // textureSwizzleInShader
+	sint32 offset_ubBase[LATTE_NUM_MAX_UNIFORM_BUFFERS]; // uniformBuffersFromCache
 	sint32 offset_verticesPerInstance{-1};
 	sint32 offset_streamoutBufferBase[LATTE_NUM_STREAMOUT_BUFFER]{ -1, -1, -1, -1 };
 	sint32 offset_endOfBlock; // stores size of uniform variable block
@@ -284,6 +285,8 @@ struct LatteDecompilerOutputUniformOffsets
 			offset_framebufferFetchSize[i] = -1;
 			offset_texScale[i] = -1;
 			offset_texSwizzle[i] = -1;
+		for (sint32 i = 0; i < LATTE_NUM_MAX_UNIFORM_BUFFERS; i++)
+			offset_ubBase[i] = -1;
 		}
 		offset_endOfBlock = 0;
 	}
@@ -302,6 +305,12 @@ struct LatteDecompilerOptions
 	// (the texture resource's DST_SEL, three bits a channel) is applied in
 	// the shader from uf_tex<N>Swizzle. Vulkan's dialect otherwise, from GLSL
 	bool textureSwizzleInShader{ false };
+	// Direct3D, whose constant buffers cannot be the buffer cache: a shader
+	// reading whole uniform buffers (LATTE_DECOMPILER_UNIFORM_MODE_FULL_CBANK)
+	// reads them from the cache itself, bound whole as a read-only storage
+	// buffer at each one's binding, each from its offset in vec4s in
+	// uf_ubBase<N>
+	bool uniformBuffersFromCache{ false };
 	// Vulkan-specific
 	bool useTFViaSSBO{ false };
 	struct

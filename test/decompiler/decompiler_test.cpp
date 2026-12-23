@@ -1209,6 +1209,7 @@ struct Decompiled
 	const char* beyond = nullptr;
 	sint32 texBinding[LATTE_NUM_MAX_TEX_UNITS]{}; // -1: the unit is not used
 	uint32 intTex = 0; // the units read as integers
+	bool ubStorage = false; // uniform buffers read whole from the cache (uniformBuffersFromCache)
 	bool shadow[LATTE_NUM_MAX_TEX_UNITS]{}; // a shadow sampler: the depth texture
 	sint8 attrLoc[LATTE_NUM_MAX_ATTRIBUTE_LOCATIONS]{}; // a vertex shader's
 	sint32 tfBinding = -1; // the streamout storage buffer's, where written
@@ -1359,11 +1360,14 @@ static unsigned long long AllocBound(const LatteDecompilerShader* shader)
 	return (shader->spirv.capacity() > s_spirvCapacity) + (shader->shaderSource.capacity() > s_sourceCapacity);
 }
 
-static Decompiled Decompile(const std::vector<uint32>& program, bool direct, bool strictMul, bool rte, bool swizzleInShader = false)
+static Decompiled Decompile(const std::vector<uint32>& program, bool direct, bool strictMul, bool rte, bool swizzleInShader = false,
+	bool ubFromCache = false)
 {
 	Decompiled d;
 	LatteDecompilerOptions options;
 	options.textureSwizzleInShader = swizzleInShader;
+	options.uniformBuffersFromCache = ubFromCache;
+	d.ubStorage = ubFromCache;
 	options.usesGeometryShader = s_usesGS;
 	options.strictMul = strictMul;
 	options.directSPIRV = direct;
@@ -1966,7 +1970,8 @@ static bool CreateContext(Context& c)
 	VKCHECK(vkMapMemory(c.device, c.uboMem, 0, 8192, 0, &map));
 	c.uboData = (uint8*)map;
 	bi.size = sizeof(s_cbuf);
-	bi.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+	// read whole as a storage buffer too (uniformBuffersFromCache)
+	bi.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 	VKCHECK(vkCreateBuffer(c.device, &bi, nullptr, &c.cbuf));
 	vkGetBufferMemoryRequirements(c.device, c.cbuf, &breq);
 	c.cbufMem = Bind(c, breq, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -2101,7 +2106,7 @@ static void UniformBufferBindings(const Decompiled& d, VkShaderStageFlags stage,
 		if (d.ubBinding[i] < 0)
 			continue;
 		b[nb].binding = (uint32)d.ubBinding[i];
-		b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		b[nb].descriptorType = d.ubStorage ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		b[nb].descriptorCount = 1;
 		b[nb].stageFlags = stage;
 		nb++;
@@ -2118,12 +2123,16 @@ static void WriteUniformBuffers(const Context& c, const Decompiled& d, VkDescrip
 	{
 		if (d.ubBinding[i] < 0)
 			continue;
-		infos[n] = { c.cbuf, (VkDeviceSize)i * sizeof(s_cbuf[0]), sizeof(s_cbuf[0]) };
+		// from the cache: all of it at each binding, the shader adding the offset
+		if (d.ubStorage)
+			infos[n] = { c.cbuf, 0, sizeof(s_cbuf) };
+		else
+			infos[n] = { c.cbuf, (VkDeviceSize)i * sizeof(s_cbuf[0]), sizeof(s_cbuf[0]) };
 		writes[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		writes[n].dstSet = ds;
 		writes[n].dstBinding = (uint32)d.ubBinding[i];
 		writes[n].descriptorCount = 1;
-		writes[n].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		writes[n].descriptorType = d.ubStorage ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		writes[n].pBufferInfo = &infos[n];
 		n++;
 	}
@@ -2190,10 +2199,11 @@ static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uin
 	pli.pPushConstantRanges = &pcr;
 	VkPipelineLayout layout;
 	VKCHECK(vkCreatePipelineLayout(c.device, &pli, nullptr, &layout));
-	VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 + LATTE_NUM_MAX_UNIFORM_BUFFERS}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, LATTE_NUM_MAX_TEX_UNITS}};
+	VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 + LATTE_NUM_MAX_UNIFORM_BUFFERS}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, LATTE_NUM_MAX_TEX_UNITS},
+		{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, LATTE_NUM_MAX_UNIFORM_BUFFERS}};
 	VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	dpi.maxSets = 1;
-	dpi.poolSizeCount = 2;
+	dpi.poolSizeCount = 3;
 	dpi.pPoolSizes = ps;
 	VkDescriptorPool dpool;
 	VKCHECK(vkCreateDescriptorPool(c.device, &dpi, nullptr, &dpool));
@@ -2531,6 +2541,73 @@ static int SwizzleDiffers(const Context& c, const Case& k, std::mt19937& rng)
 	s_swizzleDiffering++;
 	if (getenv("DECOMPILER_SWIZZLE_DUMP"))
 		std::printf("%s\n", inShader.glsl.c_str());
+	return 1;
+}
+
+// Direct3D's uniform buffers (uniformBuffersFromCache, with the swizzle in
+// the shader, as the Direct3D renderers decompile): a program reading
+// whole uniform buffers drawn with each bound at its own range, as the
+// Vulkan renderer binds them, and with the whole buffer they are in bound
+// at every one's binding and each one's offset in uf_ubBase<N>. Every pixel
+// the same; the GLSL compiles for Direct3D too.
+static int s_ubDrawn, s_ubDiffering, s_ubRelative, s_ubFetched;
+static int s_d3dUbCompiled[2], s_d3dUbGap[2];
+static int UBDiffers(const Context& c, const Case& k)
+{
+	std::vector<uint32> words = Assemble(k.p);
+	s_regs[Latte::REGADDR::SX_ALPHA_TEST_CONTROL] = k.alphaRaw;
+	g_testPreventInfiniteLoops = k.preventLoops;
+	g_testRoundToPrecision = k.roundPrecision;
+	SetPSInputs(k.usesGS, k.fragCoord, k.psControl1, k.paramGenGpr, k.interp, k.spriteMask, k.points);
+	SetTextureRegisters(s_regs, k.p);
+	Decompiled plain = Decompile(words, false, k.strictMul, k.rte);
+	if (!plain.ok || plain.uniformMode != LATTE_DECOMPILER_UNIFORM_MODE_FULL_CBANK)
+		return -1;
+	Decompiled fromCache = Decompile(words, false, k.strictMul, k.rte, true, true);
+	if (!fromCache.ok)
+	{
+		std::printf("FAIL: with the uniform buffers from the cache the GLSL does not compile\n");
+		s_failures++;
+		return -1;
+	}
+	uint32 uA[2048] = {}, uB[2048] = {};
+	FillUniforms(plain, k, uA);
+	FillUniforms(fromCache, k, uB);
+	bool any = false;
+	for (int i = 0; i < LATTE_NUM_MAX_UNIFORM_BUFFERS; i++)
+	{
+		if ((fromCache.offsets.offset_ubBase[i] >= 0) != (plain.ubBinding[i] >= 0))
+		{
+			std::printf("FAIL: uniform buffer %d has a base %s a binding\n", i, plain.ubBinding[i] >= 0 ? "and no" : "but no");
+			s_failures++;
+		}
+		if (fromCache.offsets.offset_ubBase[i] < 0)
+			continue;
+		const sint32 base = i * (sint32)(sizeof(s_cbuf[0]) / 16);
+		std::memcpy(uB + fromCache.offsets.offset_ubBase[i] / 4, &base, 4);
+		any = true;
+	}
+	if (!any)
+		return -1;
+	// the plain swizzle where a unit is sampled
+	for (int u = 0; u < LATTE_NUM_MAX_TEX_UNITS; u++)
+		if (fromCache.offsets.offset_texSwizzle[u] >= 0)
+		{
+			const uint32 plainSwizzle = 0 | (1u << 3) | (2u << 6) | (3u << 9);
+			std::memcpy(uB + fromCache.offsets.offset_texSwizzle[u] / 4, &plainSwizzle, 4);
+		}
+	s_ubRelative += fromCache.glsl.find("+ uf_ubBase") != std::string::npos && fromCache.glsl.find("[ARi.") != std::string::npos;
+	s_ubFetched += fromCache.glsl.find(") + uf_ubBase") != std::string::npos;
+	CompileD3D(fromCache.glsl, RSLC_STAGE_FRAGMENT, s_d3dUbCompiled, s_d3dUbGap);
+	const bool depth = k.p.depthGpr >= 0;
+	std::vector<uint32> a = Draw(c, plain, k.p.texKind, k.inputs, uA, sizeof(uA), k.cw, depth, k.points);
+	std::vector<uint32> b = Draw(c, fromCache, k.p.texKind, k.inputs, uB, sizeof(uB), k.cw, depth, k.points);
+	s_ubDrawn++;
+	if (SamePixels(a, b))
+		return 0;
+	s_ubDiffering++;
+	if (getenv("DECOMPILER_UB_DUMP"))
+		std::printf("%s\n", fromCache.glsl.c_str());
 	return 1;
 }
 
@@ -5569,6 +5646,8 @@ int main(int argc, char** argv)
 		}
 		if (SwizzleDiffers(c, k, swizzleRng) == 1)
 			std::printf("FAIL: program %d draws differently with its texture swizzle in the shader\n", i);
+		if (UBDiffers(c, k) == 1)
+			std::printf("FAIL: program %d draws differently with its uniform buffers read from the cache\n", i);
 	}
 	// Direct3D's swizzle in the shader against Vulkan's in the view: the
 	// textured programs, their gathers, comparisons and integer textures
@@ -5580,6 +5659,17 @@ int main(int argc, char** argv)
 	if (count >= 100 && (s_swizzleDrawn < count / 10 || !s_swizzleGathers || !s_swizzleCompares || !s_swizzleInts))
 	{
 		std::printf("FAIL: too few textured shaders drawn with the swizzle in the shader\n");
+		s_failures++;
+	}
+	// Direct3D's uniform buffers against Vulkan's
+	std::printf("decompiler: %d pixel shaders drawn with their uniform buffers read from the cache (%d indexed, %d fetched), %d differing; "
+		"%d as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet)\n", s_ubDrawn, s_ubRelative, s_ubFetched, s_ubDiffering,
+		s_d3dUbCompiled[0], s_d3dUbGap[0], s_d3dUbCompiled[1], s_d3dUbGap[1]);
+	if (s_ubDiffering)
+		s_failures++;
+	if (count >= 100 && (s_ubDrawn < count / 30 || !s_ubRelative || !s_ubFetched || !s_d3dUbCompiled[0]))
+	{
+		std::printf("FAIL: too few shaders drawn with their uniform buffers read from the cache\n");
 		s_failures++;
 	}
 	// the direct path at least kSpeedFloor times as fast (about 11 at -O1,

@@ -629,6 +629,12 @@ namespace LatteDecompiler
 		}
 		if (decompilerContext->options->textureSwizzleInShader && decompilerContext->analyzer.texUnitSampled.any())
 			decompilerContext->hasUniformVarBlock = true; // uf_tex%dSwizzle
+		if (decompilerContext->options->uniformBuffersFromCache && decompilerContext->shader->uniformMode == LATTE_DECOMPILER_UNIFORM_MODE_FULL_CBANK)
+		{
+			for (uint32 i = 0; i < LATTE_NUM_MAX_UNIFORM_BUFFERS; i++)
+				if (decompilerContext->analyzer.uniformBufferAccessTracker[i].HasAccess())
+					decompilerContext->hasUniformVarBlock = true; // uf_ubBase%d
+		}
 		// assign binding point to uniform var block
 		if (decompilerContext->hasUniformVarBlock)
 		{

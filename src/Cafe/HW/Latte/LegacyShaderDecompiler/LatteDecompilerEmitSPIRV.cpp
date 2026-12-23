@@ -4781,8 +4781,8 @@ bool LatteDecompiler_emitSPIRVShader(LatteDecompilerShaderContext* shaderContext
 	if (shader->hasError)
 		return decline("shader error");
 	// Direct3D's dialect: rslc compiles it from GLSL
-	if (shaderContext->options->textureSwizzleInShader)
-		return decline("texture swizzle in the shader");
+	if (shaderContext->options->textureSwizzleInShader || shaderContext->options->uniformBuffersFromCache)
+		return decline("Direct3D's dialect");
 	s.dt = shaderContext->typeTracker.defaultDataType;
 	if (s.dt != DT_F && s.dt != DT_I)
 		return decline("register type");
