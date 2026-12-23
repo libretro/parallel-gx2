@@ -78,7 +78,7 @@ DXGI_FORMAT RendererD3D11::GetHostFormat(Latte::E_GX2SURFFMT format, bool isDept
 		*isAlternate = choice.alternate != 0;
 	if (choice.unsupported && !isDepth)
 		return DXGI_FORMAT_UNKNOWN;
-	return d3d11_format_from_vk(choice.vk_format);
+	return dxgi_format_from_vk(choice.vk_format);
 }
 
 void RendererD3D11::Flush(bool waitIdle)
@@ -161,7 +161,7 @@ void RendererD3D11::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 	// Direct3D 11 writes no depth texture from memory: those stay as cleared
 	if (!t.resource || t.depth_target || height <= 0)
 		return;
-	const uint32 side = d3d11_format_block_side(t.format);
+	const uint32 side = dxgi_format_block_side(t.format);
 	const uint32 rows = std::max<uint32>(1, ((uint32)height + side - 1) / side);
 	d3d11_texture_upload(m_d, &t, (uint32)mipIndex, (uint32)sliceIndex, pixelData, compressedImageSize / rows, compressedImageSize);
 }

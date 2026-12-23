@@ -489,6 +489,11 @@ bool d3d12_upload_alloc(d3d12_device *d, uint32_t size, uint32_t align, d3d12_up
    return true;
 }
 
+uint32_t d3d12_upload_capacity(const d3d12_device *d)
+{
+   return d->rings[0].size;
+}
+
 bool d3d12_table(d3d12_device *d, enum d3d12_table_kind kind, const D3D12_CPU_DESCRIPTOR_HANDLE *src,
       uint32_t count, D3D12_GPU_DESCRIPTOR_HANDLE *out)
 {
@@ -563,47 +568,6 @@ void d3d12_transition(d3d12_device *d, ID3D12Resource *resource, D3D12_RESOURCE_
    b.Transition.StateAfter = to;
    ID3D12GraphicsCommandList_ResourceBarrier(d3d12_device_list(d), 1, &b);
    *state = to;
-}
-
-bool d3d12_texture_make(d3d12_device *d, d3d12_texture *t, DXGI_FORMAT format, uint32_t width, uint32_t height,
-      uint32_t levels, bool target, D3D12_RESOURCE_STATES state)
-{
-   const bool depth = format == DXGI_FORMAT_D16_UNORM || format == DXGI_FORMAT_D24_UNORM_S8_UINT
-      || format == DXGI_FORMAT_D32_FLOAT || format == DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-   D3D12_HEAP_PROPERTIES hp;
-   D3D12_RESOURCE_DESC rd;
-   memset(t, 0, sizeof(*t));
-   memset(&hp, 0, sizeof(hp));
-   hp.Type = D3D12_HEAP_TYPE_DEFAULT;
-   memset(&rd, 0, sizeof(rd));
-   rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-   rd.Width = width;
-   rd.Height = height;
-   rd.DepthOrArraySize = 1;
-   rd.MipLevels = (UINT16)levels;
-   rd.Format = format;
-   rd.SampleDesc.Count = 1;
-   if (target)
-      rd.Flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-   if (FAILED(ID3D12Device_CreateCommittedResource(d->device, &hp, D3D12_HEAP_FLAG_NONE, &rd, state, NULL,
-         &IID_ID3D12Resource, (void **)&t->resource)))
-   {
-      t->resource = NULL;
-      return false;
-   }
-   t->state = state;
-   t->width = width;
-   t->height = height;
-   t->levels = levels;
-   t->format = format;
-   return true;
-}
-
-void d3d12_texture_free(d3d12_device *d, d3d12_texture *t)
-{
-   if (t->resource)
-      d3d12_device_release(d, (IUnknown *)t->resource);
-   memset(t, 0, sizeof(*t));
 }
 
 ID3D12RootSignature *d3d12_device_root_signature(d3d12_device *d)

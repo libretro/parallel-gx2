@@ -90,11 +90,11 @@ static void test_formats(void)
    static const unsigned none[] = { 1, 2, 6, 59 };
    unsigned i, made = 0, round = 0;
    for (i = 0; i < sizeof(none) / sizeof(none[0]); i++)
-      CHECK(d3d11_format_from_vk(none[i]) == DXGI_FORMAT_UNKNOWN);
+      CHECK(dxgi_format_from_vk(none[i]) == DXGI_FORMAT_UNKNOWN);
    for (i = 0; i < sizeof(vk) / sizeof(vk[0]); i++)
    {
-      const DXGI_FORMAT f = d3d11_format_from_vk(vk[i]);
-      const unsigned side = d3d11_format_block_side(f), bytes = d3d11_format_block_bytes(f);
+      const DXGI_FORMAT f = dxgi_format_from_vk(vk[i]);
+      const unsigned side = dxgi_format_block_side(f), bytes = dxgi_format_block_bytes(f);
       d3d11_texture t;
       unsigned char in[8 * 8 * 16], out[8 * 8 * 16];
       unsigned k, row, rows;
@@ -747,7 +747,7 @@ static void test_latte_formats(void)
             if (ch.unsupported && !depth)
                continue;
             chosen++;
-            if (d3d11_format_from_vk(ch.vk_format) == DXGI_FORMAT_UNKNOWN)
+            if (dxgi_format_from_vk(ch.vk_format) == DXGI_FORMAT_UNKNOWN)
             {
                if (missing++ < 4)
                   printf("FAIL: caps %#x %s %#x: host format %u has no DXGI format\n", (unsigned)c,
@@ -768,11 +768,11 @@ static void test_latte_formats(void)
          if ((ch.unsupported && !depth) || ch.vk_format >= 256 || tried[ch.vk_format])
             continue;
          tried[ch.vk_format] = 1;
-         x = d3d11_format_from_vk(ch.vk_format);
+         x = dxgi_format_from_vk(ch.vk_format);
          if (x != DXGI_FORMAT_UNKNOWN && d3d11_texture_make(s_d, &t, D3D11_DIM_2D, x, 8, 8, 1, 1, 1))
          {
             made++;
-            CHECK(d3d11_format_is_depth(x) == (depth != 0));
+            CHECK(dxgi_format_is_depth(x) == (depth != 0));
             d3d11_texture_free(&t);
          }
          else
@@ -863,12 +863,12 @@ static void test_copy_texels(void)
       for (b = 0; b < n; b++)
       {
          const DXGI_FORMAT fa = formats[a], fb = formats[b];
-         const unsigned bytes = d3d11_format_block_bytes(fa);
+         const unsigned bytes = dxgi_format_block_bytes(fa);
          unsigned char src[8 * 8 * 16], dst[8 * 8 * 16], got[8 * 8 * 16];
          d3d11_texture ts, td;
          unsigned x, y;
          bool same;
-         if (bytes != d3d11_format_block_bytes(fb))
+         if (bytes != dxgi_format_block_bytes(fb))
             continue;
          CHECK(d3d11_copy_can(fa, fb));
          if (!d3d11_texture_make(s_d, &ts, D3D11_DIM_2D_ARRAY, fa, 8, 8, 2, 1, 1))
@@ -886,7 +886,7 @@ static void test_copy_texels(void)
          d3d11_texture_upload(s_d, &td, 0, 1, dst, 8 * bytes, 0);
          /* 4 x 5 texels of slice 1 at (2, 1) to slice 1's (3, 2) */
          pairs++;
-         drawn += d3d11_format_typeless(fa) == DXGI_FORMAT_UNKNOWN || d3d11_format_typeless(fa) != d3d11_format_typeless(fb);
+         drawn += dxgi_format_typeless(fa) == DXGI_FORMAT_UNKNOWN || dxgi_format_typeless(fa) != dxgi_format_typeless(fb);
          if (!d3d11_copy_texels(s_copy, &td, 0, 1, 3, 2, &ts, 0, 1, 2, 1, 4, 5) || !read_rows(&td, 1, got, 8 * bytes, 8))
          {
             printf("FAIL: copy %d -> %d not made\n", (int)fa, (int)fb);
@@ -958,7 +958,7 @@ static void test_copy_blocks(void)
    unsigned i, made = 0;
    for (i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++)
    {
-      const unsigned bytes = d3d11_format_block_bytes(pairs[i].bc);
+      const unsigned bytes = dxgi_format_block_bytes(pairs[i].bc);
       unsigned char blocks[4 * 4 * 16], got[4 * 4 * 16], back[4 * 4 * 16];
       d3d11_texture tb, tp, tb2;
       CHECK(d3d11_copy_can(pairs[i].bc, pairs[i].plain) && d3d11_copy_can(pairs[i].plain, pairs[i].bc));

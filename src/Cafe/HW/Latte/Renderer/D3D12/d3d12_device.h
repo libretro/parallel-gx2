@@ -88,6 +88,8 @@ typedef struct d3d12_upload
    D3D12_GPU_VIRTUAL_ADDRESS gpu;
 } d3d12_upload;
 bool d3d12_upload_alloc(d3d12_device *d, uint32_t size, uint32_t align, d3d12_upload *out);
+/* The upload ring's size: what one piece of it can at most be */
+uint32_t d3d12_upload_capacity(const d3d12_device *d);
 
 enum d3d12_table_kind
 {
@@ -123,23 +125,9 @@ D3D12_CPU_DESCRIPTOR_HANDLE d3d12_null_sampler(d3d12_device *d);
 /* ---- resources ---- */
 
 /* A barrier moving @resource (all its subresources) from *@state to @to,
- * on the list being recorded; *@state then @to. None where they match. */
+ * on the list being recorded; *@state then @to. None where they match.
+ * (Textures follow their subresources' states: d3d12_texture.h.) */
 void d3d12_transition(d3d12_device *d, ID3D12Resource *resource, D3D12_RESOURCE_STATES *state, D3D12_RESOURCE_STATES to);
-
-/* A texture of the device's own (a 2D one, @levels mips) in the default
- * heap, a render target where @target (or a depth target where the format
- * is one), in @state to start; let go of by d3d12_texture_free once what
- * was recorded so far is done. */
-typedef struct d3d12_texture
-{
-   ID3D12Resource *resource;
-   D3D12_RESOURCE_STATES state;
-   uint32_t width, height, levels;
-   DXGI_FORMAT format;
-} d3d12_texture;
-bool d3d12_texture_make(d3d12_device *d, d3d12_texture *t, DXGI_FORMAT format, uint32_t width, uint32_t height,
-      uint32_t levels, bool target, D3D12_RESOURCE_STATES state);
-void d3d12_texture_free(d3d12_device *d, d3d12_texture *t);
 
 /* ---- the root signature ---- */
 

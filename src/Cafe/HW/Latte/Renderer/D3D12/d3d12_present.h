@@ -12,7 +12,7 @@
 #include <libretro.h>
 #include <libretro_d3d12.h>
 
-#include "d3d12_device.h"
+#include "d3d12_texture.h"
 
 #ifdef __cplusplus
 extern "C" {

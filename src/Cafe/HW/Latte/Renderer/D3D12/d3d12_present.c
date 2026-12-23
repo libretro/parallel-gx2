@@ -92,7 +92,8 @@ d3d12_texture *d3d12_present_target(d3d12_present *p, uint32_t width, uint32_t h
    if (!t->resource || t->width != width || t->height != height || t->format != format)
    {
       d3d12_texture_free(p->d, t);
-      if (!d3d12_texture_make(p->d, t, format, width, height, 1, true, D3D12_RESOURCE_STATE_RENDER_TARGET))
+      if (!d3d12_texture_make(p->d, t, D3D12_DIM_2D, format, width, height, 1, 1,
+            D3D12_TEXTURE_TARGET | D3D12_TEXTURE_TYPED))
          return NULL;
    }
    p->current = (int)index;
@@ -106,7 +107,7 @@ bool d3d12_present_hand_over(d3d12_present *p)
    if (p->current < 0)
       return false;
    t = &p->textures[p->current];
-   d3d12_transition(p->d, t->resource, &t->state, p->iface->required_state);
+   d3d12_texture_transition(p->d, t, 0, 0, 0, 0, p->iface->required_state);
    value = d3d12_device_submit(p->d);
    p->iface->set_texture_fenced(p->iface->handle, t->resource, t->format, d3d12_device_fence(p->d), value);
    p->current = -1;

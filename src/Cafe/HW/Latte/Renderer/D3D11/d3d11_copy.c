@@ -36,7 +36,7 @@ static bool raw_layout_of(DXGI_FORMAT f, struct raw_layout *r)
    unsigned i;
    memset(r, 0, sizeof(*r));
    r->kind = RAW_UINT;
-   switch (d3d11_format_typeless(f))
+   switch (dxgi_format_typeless(f))
    {
       case DXGI_FORMAT_R8_TYPELESS:            r->view = DXGI_FORMAT_R8_UINT; r->count = 1; r->bits[0] = 8; break;
       case DXGI_FORMAT_R8G8_TYPELESS:          r->view = DXGI_FORMAT_R8G8_UINT; r->count = 2; r->bits[0] = r->bits[1] = 8; break;
@@ -114,22 +114,22 @@ static unsigned raw_total_bits(const struct raw_layout *r)
  * Direct3D copies between */
 static bool block_pair(DXGI_FORMAT a, DXGI_FORMAT b)
 {
-   const unsigned sa = d3d11_format_block_side(a), sb = d3d11_format_block_side(b);
+   const unsigned sa = dxgi_format_block_side(a), sb = dxgi_format_block_side(b);
    DXGI_FORMAT plain;
    if ((sa > 1) == (sb > 1))
       return false;
    plain = sa > 1 ? b : a;
-   if (d3d11_format_block_bytes(a) != d3d11_format_block_bytes(b))
+   if (dxgi_format_block_bytes(a) != dxgi_format_block_bytes(b))
       return false;
-   plain = d3d11_format_typeless(plain);
+   plain = dxgi_format_typeless(plain);
    return plain == DXGI_FORMAT_R32G32_TYPELESS || plain == DXGI_FORMAT_R16G16B16A16_TYPELESS
          || plain == DXGI_FORMAT_R32G32B32A32_TYPELESS;
 }
 
 static bool same_family(DXGI_FORMAT a, DXGI_FORMAT b)
 {
-   const DXGI_FORMAT ta = d3d11_format_typeless(a);
-   return a == b || (ta != DXGI_FORMAT_UNKNOWN && ta == d3d11_format_typeless(b));
+   const DXGI_FORMAT ta = dxgi_format_typeless(a);
+   return a == b || (ta != DXGI_FORMAT_UNKNOWN && ta == dxgi_format_typeless(b));
 }
 
 bool d3d11_copy_can(DXGI_FORMAT a, DXGI_FORMAT b)
@@ -581,7 +581,7 @@ bool d3d11_copy_blit(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_x, uint32_t
 bool d3d11_readback_start(d3d11_copy *c, d3d11_readback *r, d3d11_texture *t, uint32_t mip, uint32_t slice)
 {
    ID3D11DeviceContext1 *ctx = d3d11_device_context(c->d);
-   const DXGI_FORMAT family = d3d11_format_typeless(t->format);
+   const DXGI_FORMAT family = dxgi_format_typeless(t->format);
    const DXGI_FORMAT made = family != DXGI_FORMAT_UNKNOWN ? family : t->format;
    uint32_t w = t->width >> mip, h = t->height >> mip;
    struct readback_slot *s = NULL;

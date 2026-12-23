@@ -67,8 +67,8 @@ LatteTextureViewD3D11::LatteTextureViewD3D11(RendererD3D11* r, LatteTextureD3D11
 	{
 		const DXGI_FORMAT f = r->GetHostFormat(format, texture->isDepth);
 		const DXGI_FORMAT own = texture->GetTexture().format;
-		if (f != DXGI_FORMAT_UNKNOWN && f != own && d3d11_format_typeless(f) != DXGI_FORMAT_UNKNOWN &&
-			d3d11_format_typeless(f) == d3d11_format_typeless(own))
+		if (f != DXGI_FORMAT_UNKNOWN && f != own && dxgi_format_typeless(f) != DXGI_FORMAT_UNKNOWN &&
+			dxgi_format_typeless(f) == dxgi_format_typeless(own))
 			m_viewFormat = f;
 	}
 }

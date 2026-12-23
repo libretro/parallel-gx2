@@ -21,7 +21,8 @@
  *    that drew it, which the GPU reaches; an index the frontend did not say
  *    it has refused;
  *  - the buffers (d3d12_buffer.c, d3d12_buffer_test.c);
- *  - the state translation and pipelines (d3d12_state.c, d3d12_state_test.c).
+ *  - the state translation and pipelines (d3d12_state.c, d3d12_state_test.c);
+ *  - the textures (d3d12_texture.c, d3d12_texture_test.c).
  * C89. */
 
 #define COBJMACROS
@@ -39,6 +40,7 @@
 
 int d3d12_buffer_tests(ID3D12Device *dev, d3d12_device *d, void (*draw)(void));
 int d3d12_state_tests(d3d12_device *d);
+int d3d12_texture_tests(d3d12_device *d);
 
 static int s_failures;
 #define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
@@ -49,6 +51,7 @@ typedef HRESULT (WINAPI *pfn_create_device)(IUnknown *, D3D_FEATURE_LEVEL, REFII
 #define UPLOAD_BYTES 65536
 #define VIEW_RING 256
 #define SAMPLER_RING 64
+#define TARGETS 64
 
 static ID3D12Device *s_dev;
 static ID3D12CommandQueue *s_queue;
@@ -204,13 +207,13 @@ static void test_tables(void)
 
 static void test_slots(void)
 {
-   uint32_t got[16], again;
+   uint32_t got[TARGETS], again;
    unsigned i, j, dup = 0;
-   for (i = 0; i < 16; i++)
+   for (i = 0; i < TARGETS; i++)
       got[i] = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
-   for (i = 0; i < 16; i++)
+   for (i = 0; i < TARGETS; i++)
    {
-      CHECK(got[i] < 16);
+      CHECK(got[i] < TARGETS);
       for (j = 0; j < i; j++)
          dup += got[i] == got[j];
    }
@@ -220,7 +223,7 @@ static void test_slots(void)
    again = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
    CHECK(again == got[5]);
    CHECK(d3d12_slot_cpu(s_d, D3D12_HEAP_RTV, 1).ptr != d3d12_slot_cpu(s_d, D3D12_HEAP_RTV, 2).ptr);
-   for (i = 0; i < 16; i++)
+   for (i = 0; i < TARGETS; i++)
       d3d12_slot_free(s_d, D3D12_HEAP_RTV, got[i]);
 }
 
@@ -280,7 +283,7 @@ static bool read_back(d3d12_texture *t, unsigned char *px)
    rb = buffer_make(D3D12_HEAP_TYPE_READBACK, (uint32_t)total, D3D12_RESOURCE_STATE_COPY_DEST);
    if (!rb)
       return false;
-   d3d12_transition(s_d, t->resource, &t->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+   d3d12_texture_transition(s_d, t, 0, 0, 0, 0, D3D12_RESOURCE_STATE_COPY_SOURCE);
    memset(&dst, 0, sizeof(dst));
    dst.pResource = rb;
    dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
@@ -353,7 +356,7 @@ static void draw_top(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t rtv_s
    D3D12_RECT sc;
    d3d12_upload vb, cb;
    ID3D12Device_CreateRenderTargetView(s_dev, rt->resource, NULL, rtv);
-   d3d12_transition(s_d, rt->resource, &rt->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   d3d12_texture_transition(s_d, rt, 0, 0, 0, 0, D3D12_RESOURCE_STATE_RENDER_TARGET);
    l = d3d12_device_list(s_d);
    CHECK(d3d12_upload_alloc(s_d, sizeof(tri), 16, &vb));
    memcpy(vb.cpu, tri, sizeof(tri));
@@ -417,7 +420,8 @@ static void test_shaders(void)
    CHECK(s_pso != NULL);
    if (!s_pso)
       return;
-   CHECK(d3d12_texture_make(s_d, &rt, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, true, D3D12_RESOURCE_STATE_COMMON));
+   CHECK(d3d12_texture_make(s_d, &rt, D3D12_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, 1,
+         D3D12_TEXTURE_TARGET | D3D12_TEXTURE_TYPED));
    slot = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
    draw_top(s_pso, &rt, slot);
    CHECK(read_back(&rt, px));
@@ -433,7 +437,8 @@ static void query_draw(void)
 {
    if (!s_query_rt.resource)
    {
-      CHECK(d3d12_texture_make(s_d, &s_query_rt, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, true, D3D12_RESOURCE_STATE_COMMON));
+      CHECK(d3d12_texture_make(s_d, &s_query_rt, D3D12_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, 1,
+            D3D12_TEXTURE_TARGET | D3D12_TEXTURE_TYPED));
       s_query_rtv = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
    }
    if (s_pso && s_query_rt.resource)
@@ -497,7 +502,7 @@ static void test_present(void)
    CHECK(d3d12_present_hand_over(p));
    CHECK(s_fe.handed == 1 && t0 && s_fe.texture == t0->resource && s_fe.format == DXGI_FORMAT_R8G8B8A8_UNORM);
    CHECK(s_fe.fence == d3d12_device_fence(s_d) && s_fe.value == d3d12_device_submit(s_d));
-   CHECK(t0 && t0->state == D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+   CHECK(t0 && d3d12_texture_state(t0, 0, 0) == D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
    /* the GPU gets there: the frame drawn */
    ID3D12Fence_SetEventOnCompletion(s_fe.fence, s_fe.value, NULL);
    CHECK(ID3D12Fence_GetCompletedValue(s_fe.fence) >= s_fe.value);
@@ -570,7 +575,7 @@ int main(void)
       printf("FAIL: no queue\n");
       return 1;
    }
-   s_d = d3d12_device_new(s_dev, s_queue, UPLOAD_BYTES, VIEW_RING, SAMPLER_RING, 64, 16, 32);
+   s_d = d3d12_device_new(s_dev, s_queue, UPLOAD_BYTES, VIEW_RING, SAMPLER_RING, 256, TARGETS, 32);
    CHECK(s_d != NULL);
    if (s_d)
    {
@@ -583,6 +588,7 @@ int main(void)
       test_present();
       s_failures += d3d12_buffer_tests(s_dev, s_d, s_pso ? query_draw : NULL);
       s_failures += d3d12_state_tests(s_d);
+      s_failures += d3d12_texture_tests(s_d);
       d3d12_texture_free(s_d, &s_query_rt);
       if (s_query_rtv != ~0u)
          d3d12_slot_free(s_d, D3D12_HEAP_RTV, s_query_rtv);

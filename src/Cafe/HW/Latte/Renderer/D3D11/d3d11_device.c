@@ -164,58 +164,6 @@ uint32_t d3d11_device_bindings_epoch(const d3d11_device *d)
 /* Formats                                                             */
 /* ------------------------------------------------------------------ */
 
-DXGI_FORMAT d3d11_format_from_vk(unsigned vk)
-{
-   switch (vk)
-   {
-      case 4:   return DXGI_FORMAT_B5G6R5_UNORM;      /* R5G6B5_UNORM_PACK16: R high */
-      case 8:   return DXGI_FORMAT_B5G5R5A1_UNORM;    /* A1R5G5B5_UNORM_PACK16 */
-      case 9:   return DXGI_FORMAT_R8_UNORM;
-      case 10:  return DXGI_FORMAT_R8_SNORM;
-      case 13:  return DXGI_FORMAT_R8_UINT;
-      case 16:  return DXGI_FORMAT_R8G8_UNORM;
-      case 17:  return DXGI_FORMAT_R8G8_SNORM;
-      case 37:  return DXGI_FORMAT_R8G8B8A8_UNORM;
-      case 38:  return DXGI_FORMAT_R8G8B8A8_SNORM;
-      case 41:  return DXGI_FORMAT_R8G8B8A8_UINT;
-      case 42:  return DXGI_FORMAT_R8G8B8A8_SINT;
-      case 43:  return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-      case 64:  return DXGI_FORMAT_R10G10B10A2_UNORM;  /* A2B10G10R10_UNORM_PACK32: R low */
-      case 70:  return DXGI_FORMAT_R16_UNORM;
-      case 71:  return DXGI_FORMAT_R16_SNORM;
-      case 74:  return DXGI_FORMAT_R16_UINT;
-      case 76:  return DXGI_FORMAT_R16_FLOAT;
-      case 77:  return DXGI_FORMAT_R16G16_UNORM;
-      case 83:  return DXGI_FORMAT_R16G16_FLOAT;
-      case 91:  return DXGI_FORMAT_R16G16B16A16_UNORM;
-      case 92:  return DXGI_FORMAT_R16G16B16A16_SNORM;
-      case 95:  return DXGI_FORMAT_R16G16B16A16_UINT;
-      case 97:  return DXGI_FORMAT_R16G16B16A16_FLOAT;
-      case 98:  return DXGI_FORMAT_R32_UINT;
-      case 100: return DXGI_FORMAT_R32_FLOAT;
-      case 101: return DXGI_FORMAT_R32G32_UINT;
-      case 103: return DXGI_FORMAT_R32G32_FLOAT;
-      case 107: return DXGI_FORMAT_R32G32B32A32_UINT;
-      case 109: return DXGI_FORMAT_R32G32B32A32_FLOAT;
-      case 122: return DXGI_FORMAT_R11G11B10_FLOAT;    /* B10G11R11_UFLOAT_PACK32: R low */
-      case 124: return DXGI_FORMAT_R16_TYPELESS;       /* D16_UNORM */
-      case 126: return DXGI_FORMAT_R32_TYPELESS;       /* D32_SFLOAT */
-      case 129: return DXGI_FORMAT_R24G8_TYPELESS;     /* D24_UNORM_S8_UINT */
-      case 130: return DXGI_FORMAT_R32G8X24_TYPELESS;  /* D32_SFLOAT_S8_UINT */
-      case 133: return DXGI_FORMAT_BC1_UNORM;
-      case 134: return DXGI_FORMAT_BC1_UNORM_SRGB;
-      case 135: return DXGI_FORMAT_BC2_UNORM;
-      case 136: return DXGI_FORMAT_BC2_UNORM_SRGB;
-      case 137: return DXGI_FORMAT_BC3_UNORM;
-      case 138: return DXGI_FORMAT_BC3_UNORM_SRGB;
-      case 139: return DXGI_FORMAT_BC4_UNORM;
-      case 140: return DXGI_FORMAT_BC4_SNORM;
-      case 141: return DXGI_FORMAT_BC5_UNORM;
-      case 142: return DXGI_FORMAT_BC5_SNORM;
-      default:  return DXGI_FORMAT_UNKNOWN; /* the 4-bit, 5-5-5-1 and signed 10-bit layouts Direct3D lays out otherwise */
-   }
-}
-
 static bool d3d11_format_takes(d3d11_device *d, DXGI_FORMAT f, UINT needs)
 {
    UINT support = 0;
@@ -246,116 +194,6 @@ uint32_t d3d11_format_caps(d3d11_device *d)
    return caps;
 }
 
-DXGI_FORMAT d3d11_format_typeless(DXGI_FORMAT f)
-{
-   switch (f)
-   {
-      case DXGI_FORMAT_R8_UNORM: case DXGI_FORMAT_R8_SNORM: case DXGI_FORMAT_R8_UINT: case DXGI_FORMAT_R8_SINT:
-         return DXGI_FORMAT_R8_TYPELESS;
-      case DXGI_FORMAT_R8G8_UNORM: case DXGI_FORMAT_R8G8_SNORM: case DXGI_FORMAT_R8G8_UINT: case DXGI_FORMAT_R8G8_SINT:
-         return DXGI_FORMAT_R8G8_TYPELESS;
-      case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_SNORM: case DXGI_FORMAT_R8G8B8A8_UINT:
-      case DXGI_FORMAT_R8G8B8A8_SINT: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
-         return DXGI_FORMAT_R8G8B8A8_TYPELESS;
-      case DXGI_FORMAT_R10G10B10A2_UNORM: case DXGI_FORMAT_R10G10B10A2_UINT:
-         return DXGI_FORMAT_R10G10B10A2_TYPELESS;
-      case DXGI_FORMAT_R16_UNORM: case DXGI_FORMAT_R16_SNORM: case DXGI_FORMAT_R16_UINT: case DXGI_FORMAT_R16_SINT:
-      case DXGI_FORMAT_R16_FLOAT:
-         return DXGI_FORMAT_R16_TYPELESS;
-      case DXGI_FORMAT_R16G16_UNORM: case DXGI_FORMAT_R16G16_SNORM: case DXGI_FORMAT_R16G16_UINT:
-      case DXGI_FORMAT_R16G16_SINT: case DXGI_FORMAT_R16G16_FLOAT:
-         return DXGI_FORMAT_R16G16_TYPELESS;
-      case DXGI_FORMAT_R16G16B16A16_UNORM: case DXGI_FORMAT_R16G16B16A16_SNORM: case DXGI_FORMAT_R16G16B16A16_UINT:
-      case DXGI_FORMAT_R16G16B16A16_SINT: case DXGI_FORMAT_R16G16B16A16_FLOAT:
-         return DXGI_FORMAT_R16G16B16A16_TYPELESS;
-      case DXGI_FORMAT_R32_UINT: case DXGI_FORMAT_R32_SINT: case DXGI_FORMAT_R32_FLOAT:
-         return DXGI_FORMAT_R32_TYPELESS;
-      case DXGI_FORMAT_R32G32_UINT: case DXGI_FORMAT_R32G32_SINT: case DXGI_FORMAT_R32G32_FLOAT:
-         return DXGI_FORMAT_R32G32_TYPELESS;
-      case DXGI_FORMAT_R32G32B32A32_UINT: case DXGI_FORMAT_R32G32B32A32_SINT: case DXGI_FORMAT_R32G32B32A32_FLOAT:
-         return DXGI_FORMAT_R32G32B32A32_TYPELESS;
-      case DXGI_FORMAT_BC1_UNORM: case DXGI_FORMAT_BC1_UNORM_SRGB: return DXGI_FORMAT_BC1_TYPELESS;
-      case DXGI_FORMAT_BC2_UNORM: case DXGI_FORMAT_BC2_UNORM_SRGB: return DXGI_FORMAT_BC2_TYPELESS;
-      case DXGI_FORMAT_BC3_UNORM: case DXGI_FORMAT_BC3_UNORM_SRGB: return DXGI_FORMAT_BC3_TYPELESS;
-      case DXGI_FORMAT_BC4_UNORM: case DXGI_FORMAT_BC4_SNORM: return DXGI_FORMAT_BC4_TYPELESS;
-      case DXGI_FORMAT_BC5_UNORM: case DXGI_FORMAT_BC5_SNORM: return DXGI_FORMAT_BC5_TYPELESS;
-      default:
-         return DXGI_FORMAT_UNKNOWN;
-   }
-}
-
-bool d3d11_format_is_depth(DXGI_FORMAT f)
-{
-   return f == DXGI_FORMAT_R16_TYPELESS || f == DXGI_FORMAT_R32_TYPELESS
-         || f == DXGI_FORMAT_R24G8_TYPELESS || f == DXGI_FORMAT_R32G8X24_TYPELESS;
-}
-
-DXGI_FORMAT d3d11_format_depth_view(DXGI_FORMAT f)
-{
-   switch (f)
-   {
-      case DXGI_FORMAT_R16_TYPELESS:      return DXGI_FORMAT_D16_UNORM;
-      case DXGI_FORMAT_R32_TYPELESS:      return DXGI_FORMAT_D32_FLOAT;
-      case DXGI_FORMAT_R24G8_TYPELESS:    return DXGI_FORMAT_D24_UNORM_S8_UINT;
-      case DXGI_FORMAT_R32G8X24_TYPELESS: return DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-      default:                            return DXGI_FORMAT_UNKNOWN;
-   }
-}
-
-DXGI_FORMAT d3d11_format_shader_view(DXGI_FORMAT f, bool stencil)
-{
-   switch (f)
-   {
-      case DXGI_FORMAT_R16_TYPELESS:      return DXGI_FORMAT_R16_UNORM;
-      case DXGI_FORMAT_R32_TYPELESS:      return DXGI_FORMAT_R32_FLOAT;
-      case DXGI_FORMAT_R24G8_TYPELESS:
-         return stencil ? DXGI_FORMAT_X24_TYPELESS_G8_UINT : DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
-      case DXGI_FORMAT_R32G8X24_TYPELESS:
-         return stencil ? DXGI_FORMAT_X32_TYPELESS_G8X24_UINT : DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
-      default:                            return f;
-   }
-}
-
-unsigned d3d11_format_block_side(DXGI_FORMAT f)
-{
-   return (f >= DXGI_FORMAT_BC1_TYPELESS && f <= DXGI_FORMAT_BC5_SNORM) ? 4 : 1;
-}
-
-unsigned d3d11_format_block_bytes(DXGI_FORMAT f)
-{
-   switch (f)
-   {
-      case DXGI_FORMAT_R32G32B32A32_FLOAT: case DXGI_FORMAT_R32G32B32A32_UINT:
-      case DXGI_FORMAT_BC2_UNORM: case DXGI_FORMAT_BC2_UNORM_SRGB:
-      case DXGI_FORMAT_BC3_UNORM: case DXGI_FORMAT_BC3_UNORM_SRGB:
-      case DXGI_FORMAT_BC5_UNORM: case DXGI_FORMAT_BC5_SNORM:
-         return 16;
-      case DXGI_FORMAT_R16G16B16A16_FLOAT: case DXGI_FORMAT_R16G16B16A16_UNORM:
-      case DXGI_FORMAT_R16G16B16A16_SNORM: case DXGI_FORMAT_R16G16B16A16_UINT:
-      case DXGI_FORMAT_R32G32_FLOAT: case DXGI_FORMAT_R32G32_UINT:
-      case DXGI_FORMAT_R32G8X24_TYPELESS:
-      case DXGI_FORMAT_BC1_UNORM: case DXGI_FORMAT_BC1_UNORM_SRGB:
-      case DXGI_FORMAT_BC4_UNORM: case DXGI_FORMAT_BC4_SNORM:
-         return 8;
-      case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_SNORM:
-      case DXGI_FORMAT_R8G8B8A8_UINT: case DXGI_FORMAT_R8G8B8A8_SINT:
-      case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: case DXGI_FORMAT_R10G10B10A2_UNORM:
-      case DXGI_FORMAT_R16G16_UNORM: case DXGI_FORMAT_R16G16_FLOAT:
-      case DXGI_FORMAT_R32_FLOAT: case DXGI_FORMAT_R32_UINT: case DXGI_FORMAT_R32_TYPELESS:
-      case DXGI_FORMAT_R11G11B10_FLOAT: case DXGI_FORMAT_R24G8_TYPELESS:
-         return 4;
-      case DXGI_FORMAT_R8G8_UNORM: case DXGI_FORMAT_R8G8_SNORM:
-      case DXGI_FORMAT_R16_UNORM: case DXGI_FORMAT_R16_SNORM: case DXGI_FORMAT_R16_UINT:
-      case DXGI_FORMAT_R16_FLOAT: case DXGI_FORMAT_R16_TYPELESS:
-      case DXGI_FORMAT_B5G6R5_UNORM: case DXGI_FORMAT_B5G5R5A1_UNORM:
-         return 2;
-      case DXGI_FORMAT_R8_UNORM: case DXGI_FORMAT_R8_SNORM: case DXGI_FORMAT_R8_UINT:
-         return 1;
-      default:
-         return 0;
-   }
-}
-
 /* ------------------------------------------------------------------ */
 /* Textures                                                            */
 /* ------------------------------------------------------------------ */
@@ -363,9 +201,9 @@ unsigned d3d11_format_block_bytes(DXGI_FORMAT f)
 static bool texture_make(d3d11_device *d, d3d11_texture *t, enum d3d11_dim dim, DXGI_FORMAT format,
       uint32_t width, uint32_t height, uint32_t depth, uint32_t mips, uint32_t samples, bool typed)
 {
-   const bool is_depth = d3d11_format_is_depth(format);
-   const bool compressed = d3d11_format_block_side(format) > 1;
-   const DXGI_FORMAT family = d3d11_format_typeless(format);
+   const bool is_depth = dxgi_format_is_depth(format);
+   const bool compressed = dxgi_format_block_side(format) > 1;
+   const DXGI_FORMAT family = dxgi_format_typeless(format);
    const DXGI_FORMAT made = family != DXGI_FORMAT_UNKNOWN && !typed ? family : format;
    UINT bind = D3D11_BIND_SHADER_RESOURCE;
    HRESULT hr;
@@ -551,7 +389,7 @@ ID3D11DepthStencilView *d3d11_texture_dsv(d3d11_device *d, d3d11_texture *t, uin
    if (v || place < 0 || !t->depth_target)
       return v;
    memset(&desc, 0, sizeof(desc));
-   desc.Format = d3d11_format_depth_view(t->format);
+   desc.Format = dxgi_format_depth_view(t->format);
    if (t->dim == D3D11_DIM_2D_MS)
    {
       desc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY;
@@ -584,7 +422,7 @@ ID3D11ShaderResourceView *d3d11_texture_srv(d3d11_device *d, d3d11_texture *t, u
    if (v || place < 0)
       return v;
    memset(&desc, 0, sizeof(desc));
-   desc.Format = d3d11_format_shader_view(t->format, stencil);
+   desc.Format = dxgi_format_shader_view(t->format, stencil);
    switch (t->dim)
    {
       case D3D11_DIM_1D:
@@ -651,7 +489,7 @@ ID3D11ShaderResourceView *d3d11_texture_srv_as(d3d11_device *d, d3d11_texture *t
    if (v || place < 0)
       return v;
    memset(&desc, 0, sizeof(desc));
-   desc.Format = format != DXGI_FORMAT_UNKNOWN ? format : d3d11_format_shader_view(t->format, false);
+   desc.Format = format != DXGI_FORMAT_UNKNOWN ? format : dxgi_format_shader_view(t->format, false);
    if (t->dim == D3D11_DIM_3D)
    {
       desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;

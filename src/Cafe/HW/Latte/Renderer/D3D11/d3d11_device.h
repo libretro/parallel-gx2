@@ -20,6 +20,8 @@
 #include <d3d11.h>
 #include <d3d11_1.h>
 
+#include "../dxgi_format.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -45,32 +47,11 @@ uint32_t d3d11_device_bindings_epoch(const d3d11_device *d);
 
 /* ---- formats ---- */
 
-/* The DXGI format of a Vulkan format (VkFormat's value):
- * latte_format_choose names host formats so for every renderer, and
- * Direct3D has the same formats under other names. DXGI_FORMAT_UNKNOWN where it has none. For a
- * depth format, the typeless one the texture is made with (its depth and
- * shader views are typed by d3d11_format_view). */
-DXGI_FORMAT d3d11_format_from_vk(unsigned vk_format);
-/* A depth texture's view formats: as a depth target and as read by a
- * shader (its depth, or its stencil when @stencil) */
-DXGI_FORMAT d3d11_format_depth_view(DXGI_FORMAT typeless);
-DXGI_FORMAT d3d11_format_shader_view(DXGI_FORMAT typeless, bool stencil);
-bool d3d11_format_is_depth(DXGI_FORMAT typeless);
-/* The typeless format of a typed one's family, DXGI_FORMAT_UNKNOWN where it
- * has none (the 16-bit packed layouts, R11G11B10): a colour texture is made
- * so, its views typed, so that a view of another format of the family (an
- * integer one, for a copy of raw texels) can be made of it */
-DXGI_FORMAT d3d11_format_typeless(DXGI_FORMAT f);
-
 /* What the device takes of the host formats latte_format_choose picks
  * among (LATTE_CAP_*): the 16-bit packed layouts and the BC formats where
  * it can sample them, D24S8 where it can depth-test it. Direct3D has no
  * 4-bit or 5-5-5-1 layouts Latte's can be held in, so those are never in. */
 uint32_t d3d11_format_caps(d3d11_device *d);
-/* Octets a texel (or a 4x4 block of a compressed format) takes, and the
- * block's side: 1 or 4 */
-unsigned d3d11_format_block_bytes(DXGI_FORMAT f);
-unsigned d3d11_format_block_side(DXGI_FORMAT f);
 
 /* ---- textures ---- */
 
@@ -91,7 +72,7 @@ typedef struct d3d11_texture
 {
    ID3D11Resource *resource;
    enum d3d11_dim dim;
-   DXGI_FORMAT format;          /* as asked for: typeless for depth; made typeless (d3d11_format_typeless) */
+   DXGI_FORMAT format;          /* as asked for: typeless for depth; made typeless (dxgi_format_typeless) */
    uint32_t width, height, depth; /* depth: slices of a 3D texture, layers of the others */
    uint32_t mips, samples;
    bool depth_target;

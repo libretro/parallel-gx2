@@ -3,7 +3,7 @@
  * The texture format a Latte surface format is held in on the host, and
  * the decoder that fills it: one choice for every renderer, from what the
  * device can take (LATTE_CAP_*). The host format is named by its Vulkan
- * value; Direct3D takes it through d3d11_format_from_vk.
+ * value; Direct3D takes it through dxgi_format_from_vk.
  * C89.
  */
 
