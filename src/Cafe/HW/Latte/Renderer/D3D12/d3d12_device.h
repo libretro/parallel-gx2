@@ -58,6 +58,9 @@ ID3D12GraphicsCommandList *d3d12_device_list(d3d12_device *d);
  * What was bound on the list is gone: the epoch moves on. */
 uint64_t d3d12_device_submit(d3d12_device *d);
 uint32_t d3d12_device_epoch(const d3d12_device *d);
+/* Something else set the list's pipeline, root arguments or targets (a
+ * copy's draw): the epoch moves on as at a submit */
+void d3d12_device_forget_bindings(d3d12_device *d);
 /* The last value the GPU has reached (never past the last submitted);
  * what the rings and releases had up to it is reclaimed */
 uint64_t d3d12_device_completed(d3d12_device *d);
@@ -117,10 +120,13 @@ uint32_t d3d12_slot_alloc(d3d12_device *d, enum d3d12_heap_kind kind);
 void d3d12_slot_free(d3d12_device *d, enum d3d12_heap_kind kind, uint32_t slot);
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_slot_cpu(d3d12_device *d, enum d3d12_heap_kind kind, uint32_t slot);
 /* A null view descriptor, for a table's unused entries: of a 2D texture
- * (SRV), of a raw buffer (UAV), a point sampler */
+ * (SRV), of a raw buffer (UAV), a point sampler (in slots of their own,
+ * past the counts asked for) */
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_null_srv(d3d12_device *d);
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_null_uav(d3d12_device *d);
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_null_sampler(d3d12_device *d);
+/* A null render target view, for a gap between bound targets */
+D3D12_CPU_DESCRIPTOR_HANDLE d3d12_null_rtv(d3d12_device *d);
 
 /* ---- resources ---- */
 

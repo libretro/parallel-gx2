@@ -52,7 +52,7 @@ struct d3d12_device
    struct ring rings[3];          /* upload, views, samplers */
    struct heap visible[2];        /* shader-visible: views, samplers */
    struct heap cpu[D3D12_HEAP_KINDS];
-   uint32_t null_sampler;
+   uint32_t null_sampler, null_rtv;
    ID3D12RootSignature *root;
    struct { IUnknown *object; uint64_t fence; } released[RELEASES];
    unsigned released_first, released_count;
@@ -231,7 +231,7 @@ d3d12_device *d3d12_device_new(ID3D12Device *device, ID3D12CommandQueue *queue, 
          || !heap_make(device, &d->visible[1], D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, sampler_ring, true)
          || !heap_make(device, &d->cpu[D3D12_HEAP_VIEWS], D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, views + NULL_SLOTS, false)
          || !heap_make(device, &d->cpu[D3D12_HEAP_SAMPLERS], D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, samplers + 1, false)
-         || !heap_make(device, &d->cpu[D3D12_HEAP_RTV], D3D12_DESCRIPTOR_HEAP_TYPE_RTV, targets, false)
+         || !heap_make(device, &d->cpu[D3D12_HEAP_RTV], D3D12_DESCRIPTOR_HEAP_TYPE_RTV, targets + 1, false)
          || !heap_make(device, &d->cpu[D3D12_HEAP_DSV], D3D12_DESCRIPTOR_HEAP_TYPE_DSV, targets, false))
       goto fail;
    d->root = root_make(device);
@@ -261,6 +261,14 @@ d3d12_device *d3d12_device_new(ID3D12Device *device, ID3D12CommandQueue *queue, 
       smp.MaxLOD = D3D12_FLOAT32_MAX;
       d->null_sampler = d3d12_slot_alloc(d, D3D12_HEAP_SAMPLERS);
       ID3D12Device_CreateSampler(device, &smp, heap_at(&d->cpu[D3D12_HEAP_SAMPLERS], d->null_sampler));
+      {
+         D3D12_RENDER_TARGET_VIEW_DESC rtv;
+         memset(&rtv, 0, sizeof(rtv));
+         rtv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+         rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+         d->null_rtv = d3d12_slot_alloc(d, D3D12_HEAP_RTV);
+         ID3D12Device_CreateRenderTargetView(device, NULL, &rtv, heap_at(&d->cpu[D3D12_HEAP_RTV], d->null_rtv));
+      }
    }
    return d;
 fail:
@@ -382,6 +390,11 @@ uint64_t d3d12_device_submit(d3d12_device *d)
 uint32_t d3d12_device_epoch(const d3d12_device *d)
 {
    return d->epoch;
+}
+
+void d3d12_device_forget_bindings(d3d12_device *d)
+{
+   d->epoch++;
 }
 
 uint64_t d3d12_device_pending(const d3d12_device *d)
@@ -551,6 +564,11 @@ D3D12_CPU_DESCRIPTOR_HANDLE d3d12_null_uav(d3d12_device *d)
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_null_sampler(d3d12_device *d)
 {
    return heap_at(&d->cpu[D3D12_HEAP_SAMPLERS], d->null_sampler);
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE d3d12_null_rtv(d3d12_device *d)
+{
+   return heap_at(&d->cpu[D3D12_HEAP_RTV], d->null_rtv);
 }
 
 /* ---- resources ---- */

@@ -36,9 +36,7 @@ typedef struct d3d11_copy d3d11_copy;
 d3d11_copy *d3d11_copy_new(d3d11_device *d, char *err, size_t err_cap);
 void d3d11_copy_free(d3d11_copy *c);
 
-/* Whether the texels of formats @a and @b can be copied: the same family,
- * the same texel size where each has a raw layout here, or a compressed
- * format and the integer one of its block's size */
+/* Whether the texels of formats @a and @b can be copied (dxgi_copy_can) */
 bool d3d11_copy_can(DXGI_FORMAT a, DXGI_FORMAT b);
 
 /* A region's texels, bit for bit, from @src's mip and slice (a 3D

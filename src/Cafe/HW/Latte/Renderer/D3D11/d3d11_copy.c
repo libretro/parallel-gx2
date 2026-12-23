@@ -5,269 +5,11 @@
 #include <string.h>
 
 #include "d3d11_copy.h"
+#include "../dxgi_copy.h"
 
 #define D3D11_READBACK_SLOTS 8
 /* D3D11CalcSubresource, which is C++ */
 #define D3D11_SUBRESOURCE(mip, slice, mips) ((UINT)(mip) + (UINT)(slice) * (UINT)(mips))
-
-/* What a raw copy reads and writes a format's texels through: a view of the
- * family's integer format, or (no integer format in it) the format itself,
- * unorm or 11- and 10-bit float, whose values convert to their bits and
- * back exactly. @order lists the shader's channels from the texel's lowest
- * bits up, @bits their widths. */
-enum raw_kind
-{
-   RAW_UINT = 0,
-   RAW_UNORM,
-   RAW_F11
-};
-
-struct raw_layout
-{
-   DXGI_FORMAT view;
-   unsigned kind, count;
-   unsigned order[4], bits[4];
-};
-
-static bool raw_layout_of(DXGI_FORMAT f, struct raw_layout *r)
-{
-   static const unsigned rgba[4] = { 0, 1, 2, 3 }, bgra[4] = { 2, 1, 0, 3 };
-   const unsigned *order = rgba;
-   unsigned i;
-   memset(r, 0, sizeof(*r));
-   r->kind = RAW_UINT;
-   switch (dxgi_format_typeless(f))
-   {
-      case DXGI_FORMAT_R8_TYPELESS:            r->view = DXGI_FORMAT_R8_UINT; r->count = 1; r->bits[0] = 8; break;
-      case DXGI_FORMAT_R8G8_TYPELESS:          r->view = DXGI_FORMAT_R8G8_UINT; r->count = 2; r->bits[0] = r->bits[1] = 8; break;
-      case DXGI_FORMAT_R8G8B8A8_TYPELESS:
-         r->view = DXGI_FORMAT_R8G8B8A8_UINT;
-         r->count = 4;
-         r->bits[0] = r->bits[1] = r->bits[2] = r->bits[3] = 8;
-         break;
-      case DXGI_FORMAT_R10G10B10A2_TYPELESS:
-         r->view = DXGI_FORMAT_R10G10B10A2_UINT;
-         r->count = 4;
-         r->bits[0] = r->bits[1] = r->bits[2] = 10;
-         r->bits[3] = 2;
-         break;
-      case DXGI_FORMAT_R16_TYPELESS:           r->view = DXGI_FORMAT_R16_UINT; r->count = 1; r->bits[0] = 16; break;
-      case DXGI_FORMAT_R16G16_TYPELESS:        r->view = DXGI_FORMAT_R16G16_UINT; r->count = 2; r->bits[0] = r->bits[1] = 16; break;
-      case DXGI_FORMAT_R16G16B16A16_TYPELESS:
-         r->view = DXGI_FORMAT_R16G16B16A16_UINT;
-         r->count = 4;
-         r->bits[0] = r->bits[1] = r->bits[2] = r->bits[3] = 16;
-         break;
-      case DXGI_FORMAT_R32_TYPELESS:           r->view = DXGI_FORMAT_R32_UINT; r->count = 1; r->bits[0] = 32; break;
-      case DXGI_FORMAT_R32G32_TYPELESS:        r->view = DXGI_FORMAT_R32G32_UINT; r->count = 2; r->bits[0] = r->bits[1] = 32; break;
-      case DXGI_FORMAT_R32G32B32A32_TYPELESS:
-         r->view = DXGI_FORMAT_R32G32B32A32_UINT;
-         r->count = 4;
-         r->bits[0] = r->bits[1] = r->bits[2] = r->bits[3] = 32;
-         break;
-      default:
-         switch (f)
-         {
-            case DXGI_FORMAT_B5G6R5_UNORM:
-               r->view = f;
-               r->kind = RAW_UNORM;
-               r->count = 3;
-               r->bits[0] = 5;
-               r->bits[1] = 6;
-               r->bits[2] = 5;
-               order = bgra;
-               break;
-            case DXGI_FORMAT_B5G5R5A1_UNORM:
-               r->view = f;
-               r->kind = RAW_UNORM;
-               r->count = 4;
-               r->bits[0] = r->bits[1] = r->bits[2] = 5;
-               r->bits[3] = 1;
-               order = bgra;
-               break;
-            case DXGI_FORMAT_R11G11B10_FLOAT:
-               r->view = f;
-               r->kind = RAW_F11;
-               r->count = 3;
-               r->bits[0] = r->bits[1] = 11;
-               r->bits[2] = 10;
-               break;
-            default:
-               return false;
-         }
-         break;
-   }
-   for (i = 0; i < 4; i++)
-      r->order[i] = order[i];
-   return true;
-}
-
-static unsigned raw_total_bits(const struct raw_layout *r)
-{
-   unsigned i, n = 0;
-   for (i = 0; i < r->count; i++)
-      n += r->bits[i];
-   return n;
-}
-
-/* A block-compressed format and an integer one of its block's size, which
- * Direct3D copies between */
-static bool block_pair(DXGI_FORMAT a, DXGI_FORMAT b)
-{
-   const unsigned sa = dxgi_format_block_side(a), sb = dxgi_format_block_side(b);
-   DXGI_FORMAT plain;
-   if ((sa > 1) == (sb > 1))
-      return false;
-   plain = sa > 1 ? b : a;
-   if (dxgi_format_block_bytes(a) != dxgi_format_block_bytes(b))
-      return false;
-   plain = dxgi_format_typeless(plain);
-   return plain == DXGI_FORMAT_R32G32_TYPELESS || plain == DXGI_FORMAT_R16G16B16A16_TYPELESS
-         || plain == DXGI_FORMAT_R32G32B32A32_TYPELESS;
-}
-
-static bool same_family(DXGI_FORMAT a, DXGI_FORMAT b)
-{
-   const DXGI_FORMAT ta = dxgi_format_typeless(a);
-   return a == b || (ta != DXGI_FORMAT_UNKNOWN && ta == dxgi_format_typeless(b));
-}
-
-bool d3d11_copy_can(DXGI_FORMAT a, DXGI_FORMAT b)
-{
-   struct raw_layout ra, rb;
-   if (same_family(a, b) || block_pair(a, b))
-      return true;
-   return raw_layout_of(a, &ra) && raw_layout_of(b, &rb) && raw_total_bits(&ra) == raw_total_bits(&rb);
-}
-
-/* ------------------------------------------------------------------ */
-/* Shaders                                                             */
-/* ------------------------------------------------------------------ */
-
-static const char *const s_vs[] = {
-   "#version 450\n",
-   "void main()\n",
-   "{\n",
-   "   vec2 p = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));\n",
-   "   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n",
-   "}\n",
-   NULL
-};
-
-/* The constants: rect the destination's origin (xy) and the source's (zw);
- * where the source's slice (x) and whether it is 3D (y); src and dst each
- * layout's kind, channel count, order (two bits each) and widths (eight
- * bits each); widths each layout's width of every shader channel */
-static const char *const s_common[] = {
-   "#version 450\n",
-   "layout(std140, binding = 0) uniform Copy { ivec4 rect; ivec4 where; uvec4 src; uvec4 dst; uvec4 widths; } u;\n",
-   "layout(binding = 1) uniform usampler2DArray srcU;\n",
-   "layout(binding = 2) uniform sampler2DArray srcF;\n",
-   "layout(binding = 3) uniform usampler3D srcU3;\n",
-   "layout(binding = 4) uniform sampler3D srcF3;\n",
-   "uint maskOf(uint w) { return w >= 32u ? 0xFFFFFFFFu : (1u << w) - 1u; }\n",
-   "ivec3 at() { return ivec3(ivec2(gl_FragCoord.xy) - u.rect.xy + u.rect.zw, u.where.x); }\n",
-   "vec4 readF() { return u.where.y != 0 ? texelFetch(srcF3, at(), 0) : texelFetch(srcF, at(), 0); }\n",
-   NULL
-};
-
-static const char *const s_bits_main[] = {
-   "uvec4 bits()\n",
-   "{\n",
-   "   uvec4 c;\n",
-   "   if (u.src.x == 0u)\n",
-   "      c = u.where.y != 0 ? texelFetch(srcU3, at(), 0) : texelFetch(srcU, at(), 0);\n",
-   "   else\n",
-   "   {\n",
-   "      vec4 f = readF();\n",
-   "      for (uint i = 0u; i < 4u; i++)\n",
-   "      {\n",
-   "         uint w = (u.widths.x >> (8u * i)) & 0xFFu;\n",
-   "         if (u.src.x == 1u)\n",
-   "            c[i] = uint(round(f[i] * float(maskOf(w))));\n",
-   "         else\n",
-   "            c[i] = (packHalf2x16(vec2(f[i], 0.0)) >> (15u - w)) & maskOf(w);\n",
-   "      }\n",
-   "   }\n",
-   "   uint words[4] = uint[4](0u, 0u, 0u, 0u);\n",
-   "   uint pos = 0u;\n",
-   "   for (uint i = 0u; i < u.src.y; i++)\n",
-   "   {\n",
-   "      uint ch = (u.src.z >> (2u * i)) & 3u;\n",
-   "      uint w = (u.src.w >> (8u * i)) & 0xFFu;\n",
-   "      words[pos >> 5u] |= (c[ch] & maskOf(w)) << (pos & 31u);\n",
-   "      pos += w;\n",
-   "   }\n",
-   "   uvec4 o = uvec4(0u);\n",
-   "   pos = 0u;\n",
-   "   for (uint i = 0u; i < u.dst.y; i++)\n",
-   "   {\n",
-   "      uint ch = (u.dst.z >> (2u * i)) & 3u;\n",
-   "      uint w = (u.dst.w >> (8u * i)) & 0xFFu;\n",
-   "      o[ch] = (words[pos >> 5u] >> (pos & 31u)) & maskOf(w);\n",
-   "      pos += w;\n",
-   "   }\n",
-   "   return o;\n",
-   "}\n",
-   NULL
-};
-
-static const char *const s_bits_uint[] = {
-   "layout(location = 0) out uvec4 colour;\n",
-   "void main() { colour = bits(); }\n",
-   NULL
-};
-
-static const char *const s_bits_float[] = {
-   "layout(location = 0) out vec4 colour;\n",
-   "void main()\n",
-   "{\n",
-   "   uvec4 b = bits();\n",
-   "   for (uint i = 0u; i < 4u; i++)\n",
-   "   {\n",
-   "      uint w = (u.widths.y >> (8u * i)) & 0xFFu;\n",
-   "      if (u.dst.x == 1u)\n",
-   "         colour[i] = w != 0u ? float(b[i]) / float(maskOf(w)) : 0.0;\n",
-   "      else\n",
-   "         colour[i] = unpackHalf2x16(b[i] << (15u - w)).x;\n",
-   "   }\n",
-   "}\n",
-   NULL
-};
-
-static const char *const s_to_colour[] = {
-   "layout(location = 0) out vec4 colour;\n",
-   "void main() { colour = vec4(readF().r, 0.0, 0.0, 0.0); }\n",
-   NULL
-};
-
-/* A region scaled into another, through the sampler at slot 2: rect the
- * destination's origin (xy) and size (zw), src the source region's size */
-static const char *const s_blit[] = {
-   "layout(location = 0) out vec4 colour;\n",
-   "void main()\n",
-   "{\n",
-   "   vec2 t = (gl_FragCoord.xy - vec2(u.rect.xy)) / vec2(u.rect.zw);\n",
-   "   vec2 uv = t * vec2(u.src.xy) / vec2(textureSize(srcF, 0).xy);\n",
-   "   colour = texture(srcF, vec3(uv, 0.0));\n",
-   "}\n",
-   NULL
-};
-
-static const char *const s_to_depth[] = {
-   "void main() { gl_FragDepth = readF().r; }\n",
-   NULL
-};
-
-enum copy_ps
-{
-   PS_BITS_UINT = 0,
-   PS_BITS_FLOAT,
-   PS_TO_COLOUR,
-   PS_TO_DEPTH,
-   PS_BLIT,
-   PS_COUNT
-};
 
 struct readback_slot
 {
@@ -283,7 +25,7 @@ struct d3d11_copy
 {
    d3d11_device *d;
    d3d11_shader vs;
-   d3d11_shader ps[PS_COUNT];
+   d3d11_shader ps[DXGI_COPY_PS_COUNT];
    ID3D11SamplerState *point, *linear;
    struct readback_slot slots[D3D11_READBACK_SLOTS];
    uint32_t staging_made; /* staging textures made, for the tests */
@@ -294,40 +36,10 @@ uint32_t d3d11_copy_staging_made(const d3d11_copy *c)
    return c->staging_made;
 }
 
-/* The lines of up to three parts, joined (C89 keeps a string short) */
-static char *join_lines(const char *const *a, const char *const *b, const char *const *c, size_t *len)
-{
-   const char *const *parts[3];
-   size_t n = 0;
-   char *out;
-   unsigned p, i;
-   parts[0] = a;
-   parts[1] = b;
-   parts[2] = c;
-   for (p = 0; p < 3; p++)
-      for (i = 0; parts[p] && parts[p][i]; i++)
-         n += strlen(parts[p][i]);
-   out = (char *)malloc(n + 1);
-   if (!out)
-      return NULL;
-   n = 0;
-   for (p = 0; p < 3; p++)
-      for (i = 0; parts[p] && parts[p][i]; i++)
-      {
-         const size_t l = strlen(parts[p][i]);
-         memcpy(out + n, parts[p][i], l);
-         n += l;
-      }
-   out[n] = '\0';
-   *len = n;
-   return out;
-}
-
-static bool make_stage(d3d11_copy *c, d3d11_shader *s, enum d3d11_stage stage, const char *const *a,
-      const char *const *b, const char *const *tail, char *err, size_t err_cap)
+static bool make_stage(d3d11_copy *c, d3d11_shader *s, enum d3d11_stage stage, int which, char *err, size_t err_cap)
 {
    size_t len;
-   char *src = join_lines(a, b, tail, &len);
+   char *src = dxgi_copy_source(which, &len);
    bool ok;
    if (!src)
       return false;
@@ -346,16 +58,17 @@ d3d11_copy *d3d11_copy_new(d3d11_device *d, char *err, size_t err_cap)
    c->d = d;
    for (i = 0; i < D3D11_READBACK_SLOTS; i++)
       c->slots[i].format = DXGI_FORMAT_UNKNOWN;
-   if (!make_stage(c, &c->vs, D3D11_STAGE_VERTEX, s_vs, NULL, NULL, err, err_cap)
-         || !make_stage(c, &c->ps[PS_BITS_UINT], D3D11_STAGE_PIXEL, s_common, s_bits_main, s_bits_uint, err, err_cap)
-         || !make_stage(c, &c->ps[PS_BITS_FLOAT], D3D11_STAGE_PIXEL, s_common, s_bits_main, s_bits_float, err, err_cap)
-         || !make_stage(c, &c->ps[PS_TO_COLOUR], D3D11_STAGE_PIXEL, s_common, NULL, s_to_colour, err, err_cap)
-         || !make_stage(c, &c->ps[PS_TO_DEPTH], D3D11_STAGE_PIXEL, s_common, NULL, s_to_depth, err, err_cap)
-         || !make_stage(c, &c->ps[PS_BLIT], D3D11_STAGE_PIXEL, s_common, NULL, s_blit, err, err_cap))
+   if (!make_stage(c, &c->vs, D3D11_STAGE_VERTEX, DXGI_COPY_VS, err, err_cap))
    {
       d3d11_copy_free(c);
       return NULL;
    }
+   for (i = 0; i < DXGI_COPY_PS_COUNT; i++)
+      if (!make_stage(c, &c->ps[i], D3D11_STAGE_PIXEL, (int)i, err, err_cap))
+      {
+         d3d11_copy_free(c);
+         return NULL;
+      }
    memset(&sd, 0, sizeof(sd));
    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -390,7 +103,7 @@ void d3d11_copy_free(d3d11_copy *c)
          ID3D11Query_Release(s->done);
    }
    d3d11_shader_free(&c->vs);
-   for (i = 0; i < PS_COUNT; i++)
+   for (i = 0; i < DXGI_COPY_PS_COUNT; i++)
       d3d11_shader_free(&c->ps[i]);
    free(c);
 }
@@ -399,34 +112,9 @@ void d3d11_copy_free(d3d11_copy *c)
 /* Copies                                                              */
 /* ------------------------------------------------------------------ */
 
-struct copy_constants
-{
-   int32_t rect[4];
-   int32_t where[4];
-   uint32_t src[4];
-   uint32_t dst[4];
-   uint32_t widths[4];
-};
-
-static void layout_words(const struct raw_layout *r, uint32_t out[4], uint32_t *widths)
-{
-   unsigned i;
-   out[0] = r->kind;
-   out[1] = r->count;
-   out[2] = 0;
-   out[3] = 0;
-   *widths = 0;
-   for (i = 0; i < r->count; i++)
-   {
-      out[2] |= r->order[i] << (2 * i);
-      out[3] |= r->bits[i] << (8 * i);
-      *widths |= r->bits[i] << (8 * r->order[i]);
-   }
-}
-
 /* A draw of @ps over the destination's @x, @y, @w x @h, reading @srv (a 2D
  * array view or, @src3d, a 3D one) at @slot, into @rtv or @dsv */
-static bool copy_draw(d3d11_copy *c, enum copy_ps ps, const struct copy_constants *k, ID3D11ShaderResourceView *srv,
+static bool copy_draw(d3d11_copy *c, enum dxgi_copy_stage ps, const dxgi_copy_constants *k, ID3D11ShaderResourceView *srv,
       unsigned slot, ID3D11SamplerState *sampler, ID3D11RenderTargetView *rtv, ID3D11DepthStencilView *dsv,
       uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
@@ -507,43 +195,37 @@ static bool copy_draw(d3d11_copy *c, enum copy_ps ps, const struct copy_constant
    return true;
 }
 
+bool d3d11_copy_can(DXGI_FORMAT a, DXGI_FORMAT b)
+{
+   return dxgi_copy_can(a, b);
+}
+
 bool d3d11_copy_texels(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_mip, uint32_t dst_slice,
       uint32_t dst_x, uint32_t dst_y, d3d11_texture *src, uint32_t src_mip, uint32_t src_slice,
       uint32_t src_x, uint32_t src_y, uint32_t width, uint32_t height)
 {
-   struct raw_layout rs, rd;
-   struct copy_constants k;
+   dxgi_copy_plan p;
    const bool src3d = src->dim == D3D11_DIM_3D;
    ID3D11ShaderResourceView *srv;
    ID3D11RenderTargetView *rtv;
-   if (same_family(dst->format, src->format) || block_pair(dst->format, src->format))
+   if (dxgi_copy_same_family(dst->format, src->format) || dxgi_copy_block_pair(dst->format, src->format))
    {
       d3d11_texture_copy(c->d, dst, dst_mip, dst_slice, dst_x, dst_y, src, src_mip, src_slice, src_x, src_y,
             width, height);
       return true;
    }
-   if (!raw_layout_of(src->format, &rs) || !raw_layout_of(dst->format, &rd)
-         || raw_total_bits(&rs) != raw_total_bits(&rd) || dst->depth_target || src->depth_target)
+   if (dst->depth_target || src->depth_target
+         || !dxgi_copy_texels_plan(&p, dst->format, src->format, src3d, src_slice, dst_x, dst_y, src_x, src_y))
       return false;
-   memset(&k, 0, sizeof(k));
-   k.rect[0] = (int32_t)dst_x;
-   k.rect[1] = (int32_t)dst_y;
-   k.rect[2] = (int32_t)src_x;
-   k.rect[3] = (int32_t)src_y;
-   k.where[0] = src3d ? (int32_t)src_slice : 0;
-   k.where[1] = src3d ? 1 : 0;
-   layout_words(&rs, k.src, &k.widths[0]);
-   layout_words(&rd, k.dst, &k.widths[1]);
-   srv = d3d11_texture_srv_as(c->d, src, src_mip, src3d ? 0 : src_slice, 1, rs.view);
-   rtv = d3d11_texture_rtv_as(c->d, dst, dst_mip, dst_slice, 1, rd.view);
-   return copy_draw(c, rd.kind == RAW_UINT ? PS_BITS_UINT : PS_BITS_FLOAT, &k, srv,
-         rs.kind == RAW_UINT ? (src3d ? 3 : 1) : (src3d ? 4 : 2), NULL, rtv, NULL, dst_x, dst_y, width, height);
+   srv = d3d11_texture_srv_as(c->d, src, src_mip, src3d ? 0 : src_slice, 1, p.src_view);
+   rtv = d3d11_texture_rtv_as(c->d, dst, dst_mip, dst_slice, 1, p.dst_view);
+   return copy_draw(c, p.ps, &p.k, srv, p.slot, NULL, rtv, NULL, dst_x, dst_y, width, height);
 }
 
 bool d3d11_copy_surface(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_mip, uint32_t dst_slice,
       d3d11_texture *src, uint32_t src_mip, uint32_t src_slice, uint32_t width, uint32_t height)
 {
-   struct copy_constants k;
+   dxgi_copy_constants k;
    const bool src3d = src->dim == D3D11_DIM_3D;
    ID3D11ShaderResourceView *srv = d3d11_texture_srv_as(c->d, src, src_mip, src3d ? 0 : src_slice, 1,
          DXGI_FORMAT_UNKNOWN);
@@ -551,16 +233,16 @@ bool d3d11_copy_surface(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_mip, uin
    k.where[0] = src3d ? (int32_t)src_slice : 0;
    k.where[1] = src3d ? 1 : 0;
    if (dst->depth_target)
-      return copy_draw(c, PS_TO_DEPTH, &k, srv, src3d ? 4 : 2, NULL, NULL,
+      return copy_draw(c, DXGI_COPY_TO_DEPTH, &k, srv, src3d ? 4 : 2, NULL, NULL,
             d3d11_texture_dsv(c->d, dst, dst_mip, dst_slice, 1), 0, 0, width, height);
-   return copy_draw(c, PS_TO_COLOUR, &k, srv, src3d ? 4 : 2, NULL, d3d11_texture_rtv(c->d, dst, dst_mip, dst_slice, 1),
+   return copy_draw(c, DXGI_COPY_TO_COLOUR, &k, srv, src3d ? 4 : 2, NULL, d3d11_texture_rtv(c->d, dst, dst_mip, dst_slice, 1),
          NULL, 0, 0, width, height);
 }
 
 bool d3d11_copy_blit(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h,
       d3d11_texture *src, uint32_t src_w, uint32_t src_h, bool linear)
 {
-   struct copy_constants k;
+   dxgi_copy_constants k;
    if (src->depth_target || dst->depth_target || !dst_w || !dst_h || !src_w || !src_h)
       return false;
    memset(&k, 0, sizeof(k));
@@ -570,7 +252,7 @@ bool d3d11_copy_blit(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_x, uint32_t
    k.rect[3] = (int32_t)dst_h;
    k.src[0] = src_w;
    k.src[1] = src_h;
-   return copy_draw(c, PS_BLIT, &k, d3d11_texture_srv_as(c->d, src, 0, 0, 1, DXGI_FORMAT_UNKNOWN), 2,
+   return copy_draw(c, DXGI_COPY_BLIT, &k, d3d11_texture_srv_as(c->d, src, 0, 0, 1, DXGI_FORMAT_UNKNOWN), 2,
          linear ? c->linear : c->point, d3d11_texture_rtv(c->d, dst, 0, 0, 1), NULL, dst_x, dst_y, dst_w, dst_h);
 }
 

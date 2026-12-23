@@ -16,13 +16,15 @@ UNITS := d3d11_device_test.c d3d11_present_test.c d3d11_bind_test.c d3d11_buffer
 	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.c $(SRC)/Cafe/HW/Latte/Renderer/latte_format.c \
 	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.c $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_present.c \
 	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_bind.c $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_buffer.c \
-	$(SRC)/Cafe/HW/Latte/Renderer/granule_heap.c $(SRC)/Cafe/HW/Latte/Renderer/dxgi_format.c
+	$(SRC)/Cafe/HW/Latte/Renderer/granule_heap.c $(SRC)/Cafe/HW/Latte/Renderer/dxgi_format.c \
+	$(SRC)/Cafe/HW/Latte/Renderer/dxgi_copy.c
 
 d3d11_device_test.exe: $(UNITS) $(RSLC) $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_device.h \
 	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.h $(SRC)/Cafe/HW/Latte/Renderer/latte_format.h \
 	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.h $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_present.h \
 	$(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_bind.h $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_buffer.h \
-	$(SRC)/Cafe/HW/Latte/Renderer/granule_heap.h $(SRC)/Cafe/HW/Latte/Renderer/dxgi_format.h
+	$(SRC)/Cafe/HW/Latte/Renderer/granule_heap.h $(SRC)/Cafe/HW/Latte/Renderer/dxgi_format.h \
+	$(SRC)/Cafe/HW/Latte/Renderer/dxgi_copy.h
 	for f in $(UNITS); do $(CC) $(C89_FLAGS) $(FLAGS) -c $$f -o $$(basename $$f .c).o || exit 1; done
 	for f in $(RSLC); do $(CC) $(FLAGS) -DRSLC_EXTENDED -DRSLC_NO_TEXT -c $$f -o $$(basename $$f .c).o || exit 1; done
 	$(CC) -static -o $@ *.o -ld3d11 -luuid -lm

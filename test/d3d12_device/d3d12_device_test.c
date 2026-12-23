@@ -22,7 +22,9 @@
  *    it has refused;
  *  - the buffers (d3d12_buffer.c, d3d12_buffer_test.c);
  *  - the state translation and pipelines (d3d12_state.c, d3d12_state_test.c);
- *  - the textures (d3d12_texture.c, d3d12_texture_test.c).
+ *  - the textures (d3d12_texture.c, d3d12_texture_test.c);
+ *  - the copies by a draw (d3d12_copy.c, d3d12_copy_test.c);
+ *  - what a draw binds (d3d12_bind.c, d3d12_bind_test.c).
  * C89. */
 
 #define COBJMACROS
@@ -41,6 +43,8 @@
 int d3d12_buffer_tests(ID3D12Device *dev, d3d12_device *d, void (*draw)(void));
 int d3d12_state_tests(d3d12_device *d);
 int d3d12_texture_tests(d3d12_device *d);
+int d3d12_copy_tests(d3d12_device *d);
+int d3d12_bind_tests(d3d12_device *d, ID3D12Resource *buffer);
 
 static int s_failures;
 #define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
@@ -213,7 +217,7 @@ static void test_slots(void)
       got[i] = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
    for (i = 0; i < TARGETS; i++)
    {
-      CHECK(got[i] < TARGETS);
+      CHECK(got[i] <= TARGETS);
       for (j = 0; j < i; j++)
          dup += got[i] == got[j];
    }
@@ -589,6 +593,16 @@ int main(void)
       s_failures += d3d12_buffer_tests(s_dev, s_d, s_pso ? query_draw : NULL);
       s_failures += d3d12_state_tests(s_d);
       s_failures += d3d12_texture_tests(s_d);
+      s_failures += d3d12_copy_tests(s_d);
+      {
+         ID3D12Resource *vb = buffer_make(D3D12_HEAP_TYPE_UPLOAD, 8192, D3D12_RESOURCE_STATE_GENERIC_READ);
+         CHECK(vb != NULL);
+         if (vb)
+         {
+            s_failures += d3d12_bind_tests(s_d, vb);
+            ID3D12Resource_Release(vb);
+         }
+      }
       d3d12_texture_free(s_d, &s_query_rt);
       if (s_query_rtv != ~0u)
          d3d12_slot_free(s_d, D3D12_HEAP_RTV, s_query_rtv);
