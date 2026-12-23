@@ -214,6 +214,7 @@ void RendererD3D11::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 {
 	if (m_skipSequence || !m_buffersMade)
 		return;
+	EnsureContext();
 	auto& lcr = LatteGPUState.contextNew;
 	if (lcr.GetSpecialStateValues()[8] != 0)
 	{

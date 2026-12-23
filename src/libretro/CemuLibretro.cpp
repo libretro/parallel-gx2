@@ -63,6 +63,9 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "libretro_vulkan.h"
+#ifdef ENABLE_D3D11
+#include "Cafe/HW/Latte/Renderer/D3D11/RendererD3D11.h"
+#endif
 #include "libretro/LibretroVkDevice.h"
 #endif
 
@@ -730,7 +733,7 @@ static uint32_t s_gl_shown_width = SCREEN_WIDTH, s_gl_shown_height = SCREEN_HEIG
 static bool s_use_hw_render = false;
 static bool s_hw_render_initialized = false;
 
-enum class SelectedGraphicsAPI { OpenGL, Vulkan };
+enum class SelectedGraphicsAPI { OpenGL, Vulkan, D3D11 };
 static SelectedGraphicsAPI s_graphics_api = SelectedGraphicsAPI::OpenGL;
 
 // DRC layout state is shared with VulkanRenderer via LibretroDRC.h.
@@ -807,6 +810,14 @@ static uint32_t libretro_out_height();
 // with Both Screens (VulkanRenderer::UpdatePresentationImageSize).
 static uint32_t libretro_out_width()
 {
+#ifdef ENABLE_D3D11
+	if (s_graphics_api == SelectedGraphicsAPI::D3D11)
+	{
+		if (auto* d = g_renderer && g_renderer->GetType() == RendererAPI::D3D11 ? (RendererD3D11*)g_renderer.get() : nullptr; d && d->m_presentWidth)
+			return d->m_presentWidth;
+		return s_out_size_taken ? s_out_width : s_wanted_out_width;
+	}
+#endif
 	if (s_graphics_api != SelectedGraphicsAPI::Vulkan) return s_gl_shown_width;
 #ifdef ENABLE_VULKAN
 	if (auto* vk = g_renderer && g_renderer->GetType() == RendererAPI::Vulkan ? VulkanRenderer::GetInstance() : nullptr; vk && vk->m_presentWidth)
@@ -817,6 +828,14 @@ static uint32_t libretro_out_width()
 
 static uint32_t libretro_out_height()
 {
+#ifdef ENABLE_D3D11
+	if (s_graphics_api == SelectedGraphicsAPI::D3D11)
+	{
+		if (auto* d = g_renderer && g_renderer->GetType() == RendererAPI::D3D11 ? (RendererD3D11*)g_renderer.get() : nullptr; d && d->m_presentHeight)
+			return d->m_presentHeight;
+		return s_out_size_taken ? s_out_height : s_wanted_out_height;
+	}
+#endif
 	if (s_graphics_api != SelectedGraphicsAPI::Vulkan) return s_gl_shown_height;
 #ifdef ENABLE_VULKAN
 	if (auto* vk = g_renderer && g_renderer->GetType() == RendererAPI::Vulkan ? VulkanRenderer::GetInstance() : nullptr; vk && vk->m_presentHeight)
@@ -3851,6 +3870,19 @@ RETRO_API void retro_init()
 		}
 	}
 #endif
+	// Direct3D 11, on Windows: through version 2 of the frontend's Direct3D 11
+	// interface (d3d11_present.h); elsewhere the option keeps what is above
+	if (const char* v = libretro_get_option_value("cemu_gpu_api"); v && libretro_iequals(v, "Direct3D 11"))
+	{
+#ifdef ENABLE_D3D11
+		s_graphics_api = SelectedGraphicsAPI::D3D11;
+		GetConfig().graphic_api = kD3D11;
+		libretro_log(RETRO_LOG_INFO, "Direct3D 11 graphics API selected\n");
+#else
+		libretro_log(RETRO_LOG_WARN, "Direct3D 11 is Windows only, keeping %s\n",
+			s_graphics_api == SelectedGraphicsAPI::Vulkan ? "Vulkan" : "OpenGL");
+#endif
+	}
 	if (s_graphics_api == SelectedGraphicsAPI::OpenGL)
 		GetConfig().graphic_api = kOpenGL;
 
@@ -5297,6 +5329,39 @@ static void libretro_create_renderer()
 	// A context restore finds one already built and leaves it alone.
 	if (!g_renderer)
 	{
+#ifdef ENABLE_D3D11
+		if (s_graphics_api == SelectedGraphicsAPI::D3D11)
+		{
+			const struct retro_hw_render_interface_d3d11* iface = d3d11_present_interface(environ_cb);
+			if (!iface)
+				libretro_log(RETRO_LOG_ERROR, "Direct3D 11: the frontend's interface is not version 2\n");
+			else
+			{
+				auto* d3d = new RendererD3D11(iface->device, iface->context);
+				if (!d3d->IsReady())
+				{
+					delete d3d;
+					libretro_log(RETRO_LOG_ERROR, "Direct3D 11: the renderer could not be made on the frontend's device\n");
+				}
+				else
+				{
+					g_renderer.reset(d3d);
+					d3d->SetPresent(d3d11_present_new(iface, d3d->GetDevice()));
+					cemuLog_log(LogType::Force, "[libretro] renderer created");
+					if (!s_out_size_taken)
+					{
+						s_out_width = s_wanted_out_width;
+						s_out_height = s_wanted_out_height;
+						s_out_size_taken = true;
+						libretro_publish_tv_start_size();
+					}
+					d3d->CreatePresentationImage(s_out_width, s_out_height);
+					libretro_log(RETRO_LOG_INFO, "RendererD3D11 created on the frontend's device\n");
+				}
+			}
+		}
+		else
+#endif
 #ifdef ENABLE_VULKAN
 		if (s_graphics_api == SelectedGraphicsAPI::Vulkan)
 		{
@@ -5699,6 +5764,32 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 	}
 
 	// Set up HW render context based on selected graphics API
+#ifdef ENABLE_D3D11
+	if (s_graphics_api == SelectedGraphicsAPI::D3D11)
+	{
+		static struct retro_hw_render_context_negotiation_interface_d3d11 s_d3d11_negotiation;
+		s_hw_render.context_type = RETRO_HW_CONTEXT_D3D11;
+		s_hw_render.version_major = 11;
+		s_hw_render.version_minor = 1;
+		s_hw_render.context_reset = libretro_context_reset;
+		s_hw_render.context_destroy = libretro_context_destroy;
+		s_hw_render.cache_context = true;
+		s_hw_render.debug_context = false;
+		if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &s_hw_render))
+		{
+			libretro_log(RETRO_LOG_ERROR, "Direct3D 11 is not the frontend's video driver\n");
+			return false;
+		}
+		// version 2: the context shared with the frontend's thread
+		if (!d3d11_present_negotiate(environ_cb, &s_d3d11_negotiation))
+		{
+			libretro_log(RETRO_LOG_ERROR, "Direct3D 11: the frontend has no version 2 of the interface\n");
+			return false;
+		}
+		s_use_hw_render = true;
+		libretro_log(RETRO_LOG_INFO, "Direct3D 11.1 HW render context requested\n");
+	}
+#endif
 #ifdef ENABLE_VULKAN
 	if (s_graphics_api == SelectedGraphicsAPI::Vulkan)
 	{
@@ -7549,6 +7640,28 @@ RETRO_API void retro_run()
 	}
 	const auto profWaited = prof_clock::now();
 
+#ifdef ENABLE_D3D11
+	// Direct3D 11: the GPU thread handed the frame over at its swap
+	// (RendererD3D11::SwapBuffers); the interface asked for again, as the
+	// frontend may make it anew
+	if (s_graphics_api == SelectedGraphicsAPI::D3D11)
+	{
+		auto* d3d = g_renderer && g_renderer->GetType() == RendererAPI::D3D11 ? (RendererD3D11*)g_renderer.get() : nullptr;
+		if (d3d && d3d->GetPresent())
+			d3d11_present_set_interface(d3d->GetPresent(), d3d11_present_interface(environ_cb));
+		if (!d3d || !d3d->m_presentHasContent)
+		{
+			video_cb(NULL, libretro_out_width(), libretro_out_height(), 0);
+			libretro_finish_run(profStart, profWaited, profTimedOut);
+			return;
+		}
+		libretro_report_out_size();
+		libretro_send_video_views(libretro_out_width(), libretro_out_height());
+		video_cb(RETRO_HW_FRAME_BUFFER_VALID, libretro_out_width(), libretro_out_height(), 0);
+		libretro_finish_run(profStart, profWaited, profTimedOut);
+		return;
+	}
+#endif
 #ifdef ENABLE_VULKAN
 	// Vulkan: present via HW render interface
 	if (s_graphics_api == SelectedGraphicsAPI::Vulkan)

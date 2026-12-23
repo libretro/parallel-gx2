@@ -55,6 +55,12 @@ bool d3d11_copy_texels(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_mip, uint
 bool d3d11_copy_surface(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_mip, uint32_t dst_slice,
       d3d11_texture *src, uint32_t src_mip, uint32_t src_slice, uint32_t width, uint32_t height);
 
+/* @src's mip 0, slice 0, from its origin @src_w x @src_h, scaled into
+ * @dst's mip 0 at (@dst_x, @dst_y) @dst_w x @dst_h, filtered linearly or
+ * not: the frontend's picture (DrawBackbufferQuad). Colour only. */
+bool d3d11_copy_blit(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h,
+      d3d11_texture *src, uint32_t src_w, uint32_t src_h, bool linear);
+
 /* ---- reads ---- */
 
 typedef struct d3d11_readback

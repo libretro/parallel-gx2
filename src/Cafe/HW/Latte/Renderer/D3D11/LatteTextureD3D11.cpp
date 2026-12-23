@@ -145,7 +145,10 @@ LatteTextureReadbackInfoD3D11::LatteTextureReadbackInfoD3D11(RendererD3D11* r, L
 LatteTextureReadbackInfoD3D11::~LatteTextureReadbackInfoD3D11()
 {
 	if (m_started)
+	{
+		m_r->EnsureContext();
 		d3d11_readback_release(m_r->GetCopy(), &m_read);
+	}
 }
 
 void LatteTextureReadbackInfoD3D11::StartTransfer()
@@ -154,6 +157,7 @@ void LatteTextureReadbackInfoD3D11::StartTransfer()
 
 bool LatteTextureReadbackInfoD3D11::IsFinished()
 {
+	m_r->EnsureContext();
 	return m_data || d3d11_readback_ready(m_r->GetCopy(), &m_read);
 }
 
@@ -162,6 +166,7 @@ void LatteTextureReadbackInfoD3D11::ForceFinish()
 	uint32_t pitch = 0;
 	if (!m_data)
 	{
+		m_r->EnsureContext();
 		m_data = (const uint8*)d3d11_readback_data(m_r->GetCopy(), &m_read, &pitch, true);
 		if (m_data)
 			m_rowPitch = pitch;
@@ -183,6 +188,7 @@ bool LatteQueryObjectD3D11::getResult(uint64& numSamplesPassed)
 		numSamplesPassed = 0;
 		return true;
 	}
+	m_r->EnsureContext();
 	if (!d3d11_query_result(&m_r->GetBuffers(), m_query, &n))
 		return false;
 	numSamplesPassed = n;
@@ -191,12 +197,14 @@ bool LatteQueryObjectD3D11::getResult(uint64& numSamplesPassed)
 
 void LatteQueryObjectD3D11::begin()
 {
+	m_r->EnsureContext();
 	if (m_query != ~0u)
 		d3d11_query_begin(&m_r->GetBuffers(), m_query);
 }
 
 void LatteQueryObjectD3D11::end()
 {
+	m_r->EnsureContext();
 	if (m_query != ~0u)
 		d3d11_query_end(&m_r->GetBuffers(), m_query);
 }

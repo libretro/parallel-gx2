@@ -9,6 +9,7 @@ enum GraphicAPI
 	kOpenGL = 0,
 	kVulkan,
 	kMetal,
+	kD3D11,
 	COUNT
 };
 

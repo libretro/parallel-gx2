@@ -241,6 +241,19 @@ static const char *const s_to_colour[] = {
    NULL
 };
 
+/* A region scaled into another, through the sampler at slot 2: rect the
+ * destination's origin (xy) and size (zw), src the source region's size */
+static const char *const s_blit[] = {
+   "layout(location = 0) out vec4 colour;\n",
+   "void main()\n",
+   "{\n",
+   "   vec2 t = (gl_FragCoord.xy - vec2(u.rect.xy)) / vec2(u.rect.zw);\n",
+   "   vec2 uv = t * vec2(u.src.xy) / vec2(textureSize(srcF, 0).xy);\n",
+   "   colour = texture(srcF, vec3(uv, 0.0));\n",
+   "}\n",
+   NULL
+};
+
 static const char *const s_to_depth[] = {
    "void main() { gl_FragDepth = readF().r; }\n",
    NULL
@@ -252,6 +265,7 @@ enum copy_ps
    PS_BITS_FLOAT,
    PS_TO_COLOUR,
    PS_TO_DEPTH,
+   PS_BLIT,
    PS_COUNT
 };
 
@@ -270,7 +284,7 @@ struct d3d11_copy
    d3d11_device *d;
    d3d11_shader vs;
    d3d11_shader ps[PS_COUNT];
-   ID3D11SamplerState *point;
+   ID3D11SamplerState *point, *linear;
    struct readback_slot slots[D3D11_READBACK_SLOTS];
    uint32_t staging_made; /* staging textures made, for the tests */
 };
@@ -336,7 +350,8 @@ d3d11_copy *d3d11_copy_new(d3d11_device *d, char *err, size_t err_cap)
          || !make_stage(c, &c->ps[PS_BITS_UINT], D3D11_STAGE_PIXEL, s_common, s_bits_main, s_bits_uint, err, err_cap)
          || !make_stage(c, &c->ps[PS_BITS_FLOAT], D3D11_STAGE_PIXEL, s_common, s_bits_main, s_bits_float, err, err_cap)
          || !make_stage(c, &c->ps[PS_TO_COLOUR], D3D11_STAGE_PIXEL, s_common, NULL, s_to_colour, err, err_cap)
-         || !make_stage(c, &c->ps[PS_TO_DEPTH], D3D11_STAGE_PIXEL, s_common, NULL, s_to_depth, err, err_cap))
+         || !make_stage(c, &c->ps[PS_TO_DEPTH], D3D11_STAGE_PIXEL, s_common, NULL, s_to_depth, err, err_cap)
+         || !make_stage(c, &c->ps[PS_BLIT], D3D11_STAGE_PIXEL, s_common, NULL, s_blit, err, err_cap))
    {
       d3d11_copy_free(c);
       return NULL;
@@ -347,7 +362,9 @@ d3d11_copy *d3d11_copy_new(d3d11_device *d, char *err, size_t err_cap)
    sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
    sd.MaxLOD = D3D11_FLOAT32_MAX;
    c->point = d3d11_sampler(d, &sd);
-   if (!c->point)
+   sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+   c->linear = d3d11_sampler(d, &sd);
+   if (!c->point || !c->linear)
    {
       d3d11_copy_free(c);
       return NULL;
@@ -410,7 +427,8 @@ static void layout_words(const struct raw_layout *r, uint32_t out[4], uint32_t *
 /* A draw of @ps over the destination's @x, @y, @w x @h, reading @srv (a 2D
  * array view or, @src3d, a 3D one) at @slot, into @rtv or @dsv */
 static bool copy_draw(d3d11_copy *c, enum copy_ps ps, const struct copy_constants *k, ID3D11ShaderResourceView *srv,
-      unsigned slot, ID3D11RenderTargetView *rtv, ID3D11DepthStencilView *dsv, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+      unsigned slot, ID3D11SamplerState *sampler, ID3D11RenderTargetView *rtv, ID3D11DepthStencilView *dsv,
+      uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
    ID3D11DeviceContext1 *ctx = d3d11_device_context(c->d);
    ID3D11ShaderResourceView *srvs[5];
@@ -463,7 +481,7 @@ static bool copy_draw(d3d11_copy *c, enum copy_ps ps, const struct copy_constant
    for (i = 0; i < 5; i++)
    {
       srvs[i] = NULL;
-      samplers[i] = c->point;
+      samplers[i] = sampler ? sampler : c->point;
    }
    srvs[slot] = srv;
    ID3D11DeviceContext1_IASetInputLayout(ctx, NULL);
@@ -519,7 +537,7 @@ bool d3d11_copy_texels(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_mip, uint
    srv = d3d11_texture_srv_as(c->d, src, src_mip, src3d ? 0 : src_slice, 1, rs.view);
    rtv = d3d11_texture_rtv_as(c->d, dst, dst_mip, dst_slice, 1, rd.view);
    return copy_draw(c, rd.kind == RAW_UINT ? PS_BITS_UINT : PS_BITS_FLOAT, &k, srv,
-         rs.kind == RAW_UINT ? (src3d ? 3 : 1) : (src3d ? 4 : 2), rtv, NULL, dst_x, dst_y, width, height);
+         rs.kind == RAW_UINT ? (src3d ? 3 : 1) : (src3d ? 4 : 2), NULL, rtv, NULL, dst_x, dst_y, width, height);
 }
 
 bool d3d11_copy_surface(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_mip, uint32_t dst_slice,
@@ -533,10 +551,27 @@ bool d3d11_copy_surface(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_mip, uin
    k.where[0] = src3d ? (int32_t)src_slice : 0;
    k.where[1] = src3d ? 1 : 0;
    if (dst->depth_target)
-      return copy_draw(c, PS_TO_DEPTH, &k, srv, src3d ? 4 : 2, NULL,
+      return copy_draw(c, PS_TO_DEPTH, &k, srv, src3d ? 4 : 2, NULL, NULL,
             d3d11_texture_dsv(c->d, dst, dst_mip, dst_slice, 1), 0, 0, width, height);
-   return copy_draw(c, PS_TO_COLOUR, &k, srv, src3d ? 4 : 2, d3d11_texture_rtv(c->d, dst, dst_mip, dst_slice, 1),
+   return copy_draw(c, PS_TO_COLOUR, &k, srv, src3d ? 4 : 2, NULL, d3d11_texture_rtv(c->d, dst, dst_mip, dst_slice, 1),
          NULL, 0, 0, width, height);
+}
+
+bool d3d11_copy_blit(d3d11_copy *c, d3d11_texture *dst, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h,
+      d3d11_texture *src, uint32_t src_w, uint32_t src_h, bool linear)
+{
+   struct copy_constants k;
+   if (src->depth_target || dst->depth_target || !dst_w || !dst_h || !src_w || !src_h)
+      return false;
+   memset(&k, 0, sizeof(k));
+   k.rect[0] = (int32_t)dst_x;
+   k.rect[1] = (int32_t)dst_y;
+   k.rect[2] = (int32_t)dst_w;
+   k.rect[3] = (int32_t)dst_h;
+   k.src[0] = src_w;
+   k.src[1] = src_h;
+   return copy_draw(c, PS_BLIT, &k, d3d11_texture_srv_as(c->d, src, 0, 0, 1, DXGI_FORMAT_UNKNOWN), 2,
+         linear ? c->linear : c->point, d3d11_texture_rtv(c->d, dst, 0, 0, 1), NULL, dst_x, dst_y, dst_w, dst_h);
 }
 
 /* ------------------------------------------------------------------ */

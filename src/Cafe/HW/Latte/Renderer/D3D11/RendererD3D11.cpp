@@ -42,6 +42,13 @@ RendererD3D11::~RendererD3D11()
 void RendererD3D11::Shutdown()
 {
 	RendererShaderD3D11::Shutdown();
+	ReleaseContext();
+	if (m_present)
+	{
+		d3d11_present_free(m_present);
+		m_present = nullptr;
+	}
+	d3d11_texture_free(&m_composite);
 	if (m_buffersMade)
 	{
 		d3d11_buffers_free(&m_buffers);
@@ -73,13 +80,17 @@ DXGI_FORMAT RendererD3D11::GetHostFormat(Latte::E_GX2SURFFMT format, bool isDept
 
 void RendererD3D11::Flush(bool waitIdle)
 {
+	EnsureContext();
 	// never waits: Direct3D orders everything after it anyway
 	d3d11_device_context(m_d)->Flush();
 }
 
 void RendererD3D11::NotifyLatteCommandProcessorIdle()
 {
-	d3d11_device_context(m_d)->Flush();
+	// nothing more to draw for now: the context back to the frontend
+	if (m_present && d3d11_present_held(m_present))
+		d3d11_device_context(m_d)->Flush();
+	ReleaseContext();
 }
 
 void RendererD3D11::renderTarget_setViewport(float x, float y, float width, float height, float nearZ, float farZ, bool halfZ)
@@ -142,6 +153,7 @@ void RendererD3D11::texture_clearSlice(LatteTexture* hostTexture, sint32 sliceIn
 void RendererD3D11::texture_loadSlice(LatteTexture* hostTexture, sint32 width, sint32 height, sint32 depth, void* pixelData,
 	sint32 sliceIndex, sint32 mipIndex, uint32 compressedImageSize)
 {
+	EnsureContext();
 	d3d11_texture& t = ((LatteTextureD3D11*)hostTexture)->GetTexture();
 	// Direct3D 11 writes no depth texture from memory: those stay as cleared
 	if (!t.resource || t.depth_target || height <= 0)
@@ -153,6 +165,7 @@ void RendererD3D11::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 
 void RendererD3D11::texture_clearColorSlice(LatteTexture* hostTexture, sint32 sliceIndex, sint32 mipIndex, float r, float g, float b, float a)
 {
+	EnsureContext();
 	d3d11_texture& t = ((LatteTextureD3D11*)hostTexture)->GetTexture();
 	const float rgba[4] = { r, g, b, a };
 	if (t.resource && !t.depth_target)
@@ -162,6 +175,7 @@ void RendererD3D11::texture_clearColorSlice(LatteTexture* hostTexture, sint32 sl
 void RendererD3D11::texture_clearDepthSlice(LatteTexture* hostTexture, uint32 sliceIndex, sint32 mipIndex, bool clearDepth,
 	bool clearStencil, float depthValue, uint32 stencilValue)
 {
+	EnsureContext();
 	d3d11_texture& t = ((LatteTextureD3D11*)hostTexture)->GetTexture();
 	if (t.resource && t.depth_target)
 		d3d11_texture_clear_depth(m_d, &t, (uint32)mipIndex, sliceIndex, clearDepth, clearStencil && hostTexture->hasStencil,
@@ -184,6 +198,7 @@ void RendererD3D11::texture_copyImageSubData(LatteTexture* src, sint32 srcMip, s
 	LatteTexture* dst, sint32 dstMip, sint32 effectiveDstX, sint32 effectiveDstY, sint32 dstSlice, sint32 effectiveCopyWidth,
 	sint32 effectiveCopyHeight, sint32 srcDepth)
 {
+	EnsureContext();
 	d3d11_texture& s = ((LatteTextureD3D11*)src)->GetTexture();
 	d3d11_texture& d = ((LatteTextureD3D11*)dst)->GetTexture();
 	if (!s.resource || !d.resource)
@@ -204,6 +219,7 @@ LatteTextureReadbackInfo* RendererD3D11::texture_createReadback(LatteTextureView
 	// surface's own, as Vulkan
 	if (base->m_isAlternateFormat || base->IsCompressedFormat() || !base->GetTexture().resource)
 		return nullptr;
+	EnsureContext();
 	auto* info = new LatteTextureReadbackInfoD3D11(this, textureView);
 	if (!info->Started())
 	{
@@ -216,6 +232,7 @@ LatteTextureReadbackInfo* RendererD3D11::texture_createReadback(LatteTextureView
 void RendererD3D11::surfaceCopy_copySurfaceWithFormatConversion(LatteTexture* sourceTexture, sint32 srcMip, sint32 srcSlice,
 	LatteTexture* destinationTexture, sint32 dstMip, sint32 dstSlice, sint32 width, sint32 height)
 {
+	EnsureContext();
 	d3d11_texture& s = ((LatteTextureD3D11*)sourceTexture)->GetTexture();
 	d3d11_texture& d = ((LatteTextureD3D11*)destinationTexture)->GetTexture();
 	if (s.resource && d.resource)
@@ -236,16 +253,19 @@ void RendererD3D11::bufferCache_init(const sint32 bufferSize)
 
 void RendererD3D11::bufferCache_upload(uint8* buffer, sint32 size, uint32 bufferOffset)
 {
+	EnsureContext();
 	d3d11_buffers_upload(&m_buffers, buffer, (uint32)size, bufferOffset);
 }
 
 void RendererD3D11::bufferCache_copy(uint32 srcOffset, uint32 dstOffset, uint32 size)
 {
+	EnsureContext();
 	d3d11_buffers_copy(&m_buffers, srcOffset, dstOffset, size);
 }
 
 void RendererD3D11::bufferCache_copyStreamoutToMainBuffer(uint32 srcOffset, uint32 dstOffset, uint32 size)
 {
+	EnsureContext();
 	d3d11_buffers_copy_streamout(&m_buffers, srcOffset, dstOffset, size);
 }
 
@@ -307,6 +327,7 @@ void RendererD3D11::indexData_releaseIndexMemory(IndexAllocation& allocation)
 
 void RendererD3D11::indexData_uploadIndexMemory(IndexAllocation& allocation)
 {
+	EnsureContext();
 	if (!allocation.rendererInternal)
 		return;
 	const uint32 offset = (uint32)((uintptr_t)allocation.rendererInternal - 1);
@@ -332,5 +353,6 @@ void RendererD3D11::occlusionQuery_destroy(LatteQueryObject* queryObj)
 
 void RendererD3D11::occlusionQuery_flush()
 {
+	EnsureContext();
 	d3d11_device_context(m_d)->Flush();
 }

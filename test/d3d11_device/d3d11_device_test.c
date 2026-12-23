@@ -990,6 +990,50 @@ static void test_copy_blocks(void)
    CHECK(!d3d11_copy_can(DXGI_FORMAT_BC1_UNORM, DXGI_FORMAT_R32G32B32A32_UINT));
 }
 
+/* The frontend's picture: a region of a texture scaled into another at a
+ * place, the rest of it left as it was; point filtered, each texel a block,
+ * linear at the same size the texels themselves */
+static void test_copy_blit(void)
+{
+   d3d11_texture src, dst;
+   uint32_t in[8 * 4], out[16 * 16];
+   static const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+   unsigned x, y, wrong = 0;
+   if (!d3d11_texture_make(s_d, &src, D3D11_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 4, 1, 1, 1))
+   {
+      CHECK(0);
+      return;
+   }
+   d3d11_texture_make(s_d, &dst, D3D11_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 16, 16, 1, 1, 1);
+   /* the left half the region, the right half outside it */
+   for (y = 0; y < 4; y++)
+      for (x = 0; x < 8; x++)
+         in[y * 8 + x] = x < 4 ? (0xFF000000u | (y << 20) | (x << 4) | 0x0F) : 0xFF00FF00u;
+   d3d11_texture_upload(s_d, &src, 0, 0, in, 8 * 4, 8 * 4 * 4);
+   d3d11_texture_clear_color(s_d, &dst, 0, 0, black);
+   CHECK(d3d11_copy_blit(s_copy, &dst, 4, 2, 8, 8, &src, 4, 4, false));
+   CHECK(read_rows(&dst, 0, (unsigned char *)out, 16 * 4, 16));
+   for (y = 0; y < 16; y++)
+      for (x = 0; x < 16; x++)
+      {
+         const bool inside = x >= 4 && x < 12 && y >= 2 && y < 10;
+         const uint32_t want = inside ? in[((y - 2) / 2) * 8 + (x - 4) / 2] : 0xFF000000u;
+         wrong += out[y * 16 + x] != want;
+      }
+   CHECK(wrong == 0);
+   /* linear at the region's own size: its texels */
+   CHECK(d3d11_copy_blit(s_copy, &dst, 0, 0, 4, 4, &src, 4, 4, true));
+   CHECK(read_rows(&dst, 0, (unsigned char *)out, 16 * 4, 16));
+   for (y = 0, wrong = 0; y < 4; y++)
+      for (x = 0; x < 4; x++)
+         wrong += out[y * 16 + x] != in[y * 8 + x];
+   CHECK(wrong == 0);
+   CHECK(!d3d11_copy_blit(s_copy, &dst, 0, 0, 0, 4, &src, 4, 4, true));
+   printf("d3d11: a region blitted scaled into place, point and linear\n");
+   d3d11_texture_free(&src);
+   d3d11_texture_free(&dst);
+}
+
 static void test_copy_surface(void)
 {
    /* depth formats, the colour one of their depth, and the steps a depth
@@ -1138,6 +1182,7 @@ static void test_copies(void)
    test_copy_3d();
    test_copy_blocks();
    test_copy_surface();
+   test_copy_blit();
    test_readback_pool();
    d3d11_copy_free(s_copy);
    s_copy = NULL;

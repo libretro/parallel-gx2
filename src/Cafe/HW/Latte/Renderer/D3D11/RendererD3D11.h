@@ -6,7 +6,9 @@
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.h"
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_buffer.h"
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_bind.h"
+#include "Cafe/HW/Latte/Renderer/D3D11/d3d11_present.h"
 
+#include <array>
 #include <vector>
 
 class LatteTextureViewD3D11;
@@ -41,12 +43,37 @@ public:
 	void Shutdown() override;
 	bool IsPadWindowActive() override { return false; }
 
+	// presentation (RendererD3D11Present.cpp): the screens composited into
+	// an image of the output size as Vulkan's are, which the swap copies
+	// into the frontend's texture for the sync index and hands over
 	void ClearColorbuffer(bool padView) override {}
 	void DrawEmptyFrame(bool mainWindow) override {}
-	void SwapBuffers(bool swapTV, bool swapDRC) override {}
+	void SwapBuffers(bool swapTV, bool swapDRC) override;
 	void DrawBackbufferQuad(LatteTextureView* texView, RendererOutputShader* shader, bool useLinearTexFilter, sint32 imageX,
-		sint32 imageY, sint32 imageWidth, sint32 imageHeight, bool padView, bool clearBackground) override {}
-	bool BeginFrame(bool mainWindow) override { return true; }
+		sint32 imageY, sint32 imageWidth, sint32 imageHeight, bool padView, bool clearBackground) override;
+	bool BeginFrame(bool mainWindow) override { return false; }
+
+	// the frontend's side, once the renderer is made (owned from then on)
+	void SetPresent(d3d11_present* present) { m_present = present; }
+	d3d11_present* GetPresent() const { return m_present; }
+	// the composite at the output size, made again where it changes
+	void CreatePresentationImage(uint32 width, uint32 height);
+	uint32 m_presentWidth{}, m_presentHeight{};
+	bool m_presentHasContent{};
+
+	// The frontend's immediate context, taken by the GPU thread where it
+	// first uses it and let go at a swap or where the command processor goes
+	// idle; everything that uses the context takes it first
+	void EnsureContext()
+	{
+		if (m_present && d3d11_present_held(m_present) == 0)
+			d3d11_present_lock(m_present);
+	}
+	void ReleaseContext()
+	{
+		while (m_present && d3d11_present_held(m_present))
+			d3d11_present_unlock(m_present);
+	}
 
 	void Flush(bool waitIdle = false) override;
 	void NotifyLatteCommandProcessorIdle() override;
@@ -137,5 +164,9 @@ private:
 	d3d11_buffers m_buffers{};
 	bool m_buffersMade{};
 	uint32 m_caps{};
+	d3d11_present* m_present{};
+	d3d11_texture m_composite{};
+	std::array<int, 10> m_presentArrangement{};
+	bool m_framePending{};
 	std::vector<uint8> m_upload; // grown only past the largest slice
 };
