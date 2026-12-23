@@ -465,6 +465,24 @@ ifeq ($(HAVE_D3D11),1)
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/RendererD3D11Present.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D11/RendererShaderD3D11.cpp
 endif
+# the Direct3D 12 renderer: its C89 layers and the renderer over them
+# (d3d12_state reads the registers through Direct3D 11's d3d11_state)
+ifeq ($(HAVE_D3D12),1)
+   CORE_SOURCES_C += \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_device.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_texture.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_buffer.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_state.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_copy.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_bind.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_present.c
+   CORE_SOURCES_CXX += \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/LatteTextureD3D12.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Present.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/RendererShaderD3D12.cpp
+endif
 ifeq ($(HAVE_METAL),1)
    CORE_SOURCES_CXX += \
 	$(addprefix $(SRC_DIR)/Cafe/HW/Latte/Renderer/Metal/, \
@@ -527,6 +545,9 @@ ifeq ($(HAVE_OPENGL),1)
 endif
 ifeq ($(HAVE_D3D11),1)
    CORE_FLAGS += -DENABLE_D3D11
+endif
+ifeq ($(HAVE_D3D12),1)
+   CORE_FLAGS += -DENABLE_D3D12
 endif
 ifeq ($(HAVE_METAL),1)
    CORE_FLAGS += -DENABLE_METAL -I$(DEP_DIR)/metal-cpp

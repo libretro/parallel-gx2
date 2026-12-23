@@ -32,18 +32,19 @@ enum class RendererAPI
 	Vulkan,
 	Metal,
 	D3D11,
+	D3D12,
 
 	MAX
 };
 
 // Direct3D's shaders: the decompiler's GLSL in Vulkan's dialect, given to
-// rslc (DXBC for Direct3D 11), with the options Direct3D needs - each
+// rslc (DXBC for Direct3D 11, DXIL for Direct3D 12), with the options Direct3D needs - each
 // texture's swizzle in the shader, uniform buffers read from the buffer
 // cache, the uniform var block at cb0 - and no graphic pack replacement
 // shaders, which have none of them
 inline bool RendererAPI_IsDirect3D(RendererAPI api)
 {
-	return api == RendererAPI::D3D11;
+	return api == RendererAPI::D3D11 || api == RendererAPI::D3D12;
 }
 
 class Renderer

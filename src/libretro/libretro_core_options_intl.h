@@ -348,6 +348,7 @@ struct retro_core_option_v2_definition option_defs_ar[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_AR },
 			{ "Vulkan", OPTION_VAL_VULKAN_AR },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -1299,6 +1300,7 @@ struct retro_core_option_v2_definition option_defs_ast[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_AST },
 			{ "Vulkan", OPTION_VAL_VULKAN_AST },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -2250,6 +2252,7 @@ struct retro_core_option_v2_definition option_defs_be[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_BE },
 			{ "Vulkan", OPTION_VAL_VULKAN_BE },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -3201,6 +3204,7 @@ struct retro_core_option_v2_definition option_defs_bg[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_BG },
 			{ "Vulkan", OPTION_VAL_VULKAN_BG },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -4152,6 +4156,7 @@ struct retro_core_option_v2_definition option_defs_ca[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_CA },
 			{ "Vulkan", OPTION_VAL_VULKAN_CA },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -5103,6 +5108,7 @@ struct retro_core_option_v2_definition option_defs_chs[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_CHS },
 			{ "Vulkan", OPTION_VAL_VULKAN_CHS },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -6054,6 +6060,7 @@ struct retro_core_option_v2_definition option_defs_cht[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_CHT },
 			{ "Vulkan", OPTION_VAL_VULKAN_CHT },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -7005,6 +7012,7 @@ struct retro_core_option_v2_definition option_defs_cs[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_CS },
 			{ "Vulkan", OPTION_VAL_VULKAN_CS },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -7956,6 +7964,7 @@ struct retro_core_option_v2_definition option_defs_cy[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_CY },
 			{ "Vulkan", OPTION_VAL_VULKAN_CY },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -8907,6 +8916,7 @@ struct retro_core_option_v2_definition option_defs_da[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_DA },
 			{ "Vulkan", OPTION_VAL_VULKAN_DA },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -9858,6 +9868,7 @@ struct retro_core_option_v2_definition option_defs_de[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_DE },
 			{ "Vulkan", OPTION_VAL_VULKAN_DE },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -10809,6 +10820,7 @@ struct retro_core_option_v2_definition option_defs_el[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_EL },
 			{ "Vulkan", OPTION_VAL_VULKAN_EL },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -11760,6 +11772,7 @@ struct retro_core_option_v2_definition option_defs_en[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_EN },
 			{ "Vulkan", OPTION_VAL_VULKAN_EN },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -12711,6 +12724,7 @@ struct retro_core_option_v2_definition option_defs_eo[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_EO },
 			{ "Vulkan", OPTION_VAL_VULKAN_EO },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -13662,6 +13676,7 @@ struct retro_core_option_v2_definition option_defs_es[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_ES },
 			{ "Vulkan", OPTION_VAL_VULKAN_ES },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -14613,6 +14628,7 @@ struct retro_core_option_v2_definition option_defs_fa[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_FA },
 			{ "Vulkan", OPTION_VAL_VULKAN_FA },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -15564,6 +15580,7 @@ struct retro_core_option_v2_definition option_defs_fi[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_FI },
 			{ "Vulkan", OPTION_VAL_VULKAN_FI },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -16515,6 +16532,7 @@ struct retro_core_option_v2_definition option_defs_fr[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_FR },
 			{ "Vulkan", OPTION_VAL_VULKAN_FR },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -17466,6 +17484,7 @@ struct retro_core_option_v2_definition option_defs_ga[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_GA },
 			{ "Vulkan", OPTION_VAL_VULKAN_GA },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -18417,6 +18436,7 @@ struct retro_core_option_v2_definition option_defs_gl[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_GL },
 			{ "Vulkan", OPTION_VAL_VULKAN_GL },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -19368,6 +19388,7 @@ struct retro_core_option_v2_definition option_defs_he[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_HE },
 			{ "Vulkan", OPTION_VAL_VULKAN_HE },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -20319,6 +20340,7 @@ struct retro_core_option_v2_definition option_defs_hr[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_HR },
 			{ "Vulkan", OPTION_VAL_VULKAN_HR },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -21270,6 +21292,7 @@ struct retro_core_option_v2_definition option_defs_hu[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_HU },
 			{ "Vulkan", OPTION_VAL_VULKAN_HU },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -22221,6 +22244,7 @@ struct retro_core_option_v2_definition option_defs_id[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_ID },
 			{ "Vulkan", OPTION_VAL_VULKAN_ID },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -23172,6 +23196,7 @@ struct retro_core_option_v2_definition option_defs_it[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_IT },
 			{ "Vulkan", OPTION_VAL_VULKAN_IT },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -24123,6 +24148,7 @@ struct retro_core_option_v2_definition option_defs_ja[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_JA },
 			{ "Vulkan", OPTION_VAL_VULKAN_JA },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -25074,6 +25100,7 @@ struct retro_core_option_v2_definition option_defs_ko[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_KO },
 			{ "Vulkan", OPTION_VAL_VULKAN_KO },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -26025,6 +26052,7 @@ struct retro_core_option_v2_definition option_defs_nl[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_NL },
 			{ "Vulkan", OPTION_VAL_VULKAN_NL },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -26976,6 +27004,7 @@ struct retro_core_option_v2_definition option_defs_no[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_NO },
 			{ "Vulkan", OPTION_VAL_VULKAN_NO },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -27927,6 +27956,7 @@ struct retro_core_option_v2_definition option_defs_or[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_OR },
 			{ "Vulkan", OPTION_VAL_VULKAN_OR },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -28878,6 +28908,7 @@ struct retro_core_option_v2_definition option_defs_pl[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_PL },
 			{ "Vulkan", OPTION_VAL_VULKAN_PL },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -29829,6 +29860,7 @@ struct retro_core_option_v2_definition option_defs_pt_br[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_PT_BR },
 			{ "Vulkan", OPTION_VAL_VULKAN_PT_BR },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -30780,6 +30812,7 @@ struct retro_core_option_v2_definition option_defs_pt_pt[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_PT_PT },
 			{ "Vulkan", OPTION_VAL_VULKAN_PT_PT },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -31731,6 +31764,7 @@ struct retro_core_option_v2_definition option_defs_ru[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_RU },
 			{ "Vulkan", OPTION_VAL_VULKAN_RU },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -32682,6 +32716,7 @@ struct retro_core_option_v2_definition option_defs_sk[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_SK },
 			{ "Vulkan", OPTION_VAL_VULKAN_SK },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -33633,6 +33668,7 @@ struct retro_core_option_v2_definition option_defs_sr[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_SR },
 			{ "Vulkan", OPTION_VAL_VULKAN_SR },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -34584,6 +34620,7 @@ struct retro_core_option_v2_definition option_defs_sv[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_SV },
 			{ "Vulkan", OPTION_VAL_VULKAN_SV },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -35535,6 +35572,7 @@ struct retro_core_option_v2_definition option_defs_th[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_TH },
 			{ "Vulkan", OPTION_VAL_VULKAN_TH },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -36486,6 +36524,7 @@ struct retro_core_option_v2_definition option_defs_tr[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_TR },
 			{ "Vulkan", OPTION_VAL_VULKAN_TR },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -37437,6 +37476,7 @@ struct retro_core_option_v2_definition option_defs_tt[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_TT },
 			{ "Vulkan", OPTION_VAL_VULKAN_TT },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -38388,6 +38428,7 @@ struct retro_core_option_v2_definition option_defs_uk[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_UK },
 			{ "Vulkan", OPTION_VAL_VULKAN_UK },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -39339,6 +39380,7 @@ struct retro_core_option_v2_definition option_defs_val[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_VAL },
 			{ "Vulkan", OPTION_VAL_VULKAN_VAL },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"
@@ -40290,6 +40332,7 @@ struct retro_core_option_v2_definition option_defs_vn[] = {
 			{ "OpenGL", OPTION_VAL_OPENGL_VN },
 			{ "Vulkan", OPTION_VAL_VULKAN_VN },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"

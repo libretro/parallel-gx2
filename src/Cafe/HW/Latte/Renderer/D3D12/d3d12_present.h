@@ -1,10 +1,15 @@
 /* The Direct3D 12 renderer and the frontend: version 2 of libretro's
- * Direct3D 12 interface. A texture of the core's for each sync index the
- * frontend has; the next frame drawn into the one for the index it says,
- * once it has finished with that texture's last frame; the frame handed
- * over with the fence value the core's last submit signals, so the
- * frontend reads it once the GPU has drawn it and the core never waits
- * for that. C89. */
+ * Direct3D 12 interface. C89.
+ *
+ * The GPU thread draws each frame into the next of D3D12_PRESENT_FRAMES
+ * textures of the core's, moves it to the state the frontend wants,
+ * submits, and publishes it with the fence value that submit signals; the
+ * frontend's thread takes the latest published in retro_run and hands it
+ * over (set_texture_fenced), so the frontend reads it once the GPU has
+ * drawn it. Neither thread waits for the other, and the frontend's
+ * interface is only ever called on its own thread. A texture is drawn into
+ * again D3D12_PRESENT_FRAMES frames later, after the frontend's reads of it
+ * on the same queue: the core runs at most a frame ahead of retro_run. */
 
 #ifndef CEMU_D3D12_PRESENT_H
 #define CEMU_D3D12_PRESENT_H
@@ -17,6 +22,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#define D3D12_PRESENT_FRAMES 3
 
 typedef struct d3d12_present d3d12_present;
 
@@ -31,20 +38,26 @@ bool d3d12_present_negotiate(retro_environment_t environ_cb,
 const struct retro_hw_render_interface_d3d12 *d3d12_present_interface(retro_environment_t environ_cb);
 
 d3d12_present *d3d12_present_new(const struct retro_hw_render_interface_d3d12 *iface, d3d12_device *d);
+/* (the frontend's thread, the GPU thread stopped) */
 void d3d12_present_free(d3d12_present *p);
+
+/* ---- the GPU thread ---- */
+
+/* The texture the next frame goes into, @width x @height of @format (a
+ * render target): NULL where it cannot be made */
+d3d12_texture *d3d12_present_target(d3d12_present *p, uint32_t width, uint32_t height, DXGI_FORMAT format);
+/* The frame in it moved to the state the frontend wants, what was recorded
+ * submitted, and the frame published: false without a target */
+bool d3d12_present_hand_over(d3d12_present *p);
+
+/* ---- the frontend's thread ---- */
+
 /* The interface asked for again (the frontend may make it anew): false
  * where it is another device's */
 bool d3d12_present_set_interface(d3d12_present *p, const struct retro_hw_render_interface_d3d12 *iface);
-
-/* The texture the next frame goes into, @width x @height of @format (a
- * render target), once the frontend has finished with what it held for
- * this sync index: NULL where the frontend's index is not one it said it
- * has, or the texture cannot be made */
-d3d12_texture *d3d12_present_target(d3d12_present *p, uint32_t width, uint32_t height, DXGI_FORMAT format);
-/* The frame in it moved to the state the frontend wants, what was recorded
- * submitted, and the texture handed over with the fence value that submit
- * signals: false without a target */
-bool d3d12_present_hand_over(d3d12_present *p);
+/* The latest frame published handed to the frontend where it is new:
+ * whether there is a frame at all */
+bool d3d12_present_show(d3d12_present *p);
 
 #ifdef __cplusplus
 }

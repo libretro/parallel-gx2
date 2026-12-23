@@ -6,7 +6,8 @@
  *    signature: every factor and op blending, every comparison and stencil
  *    op with a depth-stencil target, every rasterizer case, every vertex
  *    format at the odd offsets Latte's attributes have, and each primitive
- *    type; samplers of every filter and address mode;
+ *    type; samplers of every filter and address mode, made once for each
+ *    description in the sampler cache and none past the heap;
  *  - pipelines made on threads of their own, as the renderer's compile
  *    threads make them.
  * C89. */
@@ -234,6 +235,31 @@ static void test_samplers(void)
          ID3D12Device_CreateSampler(d3d12_device_get(s_d), &t, d3d12_slot_cpu(s_d, D3D12_HEAP_SAMPLERS, slot));
    }
    d3d12_slot_free(s_d, D3D12_HEAP_SAMPLERS, slot);
+   {
+      /* the cache: one sampler for each description, kept */
+      static d3d12_sampler_cache cache;
+      D3D12_CPU_DESCRIPTOR_HANDLE a, b, c;
+      unsigned made = 0;
+      d3d12_sampler_cache_init(&cache, s_d);
+      memset(&si, 0, sizeof(si));
+      si.magFilter = VK_FILTER_LINEAR;
+      d3d12_sampler_desc(&t, &si, border);
+      a = d3d12_sampler_get(&cache, &t);
+      b = d3d12_sampler_get(&cache, &t);
+      t.MaxAnisotropy = 3;
+      c = d3d12_sampler_get(&cache, &t);
+      SCHECK(a.ptr && a.ptr == b.ptr && c.ptr && c.ptr != a.ptr && cache.count == 2);
+      /* past the heap's samplers: none, nothing made twice */
+      for (i = 1; i <= 64; i++)
+      {
+         t.MipLODBias = (float)i;
+         made += d3d12_sampler_get(&cache, &t).ptr != 0;
+      }
+      SCHECK(made < 64 && cache.count == made + 2);
+      t.MipLODBias = 0.0f;
+      SCHECK(d3d12_sampler_get(&cache, &t).ptr != 0);
+      d3d12_sampler_cache_free(&cache);
+   }
 }
 
 static void test_vertex_formats(void)

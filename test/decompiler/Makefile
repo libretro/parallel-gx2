@@ -34,7 +34,7 @@ SRCS := decompiler_test.cpp stubs.cpp $(DEC)/LatteDecompiler.cpp $(DEC)/LatteDec
 	$(DEC)/LatteDecompilerRegisterDataTypeTracker.cpp $(SRC)/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp \
 	$(SRC)/Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.cpp $(SRC)/Cafe/HW/Latte/Core/LattePM4Scan.cpp
 
-decompiler_test$(EXE): $(SRCS) $(LRC_SRCS) $(wildcard $(DEC)/*.h $(DEC)/*.hpp) $(SRC)/util/helpers/StringBuf.h \
+decompiler_test$(EXE): $(SRCS) $(LRC_SRCS) $(wildcard $(DEC)/*.h $(DEC)/*.hpp) $(SRC)/util/helpers/StringBuf.h $(SRC)/Cafe/HW/Latte/Renderer/Renderer.h \
 	$(SRC)/Cafe/HW/Latte/Renderer/Vulkan/RslcGlsl.h
 	for f in $(LRC_SRCS); do $(CC) $(FLAGS) -std=gnu99 -c $$f -o $$(basename $$f .c).o || exit 1; done
 	$(CXX) $(FLAGS) $(CXXFLAGS_CORE) -std=gnu++20 $(SRCS) *.o $(LIBS) -o $@

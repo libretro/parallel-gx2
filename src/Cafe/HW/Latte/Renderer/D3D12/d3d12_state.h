@@ -36,6 +36,26 @@ uint32_t d3d12_input_elements(D3D12_INPUT_ELEMENT_DESC *out,
  * d3d11_topology, Direct3D 12's values being Direct3D 11's) */
 D3D12_PRIMITIVE_TOPOLOGY_TYPE d3d12_topology_type(VkPrimitiveTopology t);
 
+/* Samplers made once for each description and kept: descriptors of the
+ * device's CPU heap, found by the description in a table of
+ * D3D12_SAMPLER_CACHE (a power of two), made where a draw first asks for
+ * one. On the thread that records. */
+#define D3D12_SAMPLER_CACHE 1024
+typedef struct d3d12_sampler_cache
+{
+   d3d12_device *d;
+   struct
+   {
+      D3D12_SAMPLER_DESC desc;
+      uint32_t slot;            /* ~0: empty */
+   } e[D3D12_SAMPLER_CACHE];
+   uint32_t count;
+} d3d12_sampler_cache;
+void d3d12_sampler_cache_init(d3d12_sampler_cache *c, d3d12_device *d);
+void d3d12_sampler_cache_free(d3d12_sampler_cache *c);
+/* The sampler of @desc: ptr 0 where the table or the heap is full */
+D3D12_CPU_DESCRIPTOR_HANDLE d3d12_sampler_get(d3d12_sampler_cache *c, const D3D12_SAMPLER_DESC *desc);
+
 /* Everything of a pipeline but its stages */
 typedef struct d3d12_pipeline_state
 {

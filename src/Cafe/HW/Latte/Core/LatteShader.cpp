@@ -870,6 +870,7 @@ LatteDecompilerShader* LatteShader_CreateShaderFromDecompilerOutput(LatteDecompi
 		break;
 	case RendererAPI::Vulkan:
 	case RendererAPI::D3D11:
+	case RendererAPI::D3D12:
 		shader->resourceMapping = decompilerOutput.resourceMappingVK;
 		break;
 	case RendererAPI::Metal:

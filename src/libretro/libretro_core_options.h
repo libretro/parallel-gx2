@@ -200,13 +200,14 @@ struct retro_core_option_v2_definition option_defs_us[] = {
 		"cemu_gpu_api",
 		"Graphics API",
 		NULL,
-		"The graphics API Cemu renders with. Direct3D 11 is Windows only.",
+		"The graphics API Cemu renders with. Direct3D 11 and 12 are Windows only.",
 		NULL,
 		"graphics",
 		{
 			{ "OpenGL", NULL },
 			{ "Vulkan", NULL },
 			{ "Direct3D 11", NULL },
+			{ "Direct3D 12", NULL },
 			{ NULL, NULL },
 		},
 		"Vulkan"

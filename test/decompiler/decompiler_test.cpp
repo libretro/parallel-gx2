@@ -2576,7 +2576,7 @@ static int SwizzleDiffers(const Context& c, const Case& k, std::mt19937& rng)
 // at every one's binding and each one's offset in uf_ubBase<N>. Every pixel
 // the same; the GLSL compiles for Direct3D too.
 void TestRenderer_SetAPI(RendererAPI api);
-static int s_ubDrawn, s_ubDiffering, s_ubRelative, s_ubFetched;
+static int s_ubDrawn, s_ubDiffering, s_ubRelative, s_ubFetched, s_d3d12Same;
 static int s_d3dUbCompiled[2], s_d3dUbGap[2];
 static int UBDiffers(const Context& c, const Case& k)
 {
@@ -2592,7 +2592,17 @@ static int UBDiffers(const Context& c, const Case& k)
 	// decompiled in Direct3D 11, whose GLSL it is however directSPIRV is set
 	TestRenderer_SetAPI(RendererAPI::D3D11);
 	Decompiled fromCache = Decompile(words, true, k.strictMul, k.rte, true, true);
+	// Direct3D 12's the same dialect, word for word
+	TestRenderer_SetAPI(RendererAPI::D3D12);
+	Decompiled for12 = Decompile(words, true, k.strictMul, k.rte, true, true);
 	TestRenderer_SetAPI(RendererAPI::Vulkan);
+	if (for12.ok != fromCache.ok || for12.glsl != fromCache.glsl || for12.binding != fromCache.binding)
+	{
+		std::printf("FAIL: Direct3D 12 decompiles otherwise than Direct3D 11\n");
+		s_failures++;
+	}
+	else
+		s_d3d12Same++;
 	if (!fromCache.ok)
 	{
 		std::printf("FAIL: with the uniform buffers from the cache the GLSL does not compile\n");
@@ -5692,11 +5702,13 @@ int main(int argc, char** argv)
 	}
 	// Direct3D's uniform buffers against Vulkan's
 	std::printf("decompiler: %d pixel shaders drawn with their uniform buffers read from the cache (%d indexed, %d fetched), %d differing; "
-		"%d as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet); %d textured with the var block first\n", s_ubDrawn, s_ubRelative,
-		s_ubFetched, s_ubDiffering, s_d3dUbCompiled[0], s_d3dUbGap[0], s_d3dUbCompiled[1], s_d3dUbGap[1], s_varsFirstChecked);
+		"%d as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet); %d textured with the var block first; %d the same for Direct3D 12\n",
+		s_ubDrawn, s_ubRelative, s_ubFetched, s_ubDiffering, s_d3dUbCompiled[0], s_d3dUbGap[0], s_d3dUbCompiled[1], s_d3dUbGap[1],
+		s_varsFirstChecked, s_d3d12Same);
 	if (s_ubDiffering)
 		s_failures++;
-	if (count >= 100 && (s_ubDrawn < count / 30 || !s_ubRelative || !s_ubFetched || !s_d3dUbCompiled[0] || !s_varsFirstChecked))
+	if (count >= 100 && (s_ubDrawn < count / 30 || !s_ubRelative || !s_ubFetched || !s_d3dUbCompiled[0] || !s_varsFirstChecked
+			|| s_d3d12Same < s_ubDrawn))
 	{
 		std::printf("FAIL: too few shaders drawn with their uniform buffers read from the cache\n");
 		s_failures++;

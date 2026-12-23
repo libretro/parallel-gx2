@@ -133,6 +133,10 @@ GraphicAPI ActiveSettings::GetGraphicsAPI()
 	if (api == kD3D11)
 		return api;
 #endif
+#ifdef ENABLE_D3D12
+	if (api == kD3D12)
+		return api;
+#endif
 #ifdef ENABLE_VULKAN
 	if (g_vulkan_available)
 	{

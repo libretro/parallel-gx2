@@ -16,10 +16,10 @@
  *    root signature: clip space's y up drawn at the top unturned (the
  *    renderer's viewport is Vulkan's), the colour read from the vertex
  *    stage's b0, a view of the upload ring;
- *  - the frontend: a texture per sync index, waited for before it is drawn
- *    into, handed over in the state asked for with the value of the submit
- *    that drew it, which the GPU reaches; an index the frontend did not say
- *    it has refused;
+ *  - the frontend: frames drawn into a ring of textures, published in the
+ *    state asked for with the value of the submit that drew them, handed
+ *    over only by the frontend's thread and only where new, also with the
+ *    frames coming from a thread of their own;
  *  - the buffers (d3d12_buffer.c, d3d12_buffer_test.c);
  *  - the state translation and pipelines (d3d12_state.c, d3d12_state_test.c);
  *  - the textures (d3d12_texture.c, d3d12_texture_test.c);
@@ -453,7 +453,8 @@ static void query_draw(void)
 
 struct fake_frontend
 {
-   unsigned index, mask, waits, handed;
+   unsigned handed, other_thread;
+   DWORD thread;
    ID3D12Resource *texture;
    DXGI_FORMAT format;
    ID3D12Fence *fence;
@@ -461,17 +462,41 @@ struct fake_frontend
 };
 static struct fake_frontend s_fe;
 
-static unsigned fe_index(void *h) { (void)h; return s_fe.index; }
-static unsigned fe_mask(void *h) { (void)h; return s_fe.mask; }
-static void fe_wait(void *h) { (void)h; s_fe.waits++; }
 static void fe_set(void *h, ID3D12Resource *t, DXGI_FORMAT f, ID3D12Fence *fence, UINT64 v)
 {
    (void)h;
    s_fe.handed++;
+   s_fe.other_thread += GetCurrentThreadId() != s_fe.thread;
    s_fe.texture = t;
    s_fe.format = f;
    s_fe.fence = fence;
    s_fe.value = v;
+}
+
+/* The GPU thread's side of many frames, the frontend's thread showing
+ * them meanwhile: a frame ahead of it at most, as the frame gate keeps it */
+#define PRESENT_FRAMES 120
+static d3d12_present *s_p;
+static volatile LONG s_published, s_taken;
+static uint32_t s_present_rtv;
+
+static DWORD WINAPI present_thread(LPVOID unused)
+{
+   unsigned i;
+   (void)unused;
+   for (i = 0; i < PRESENT_FRAMES; i++)
+   {
+      d3d12_texture *t = d3d12_present_target(s_p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
+      if (!t)
+         break;
+      if (s_pso)
+         draw_top(s_pso, t, s_present_rtv);
+      d3d12_present_hand_over(s_p);
+      InterlockedIncrement(&s_published);
+      while (s_published - InterlockedCompareExchange(&s_taken, 0, 0) > 1)
+         Sleep(0);
+   }
+   return 0;
 }
 
 static void test_present(void)
@@ -487,26 +512,29 @@ static void test_present(void)
    iface.device = s_dev;
    iface.queue = s_queue;
    iface.required_state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-   iface.get_sync_index = fe_index;
-   iface.get_sync_index_mask = fe_mask;
-   iface.wait_sync_index = fe_wait;
    iface.set_texture_fenced = fe_set;
    memset(&s_fe, 0, sizeof(s_fe));
-   s_fe.mask = 3;
+   s_fe.thread = GetCurrentThreadId();
    p = d3d12_present_new(&iface, s_d);
    CHECK(p != NULL);
    if (!p)
       return;
-   /* nothing to hand over before a target */
+   /* nothing to hand over before a target, nothing to show before a frame */
    CHECK(!d3d12_present_hand_over(p));
+   CHECK(!d3d12_present_show(p) && s_fe.handed == 0);
    t0 = d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
-   CHECK(t0 != NULL && s_fe.waits == 1);
+   CHECK(t0 != NULL);
    if (t0 && s_pso)
       draw_top(s_pso, t0, slot);
    CHECK(d3d12_present_hand_over(p));
+   /* published, not handed over until the frontend's thread shows it */
+   CHECK(s_fe.handed == 0);
+   CHECK(d3d12_present_show(p));
    CHECK(s_fe.handed == 1 && t0 && s_fe.texture == t0->resource && s_fe.format == DXGI_FORMAT_R8G8B8A8_UNORM);
    CHECK(s_fe.fence == d3d12_device_fence(s_d) && s_fe.value == d3d12_device_submit(s_d));
    CHECK(t0 && d3d12_texture_state(t0, 0, 0) == D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+   /* shown again with nothing new: not handed over twice */
+   CHECK(d3d12_present_show(p) && s_fe.handed == 1);
    /* the GPU gets there: the frame drawn */
    ID3D12Fence_SetEventOnCompletion(s_fe.fence, s_fe.value, NULL);
    CHECK(ID3D12Fence_GetCompletedValue(s_fe.fence) >= s_fe.value);
@@ -515,22 +543,21 @@ static void test_present(void)
       CHECK(read_back(t0, px));
       CHECK(top_drawn(px, "handed over"));
    }
-   /* the other index: a texture of its own; the first again: the same */
-   s_fe.index = 1;
+   /* the next frames: textures of their own, the first again after them */
    t1 = d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
    CHECK(t1 != NULL && t1 != t0 && t1->resource != (t0 ? t0->resource : NULL));
-   CHECK(d3d12_present_hand_over(p) && s_fe.handed == 2);
-   s_fe.index = 0;
+   CHECK(d3d12_present_hand_over(p));
    t = d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
-   CHECK(t == t0 && s_fe.waits == 3);
+   CHECK(t && t != t0 && t != t1);
+   CHECK(d3d12_present_hand_over(p));
+   t = d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
+   CHECK(t == t0);
    /* another size: made anew */
    t = d3d12_present_target(p, 16, 8, DXGI_FORMAT_R8G8B8A8_UNORM);
    CHECK(t && t->width == 16);
    CHECK(d3d12_present_hand_over(p));
-   /* an index the frontend did not say it has */
-   s_fe.index = 2;
-   CHECK(d3d12_present_target(p, 8, 8, DXGI_FORMAT_R8G8B8A8_UNORM) == NULL);
-   s_fe.index = 0;
+   /* the latest only, as one */
+   CHECK(d3d12_present_show(p) && s_fe.handed == 2 && t && s_fe.texture == t->resource);
    /* another device's interface refused */
    {
       struct retro_hw_render_interface_d3d12 other = iface;
@@ -538,7 +565,38 @@ static void test_present(void)
       CHECK(!d3d12_present_set_interface(p, &other));
       CHECK(d3d12_present_set_interface(p, &iface));
    }
+   /* many frames from a thread of their own, shown as they come: the
+    * interface called only here, the fence values only ever rising */
+   {
+      HANDLE th;
+      UINT64 last = s_fe.value;
+      unsigned rising = 1;
+      s_p = p;
+      s_present_rtv = slot;
+      s_published = s_taken = 0;
+      th = CreateThread(NULL, 0, present_thread, NULL, 0, NULL);
+      CHECK(th != NULL);
+      while (th && WaitForSingleObject(th, 0) == WAIT_TIMEOUT)
+      {
+         const LONG seen = s_published;
+         if (seen > s_taken)
+         {
+            CHECK(d3d12_present_show(p));
+            rising &= s_fe.value > last;
+            last = s_fe.value;
+            s_taken = seen;
+         }
+         Sleep(0);
+      }
+      if (th)
+         CloseHandle(th);
+      d3d12_present_show(p);
+      printf("d3d12: %ld frames published from the GPU thread, %u handed over, none from another thread: %s\n",
+            (long)s_published, s_fe.handed, s_fe.other_thread ? "NO" : "yes");
+      CHECK(s_published == PRESENT_FRAMES && rising && s_fe.other_thread == 0 && s_fe.handed > 2);
+   }
    s_fe.handed = 0;
+   d3d12_device_wait(s_d, d3d12_device_submit(s_d));
    d3d12_present_free(p);
    /* the frontend left pointing at nothing */
    CHECK(s_fe.handed == 1 && s_fe.texture == NULL);

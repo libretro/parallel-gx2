@@ -197,3 +197,52 @@ ID3D12PipelineState *d3d12_pipeline_make(d3d12_device *d, const d3d12_pipeline_s
       *hr = r;
    return SUCCEEDED(r) ? pso : NULL;
 }
+
+/* ---- samplers ---- */
+
+void d3d12_sampler_cache_init(d3d12_sampler_cache *c, d3d12_device *d)
+{
+   unsigned i;
+   memset(c, 0, sizeof(*c));
+   c->d = d;
+   for (i = 0; i < D3D12_SAMPLER_CACHE; i++)
+      c->e[i].slot = ~0u;
+}
+
+void d3d12_sampler_cache_free(d3d12_sampler_cache *c)
+{
+   unsigned i;
+   if (!c->d)
+      return;
+   for (i = 0; i < D3D12_SAMPLER_CACHE; i++)
+      if (c->e[i].slot != ~0u)
+         d3d12_slot_free(c->d, D3D12_HEAP_SAMPLERS, c->e[i].slot);
+   memset(c, 0, sizeof(*c));
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE d3d12_sampler_get(d3d12_sampler_cache *c, const D3D12_SAMPLER_DESC *desc)
+{
+   const unsigned char *p = (const unsigned char *)desc;
+   D3D12_CPU_DESCRIPTOR_HANDLE none;
+   uint32_t h = 2166136261u, i, at;
+   none.ptr = 0;
+   for (i = 0; i < sizeof(*desc); i++)
+      h = (h ^ p[i]) * 16777619u;
+   for (i = 0; i < D3D12_SAMPLER_CACHE; i++)
+   {
+      at = (h + i) & (D3D12_SAMPLER_CACHE - 1);
+      if (c->e[at].slot == ~0u)
+         break;
+      if (!memcmp(&c->e[at].desc, desc, sizeof(*desc)))
+         return d3d12_slot_cpu(c->d, D3D12_HEAP_SAMPLERS, c->e[at].slot);
+   }
+   if (i == D3D12_SAMPLER_CACHE)
+      return none;
+   c->e[at].slot = d3d12_slot_alloc(c->d, D3D12_HEAP_SAMPLERS);
+   if (c->e[at].slot == ~0u)
+      return none;
+   c->e[at].desc = *desc;
+   c->count++;
+   ID3D12Device_CreateSampler(d3d12_device_get(c->d), desc, d3d12_slot_cpu(c->d, D3D12_HEAP_SAMPLERS, c->e[at].slot));
+   return d3d12_slot_cpu(c->d, D3D12_HEAP_SAMPLERS, c->e[at].slot);
+}
