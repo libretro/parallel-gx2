@@ -34,6 +34,7 @@
 
 #include <gfx/shaders/rslc.h>
 #include "Cafe/HW/Latte/Renderer/glsl_motion.h"
+#include "Cafe/HW/Latte/Renderer/points_gs.h"
 
 #include <cmath>
 #include <cstdio>
@@ -1229,6 +1230,7 @@ static const char* const kD3DGaps[] = {
 	"a compared lookup at a level other than a constant zero",
 };
 static int s_d3dCompiled[2], s_d3dGap[2];
+static int s_pointsD3D[2], s_pointsGap[2]; // Direct3D's points (PointsDiffers)
 // the vertex stages' motion variants (glsl_motion.h) for the Direct3D 12
 // upscaler, as DXIL: made of each, or refused for want of locations only
 static int s_motionCompiled, s_motionNoRoom;
@@ -1258,7 +1260,7 @@ static void CompileD3D(const std::string& source, rslc_stage stage, int* compile
 			for (const char* g : kD3DGaps)
 				gap |= std::strstr(err, g) != nullptr;
 			// Vulkan's dialect samples integer textures; Direct3D's fetches them
-			gap |= compiled == s_d3dCompiled && std::strstr(err, "a texture of integers sampled through a sampler") != nullptr;
+			gap |= (compiled == s_d3dCompiled || compiled == s_pointsD3D) && std::strstr(err, "a texture of integers sampled through a sampler") != nullptr;
 			if (!gap)
 			{
 				std::printf("FAIL: %s: %s\n", k ? "DXIL" : "DXBC", err);
@@ -1395,11 +1397,15 @@ static unsigned long long AllocBound(const LatteDecompilerShader* shader)
 // shaders with textures and a var block decompiled with uniformVarsFirst
 static int s_varsFirstChecked = 0;
 
+// Direct3D's points (pointsByGeometry): decompiled so
+static bool s_pointsByGeometry;
+
 static Decompiled Decompile(const std::vector<uint32>& program, bool direct, bool strictMul, bool rte, bool swizzleInShader = false,
 	bool ubFromCache = false)
 {
 	Decompiled d;
 	LatteDecompilerOptions options;
+	options.pointsByGeometry = s_pointsByGeometry;
 	options.textureSwizzleInShader = swizzleInShader;
 	options.uniformBuffersFromCache = ubFromCache;
 	options.uniformVarsFirst = ubFromCache;
@@ -1604,6 +1610,7 @@ struct Context
 	bool vertexStores = false;
 	VkShaderModule vs = VK_NULL_HANDLE;
 	VkShaderModule vsPoint = VK_NULL_HANDLE; // one point over the target
+	VkShaderModule vsPointD3D = VK_NULL_HANDLE; // the same, its size to the point emulation stage
 	bool rte = false;
 	bool largePoints = false; // points of sizes other than 1
 	bool geometryShader = false;
@@ -1657,6 +1664,27 @@ void main()
 {
 	gl_Position = vec4(0.0, 0.0, 0.25, 1.0);
 	gl_PointSize = 4.0;
+	p0 = pc.v[0];
+	p1 = pc.v[1];
+	p2 = pc.v[2];
+	p3 = pc.v[3];
+}
+)";
+
+// the same for Direct3D's points (pointsByGeometry): its size to the point
+// emulation geometry stage, at location 4 here (POINTS_GS_LOCATION is past
+// the 64 components Vulkan's geometry stages must take in)
+static const char* kVSPointD3D = R"(#version 450
+layout(push_constant) uniform PC { vec4 v[4]; } pc;
+layout(location = 0) out vec4 p0;
+layout(location = 1) out vec4 p1;
+layout(location = 2) out vec4 p2;
+layout(location = 3) out vec4 p3;
+layout(location = 4) out float _pointSize;
+void main()
+{
+	gl_Position = vec4(0.0, 0.0, 0.25, 1.0);
+	_pointSize = 4.0;
 	p0 = pc.v[0];
 	p1 = pc.v[1];
 	p2 = pc.v[2];
@@ -2064,6 +2092,13 @@ static bool CreateContext(Context& c)
 	}
 	c.vsPoint = Module(c, std::vector<uint32>(res.spirv, res.spirv + res.spirv_len));
 	rslc_result_free(&res, &opts);
+	if (!rslc_compile(kVSPointD3D, strlen(kVSPointD3D), RSLC_STAGE_VERTEX, &opts, &res))
+	{
+		std::printf("FAIL: rslc: %s\n", err);
+		std::exit(1);
+	}
+	c.vsPointD3D = Module(c, std::vector<uint32>(res.spirv, res.spirv + res.spirv_len));
+	rslc_result_free(&res, &opts);
 	for (int k = TEX_2D; k <= TEX_CUBE; k++)
 		CreateTexture(c, (TexKind)k);
 	CreateTexture(c, TEX_2D, true);
@@ -2103,6 +2138,7 @@ static void DestroyContext(Context& c)
 	vkDeviceWaitIdle(c.device);
 	vkDestroyShaderModule(c.device, c.vs, nullptr);
 	vkDestroyShaderModule(c.device, c.vsPoint, nullptr);
+	vkDestroyShaderModule(c.device, c.vsPointD3D, nullptr);
 	for (auto m : c.fsParam)
 		vkDestroyShaderModule(c.device, m, nullptr);
 	vkDestroyShaderModule(c.device, c.fsDepth, nullptr);
@@ -2202,6 +2238,15 @@ static void WriteUniformBuffers(const Context& c, const Decompiled& d, VkDescrip
 // clamp bits (12 to 17) the swizzle word gets with it
 static VkSampler s_samplerOverride;
 static uint32 s_swizzleClamp;
+// a vertex and geometry stage a pixel shader is drawn with in place of the
+// target's vertex stage (Direct3D's points)
+static VkShaderModule s_drawVS, s_drawGS;
+// the viewport turned (negative height, clip space's y up at the top), as
+// the Vulkan renderer's and Direct3D's map it
+static bool s_drawYUp;
+// the front face clockwise whatever the case says (the point emulation
+// stage's squares are, so every pixel of a point faces front, as a point does)
+static bool s_drawFrontCW;
 static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uint8 texKind[4], const float inputs[16], const uint32* uniforms, size_t uniformBytes,
 	bool cw = false, bool depth = false, bool points = false, const VkImageView* unitViews = nullptr)
 {
@@ -2293,18 +2338,23 @@ static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uin
 		vkUpdateDescriptorSets(c.device, nTex, texWrites, 0, nullptr);
 
 	VkShaderModule fs = Module(c, d.spirv);
-	VkPipelineShaderStageCreateInfo stages[2]{};
-	stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+	VkPipelineShaderStageCreateInfo stages[3]{};
+	stages[0].sType = stages[1].sType = stages[2].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-	stages[0].module = points ? c.vsPoint : c.vs;
+	stages[0].module = s_drawVS ? s_drawVS : points ? c.vsPoint : c.vs;
 	stages[0].pName = "main";
 	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
 	stages[1].module = fs;
 	stages[1].pName = "main";
+	stages[2].stage = VK_SHADER_STAGE_GEOMETRY_BIT;
+	stages[2].module = s_drawGS;
+	stages[2].pName = "main";
 	VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
 	VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
 	ia.topology = points ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 	VkViewport vp{0, 0, (float)W, (float)H, 0, 1};
+	if (s_drawYUp)
+		vp = {0, (float)H, (float)W, -(float)H, 0, 1};
 	VkRect2D sc{{0, 0}, {W, H}};
 	VkPipelineViewportStateCreateInfo vps{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
 	vps.viewportCount = 1;
@@ -2313,7 +2363,7 @@ static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uin
 	vps.pScissors = &sc;
 	VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
 	rs.cullMode = VK_CULL_MODE_NONE;
-	rs.frontFace = cw ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+	rs.frontFace = cw || s_drawFrontCW ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
 	rs.lineWidth = 1.0f;
 	VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
 	ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
@@ -2327,7 +2377,7 @@ static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uin
 	dss.depthWriteEnable = VK_TRUE;
 	dss.depthCompareOp = VK_COMPARE_OP_ALWAYS;
 	VkGraphicsPipelineCreateInfo gpi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-	gpi.stageCount = 2;
+	gpi.stageCount = s_drawGS ? 3 : 2;
 	gpi.pStages = stages;
 	gpi.pVertexInputState = &vin;
 	gpi.pInputAssemblyState = &ia;
@@ -2602,6 +2652,128 @@ static int SwizzleDiffers(const Context& c, const Case& k, std::mt19937& rng)
 	s_swizzleDiffering++;
 	if (getenv("DECOMPILER_SWIZZLE_DUMP"))
 		std::printf("%s\n", inShader.glsl.c_str());
+	return 1;
+}
+
+// Direct3D's points (pointsByGeometry): a program drawn as one point over
+// the target, decompiled so and drawn through the point emulation geometry
+// stage (points_gs.h) for its pixel stage's inputs, every pixel what the
+// point sprite Vulkan draws gives; the stages compile for Direct3D too
+static int s_pointsDrawn, s_pointsDiffering, s_pointsCoord, s_pointsNear;
+static int PointsDiffers(const Context& c, const Case& k)
+{
+	if (!k.points || k.usesGS)
+		return -1;
+	std::vector<uint32> words = Assemble(k.p);
+	s_regs[Latte::REGADDR::SX_ALPHA_TEST_CONTROL] = k.alphaRaw;
+	g_testPreventInfiniteLoops = k.preventLoops;
+	g_testRoundToPrecision = k.roundPrecision;
+	SetPSInputs(k.usesGS, k.fragCoord, k.psControl1, k.paramGenGpr, k.interp, k.spriteMask, k.points);
+	SetTextureRegisters(s_regs, k.p);
+	Decompiled vk = Decompile(words, false, k.strictMul, k.rte);
+	s_pointsByGeometry = true;
+	Decompiled d3 = Decompile(words, false, k.strictMul, k.rte);
+	s_pointsByGeometry = false;
+	if (!vk.ok || !d3.ok)
+	{
+		if (vk.ok != d3.ok)
+		{
+			std::printf("FAIL: drawn as points by geometry the GLSL %s\n", d3.ok ? "compiles where it did not" : "does not compile");
+			s_failures++;
+		}
+		return -1;
+	}
+	s_pointsCoord += d3.glsl.find("_pointCoord") != std::string::npos;
+	// no gl_PointCoord left, which Direct3D has none of
+	if (d3.glsl.find("gl_PointCoord") != std::string::npos && d3.glsl.find("#define gl_PointCoord") == std::string::npos)
+	{
+		std::printf("FAIL: drawn as points by geometry, gl_PointCoord still read\n");
+		s_failures++;
+	}
+	// the stage for the pixel shader's inputs (its import table's)
+	points_gs_varying v[4];
+	for (int i = 0; i < 4; i++)
+	{
+		v[i].location = i;
+		v[i].semantic = g_testPSInputTable.import[i].semanticId;
+		v[i].flat = g_testPSInputTable.import[i].isFlat;
+		v[i].noperspective = g_testPSInputTable.import[i].isNoPerspective;
+	}
+	char gsSrc[8192];
+	const size_t gsLen = points_gs_source(gsSrc, sizeof(gsSrc), v, 4, (float)W, (float)H);
+	std::vector<uint32> gsSpirv;
+	std::string gsVk(gsSrc, gsLen);
+	{
+		char from[64], to[64];
+		std::snprintf(from, sizeof(from), "layout(location = %d) in float _pointSizeIn[]", POINTS_GS_LOCATION);
+		std::snprintf(to, sizeof(to), "layout(location = 4) in float _pointSizeIn[]");
+		const size_t at = gsVk.find(from);
+		CHECK(at != std::string::npos);
+		if (at != std::string::npos)
+			gsVk.replace(at, std::strlen(from), to);
+	}
+	if (!gsLen || !CompileGlsl(gsVk, gsSpirv, false, RSLC_STAGE_GEOMETRY))
+	{
+		std::printf("FAIL: the point emulation geometry stage does not compile\n");
+		s_failures++;
+		return -1;
+	}
+	// both as Direct3D takes them
+	CompileD3D(d3.glsl, RSLC_STAGE_FRAGMENT, s_pointsD3D, s_pointsGap);
+	CompileD3D(std::string(gsSrc, gsLen), RSLC_STAGE_GEOMETRY, s_pointsD3D, s_pointsGap);
+	uint32 u[2048] = {};
+	FillUniforms(vk, k, u);
+	uint32 u3[2048] = {};
+	FillUniforms(d3, k, u3);
+	const bool depth = k.p.depthGpr >= 0;
+	// (both through the renderers' viewport, y up at the top: the sprite's
+	// coordinate counts from the target's top whichever way clip space is)
+	s_drawYUp = true;
+	std::vector<uint32> a = Draw(c, vk, k.p.texKind, k.inputs, u, sizeof(u), k.cw, depth, true);
+	s_drawVS = c.vsPointD3D;
+	s_drawGS = Module(c, gsSpirv);
+	s_drawFrontCW = true;
+	std::vector<uint32> b = Draw(c, d3, k.p.texKind, k.inputs, u3, sizeof(u3), k.cw, depth, true);
+	vkDestroyShaderModule(c.device, s_drawGS, nullptr);
+	s_drawVS = s_drawGS = VK_NULL_HANDLE;
+	s_drawYUp = s_drawFrontCW = false;
+	s_pointsDrawn++;
+	if (SamePixels(a, b))
+		return 0;
+	// the same but for a varying's last bits: the square's corners all hold
+	// the vertex's value, which a rasterizer may interpolate a few steps off
+	// where a sprite's is exact, and a program may carry into a NaN or an
+	// infinity
+	{
+		bool close = a.size() == b.size();
+		for (size_t q = 0; q < a.size() && close; q++)
+		{
+			const bool finA = (a[q] & 0x7F800000u) != 0x7F800000u, finB = (b[q] & 0x7F800000u) != 0x7F800000u;
+			if (a[q] == b[q] || (!finA && !finB))
+				continue;
+			sint32 ia, ib;
+			std::memcpy(&ia, &a[q], 4);
+			std::memcpy(&ib, &b[q], 4);
+			if (ia < 0)
+				ia = (sint32)0x80000000 - ia;
+			if (ib < 0)
+				ib = (sint32)0x80000000 - ib;
+			close = finA && finB && std::llabs((long long)ia - ib) <= 64;
+		}
+		if (close)
+		{
+			s_pointsNear++;
+			return 0;
+		}
+	}
+	s_pointsDiffering++;
+	if (s_pointsDiffering <= 3)
+		for (size_t q = 0; q < a.size(); q++)
+			if (a[q] != b[q])
+			{
+				std::printf("  pixel %zu channel %zu: %08x as a sprite, %08x by geometry\n", q / 4, q % 4, a[q], b[q]);
+				break;
+			}
 	return 1;
 }
 
@@ -5760,7 +5932,18 @@ int main(int argc, char** argv)
 			std::printf("FAIL: program %d draws differently with its texture swizzle in the shader\n", i);
 		if (UBDiffers(c, k) == 1)
 			std::printf("FAIL: program %d draws differently with its uniform buffers read from the cache\n", i);
+		if (PointsDiffers(c, k) == 1)
+			std::printf("FAIL: program %d draws differently as points by geometry\n", i);
 	}
+	std::printf("decompiler: %d point programs drawn by geometry (%d reading the point's coordinate, %d a few steps off), %d differing; "
+		"%d stages as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet)\n", s_pointsDrawn, s_pointsCoord, s_pointsNear, s_pointsDiffering,
+		s_pointsD3D[0], s_pointsGap[0], s_pointsD3D[1], s_pointsGap[1]);
+	if (s_pointsDiffering)
+		s_failures++;
+	CHECK(count < 100 || (s_pointsDrawn > 0 && s_pointsCoord > 0 && s_pointsNear * 4 < s_pointsDrawn));
+	// every point program and its stage compiles for Direct3D but for a
+	// compared level (gl_PointCoord no more among the gaps)
+	CHECK(s_pointsD3D[0] > 0 && s_pointsGap[0] * 10 < s_pointsD3D[0] && s_pointsGap[1] * 10 < s_pointsD3D[1]);
 	// Direct3D's swizzle in the shader against Vulkan's in the view: the
 	// textured programs, their gathers, comparisons and integer textures
 	SwizzleDirected(c);

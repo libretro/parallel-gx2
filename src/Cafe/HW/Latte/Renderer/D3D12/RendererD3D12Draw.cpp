@@ -32,9 +32,10 @@ static float s_uniformData[3][512 * 4];
 // found by the draws
 static SharedByKey<PipelineD3D12, 16384> s_pipelines;
 
-// The rect emulation geometry stages (rectsEmulationGS_writeSource), one
-// for each source, made on the compile threads: the GPU thread writes a
-// rect draw's source into a recycled string and finds its stage by it
+// The emulation geometry stages (rectsEmulationGS_writeSource,
+// pointsEmulationGS_writeSource), one for each source, made on the compile
+// threads: the GPU thread writes a draw's source into a recycled string and
+// finds its stage by it
 static SharedByKey<RendererShaderD3D12, 256> s_rectGS;
 
 static uint64 RectGSHash(std::string_view src, uint64 h, uint64 mul)
@@ -44,14 +45,16 @@ static uint64 RectGSHash(std::string_view src, uint64 h, uint64 mul)
 	return h ^ (h >> 31);
 }
 
-static RendererShaderD3D12* RectGS(LatteDecompilerShader* vs, const LatteContextRegister& lcr)
+// The emulation geometry stage of the source the thread's recycled string
+// holds once @write has written it (moved into the stage made, or given
+// back again, as Vulkan's rectsEmulationGS_generate)
+template<typename F>
+static RendererShaderD3D12* EmulationGS(F write)
 {
-	// a source a compiled stage gave back: moved into the stage made, or
-	// given back again (as Vulkan's rectsEmulationGS_generate)
 	thread_local std::string* t_src;
 	std::string& src = ThreadOwned(t_src);
 	LatteDecompiler_SourceBuffers().Take(src);
-	rectsEmulationGS_writeSource(src, vs, lcr);
+	write(src);
 	const uint64 key = RectGSHash(src, 0xcbf29ce484222325ull, 0x100000001b3ull) | 1;
 	const uint64 check = RectGSHash(src, 0x9E3779B97F4A7C15ull, 0xff51afd7ed558ccdull);
 	bool made = false;
@@ -62,6 +65,17 @@ static RendererShaderD3D12* RectGS(LatteDecompilerShader* vs, const LatteContext
 	if (!made)
 		LatteDecompiler_SourceBuffers().Give(src);
 	return shader;
+}
+
+static RendererShaderD3D12* RectGS(LatteDecompilerShader* vs, const LatteContextRegister& lcr)
+{
+	return EmulationGS([&](std::string& src) { rectsEmulationGS_writeSource(src, vs, lcr); });
+}
+
+// a point's square (points_gs.h) in a viewport of @width x @height
+static RendererShaderD3D12* PointGS(LatteDecompilerShader* vs, const LatteContextRegister& lcr, float width, float height)
+{
+	return EmulationGS([&](std::string& src) { pointsEmulationGS_writeSource(src, vs, lcr, width, height); });
 }
 
 // the upscaler's motion pipelines (d3d12_motion.h), by their state, vertex
@@ -341,6 +355,7 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	}
 	const LattePrimitiveMode mode = lcr.VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE();
 	const bool rects = mode == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::RECTS;
+	const bool points = mode == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::POINTS;
 	const VulkanInputAssembly ia = VulkanPipelineKey_InputAssembly(mode);
 	if (!ia.supported)
 		return;
@@ -367,6 +382,16 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 		}
 		RendererShaderD3D12* rectGS = RectGS(vs, lcr);
 		gsStage = rectGS && rectGS->IsCompiled() && rectGS->GetShader().code ? rectGS : nullptr;
+		if (!gsStage)
+			return;
+	}
+	// points: squares of their size, by the point emulation geometry stage
+	// (Direct3D has no point sprites)
+	const bool pointSquares = points && !gs;
+	if (pointSquares)
+	{
+		RendererShaderD3D12* pointGS = PointGS(vs, lcr, std::fabs(m_viewport.Width), std::fabs(m_viewport.Height));
+		gsStage = pointGS && pointGS->IsCompiled() && pointGS->GetShader().code ? pointGS : nullptr;
 		if (!gsStage)
 			return;
 	}
@@ -407,6 +432,13 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 		d3d11_vk_depth ds;
 		ds.cull = dsc.cullMode;
 		ds.front = dsc.frontFace;
+		// a point's square never culled, its every pixel facing front, as a
+		// point's (the stage's squares wind clockwise as Vulkan's viewport has it)
+		if (pointSquares)
+		{
+			ds.cull = VK_CULL_MODE_NONE;
+			ds.front = VK_FRONT_FACE_CLOCKWISE;
+		}
 		ds.depth_test = m_rasterKill ? VK_FALSE : dsc.depthTestEnable;
 		// no depth target: nothing written to one
 		ds.depth_write = m_fbo->dsv.ptr && !m_rasterKill ? dsc.depthWriteEnable : VK_FALSE;

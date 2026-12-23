@@ -325,6 +325,13 @@ struct LatteDecompilerOptions
 	// vertex (its base vertex, indexed) and instance where Vulkan's count
 	// them in: a vertex stage reading them adds the draw's from uf_drawBase
 	bool vertexIdsFromDrawStart{ false };
+	// Direct3D, which has no point sprites: points are drawn as squares by
+	// a geometry stage of the renderer's (points_gs.h). A vertex stage
+	// drawing points writes its point size to an output at
+	// POINTS_GS_LOCATION in place of gl_PointSize; a pixel stage reads
+	// gl_PointCoord from an input there (a point's centre where no point is
+	// drawn so: other primitives, a geometry shader's points)
+	bool pointsByGeometry{ false };
 	// Vulkan-specific
 	bool useTFViaSSBO{ false };
 	struct

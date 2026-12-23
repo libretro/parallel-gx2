@@ -25,6 +25,32 @@ Latte::E_GX2SURFFMT LatteTexture_ReconstructGX2Format(const Latte::LATTE_SQ_TEX_
 // PNT_SPRITE_ENA bit 1, PNT_SPRITE_OVRD_X/Y/Z/W 3 bits each from bit 2 (0
 // the constant 0, 1 the constant 1, 2 S, 3 T), PNT_SPRITE_TOP_1 bit 14 (T 1
 // at the top); an override past 3 keeps the interpolated component
+bool LatteDecompiler_PointsRasterized(LatteDecompilerShaderContext* shaderContext)
+{
+	if (shaderContext->options->usesGeometryShader)
+		return shaderContext->contextRegisters[mmVGT_GS_OUT_PRIM_TYPE] == 0;
+	return shaderContext->contextRegistersNew->VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE() == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::POINTS;
+}
+
+bool LatteDecompiler_UsesPointCoord(LatteDecompilerShaderContext* shaderContext)
+{
+	if (shaderContext->shaderType != LatteConst::ShaderType::Pixel)
+		return false;
+	LatteShaderPSInputTable* psInputTable = LatteSHRC_GetPSInputTable();
+	if (psInputTable->paramGen != 0)
+		return true;
+	for (sint32 i = 0; i < psInputTable->count; i++)
+	{
+		sint8 sel[4];
+		bool topOne;
+		if (LatteDecompiler_GetSpriteOverride(shaderContext, i, sel, &topOne))
+			for (sint32 c = 0; c < 4; c++)
+				if (sel[c] == 2 || sel[c] == 3)
+					return true;
+	}
+	return false;
+}
+
 bool LatteDecompiler_GetSpriteOverride(LatteDecompilerShaderContext* shaderContext, sint32 inputIndex, sint8 sel[4], bool* topOne)
 {
 	if (shaderContext->shaderType != LatteConst::ShaderType::Pixel)
@@ -35,14 +61,8 @@ bool LatteDecompiler_GetSpriteOverride(LatteDecompilerShaderContext* shaderConte
 	LatteShaderPSInputTable* psInputTable = LatteSHRC_GetPSInputTable();
 	if (inputIndex < 0 || inputIndex >= psInputTable->count || !psInputTable->import[inputIndex].isSpriteTex)
 		return false;
-	// only points are rasterized as sprites: the geometry shader's output
-	// primitive where there is one, the draw's else
-	bool points;
-	if (shaderContext->options->usesGeometryShader)
-		points = shaderContext->contextRegisters[mmVGT_GS_OUT_PRIM_TYPE] == 0;
-	else
-		points = shaderContext->contextRegistersNew->VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE() == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::POINTS;
-	if (!points)
+	// only points are rasterized as sprites
+	if (!LatteDecompiler_PointsRasterized(shaderContext))
 		return false;
 	for (sint32 c = 0; c < 4; c++)
 	{

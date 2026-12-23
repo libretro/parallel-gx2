@@ -931,6 +931,7 @@ void LatteShader_GetDecompilerOptions(LatteDecompilerOptions& options, LatteCons
 		options.uniformBuffersFromCache = true;
 		options.uniformVarsFirst = true;
 		options.vertexIdsFromDrawStart = true;
+		options.pointsByGeometry = true;
 	}
 	options.strictMul = g_current_game_profile->GetAccurateShaderMul() != AccurateShaderMulOption::False;
 }

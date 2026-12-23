@@ -516,12 +516,26 @@ namespace LatteDecompiler
 		if ((decompilerContext->shaderType == LatteConst::ShaderType::Vertex && !decompilerContext->options->usesGeometryShader) ||
 			(decompilerContext->shaderType == LatteConst::ShaderType::Geometry))
 		{
+			// (Direct3D's points: their size to the renderer's geometry stage)
+			const bool sizeOut = decompilerContext->options->pointsByGeometry &&
+				decompilerContext->shaderType == LatteConst::ShaderType::Vertex && decompilerContext->analyzer.outputPointSize;
 			src->add("out gl_PerVertex" _CRLF);
 			src->add("{" _CRLF);
 			src->add("	vec4 gl_Position;" _CRLF);
-			if (decompilerContext->analyzer.outputPointSize)
+			if (decompilerContext->analyzer.outputPointSize && !sizeOut)
 				src->add("	float gl_PointSize;" _CRLF);
 			src->add("};" _CRLF);
+			if (sizeOut)
+				src->addFmt("layout(location = {}) out float _pointSize;" _CRLF "#define gl_PointSize _pointSize" _CRLF, POINTS_GS_LOCATION);
+		}
+		// Direct3D's point coordinate: the renderer's geometry stage's, where
+		// it draws the points (POINTS_GS_LOCATION)
+		if (decompilerContext->options->pointsByGeometry && LatteDecompiler_UsesPointCoord(decompilerContext))
+		{
+			if (!decompilerContext->options->usesGeometryShader && LatteDecompiler_PointsRasterized(decompilerContext))
+				src->addFmt("layout(location = {}) in vec2 _pointCoord;" _CRLF "#define gl_PointCoord _pointCoord" _CRLF, POINTS_GS_LOCATION);
+			else
+				src->add("#define gl_PointCoord vec2(0.5)" _CRLF);
 		}
 		// varyings (variables passed from vertex to pixel shader, only if geometry stage is disabled
 		if (decompilerContext->options->usesGeometryShader == false)

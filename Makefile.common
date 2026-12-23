@@ -73,6 +73,7 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/util/spirv/spirv_writer.c \
 	$(CORE_DIR)/src/util/spirv/spirv_motion.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/upscaler.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/points_gs.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/latte_format.c \
 	$(CORE_DIR)/src/Cafe/IOSU/PDM/pdm_store.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_olv/olv_offline.c \

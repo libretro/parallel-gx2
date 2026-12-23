@@ -1,4 +1,5 @@
 #include "RendererCore.h"
+#include "Cafe/HW/Latte/Renderer/points_gs.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/ISA/RegDefines.h"
 #include "HW/Latte/Core/LatteShader.h"
@@ -234,4 +235,34 @@ void rectsEmulationGS_writeSource(std::string& gsSrc, LatteDecompilerShader* ver
 
 	gsSrc.append("}\r\n");
 
+}
+
+void pointsEmulationGS_writeSource(std::string& gsSrc, LatteDecompilerShader* vertexShader, const LatteContextRegister& latteRegister,
+	float width, float height)
+{
+	LatteShaderPSInputTable inputs;
+	LatteShader_CreatePSInputTable(&inputs, latteRegister.GetRawView());
+	// the varyings the pixel shader reads of those the vertex shader writes
+	points_gs_varying v[32];
+	unsigned n = 0;
+	for (uint32 i = 0; i < 32; i++)
+	{
+		if ((vertexShader->outputParameterMask & (1u << i)) == 0)
+			continue;
+		const sint32 vsSemanticId = inputs.getVertexShaderOutParamSemanticId(latteRegister.GetRawView(), i);
+		if (vsSemanticId < 0)
+			continue;
+		auto* psImport = inputs.getPSImportBySemanticId(vsSemanticId);
+		const sint32 location = inputs.getPSImportLocationBySemanticId(vsSemanticId);
+		if (!psImport || location < 0 || location >= POINTS_GS_LOCATION)
+			continue;
+		v[n].location = location;
+		v[n].semantic = (unsigned)vsSemanticId;
+		v[n].flat = psImport->isFlat ? 1 : 0;
+		v[n].noperspective = psImport->isNoPerspective ? 1 : 0;
+		n++;
+	}
+	// (room for every varying on every corner)
+	gsSrc.resize(1024 + 640 * 32);
+	gsSrc.resize(points_gs_source(gsSrc.data(), gsSrc.size(), v, n, width, height));
 }

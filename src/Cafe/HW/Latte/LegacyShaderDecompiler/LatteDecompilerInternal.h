@@ -334,6 +334,11 @@ void LatteDecompiler_analyze(LatteDecompilerShaderContext* shaderContext, LatteD
 // whether the stage adds the draw's base vertex and instance to its ids from
 // uf_drawBase (vertexIdsFromDrawStart): a vertex stage reading them
 bool LatteDecompiler_UsesDrawBase(const LatteDecompilerShaderContext* shaderContext);
+// points rasterized: the geometry shader's output primitive where there is
+// one, the draw's else
+bool LatteDecompiler_PointsRasterized(LatteDecompilerShaderContext* shaderContext);
+// a pixel stage reading gl_PointCoord (param gen, a point sprite's inputs)
+bool LatteDecompiler_UsesPointCoord(LatteDecompilerShaderContext* shaderContext);
 void LatteDecompiler_analyzeDataTypes(LatteDecompilerShaderContext* shaderContext);
 void LatteDecompiler_emitGLSLShader(LatteDecompilerShaderContext* shaderContext, LatteDecompilerShader* shader);
 // false, with nothing written, for a shader it does not cover yet
