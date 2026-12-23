@@ -50,8 +50,8 @@ private:
 };
 
 // A stage of the Direct3D 12 renderer: the decompiler's GLSL (Vulkan's
-// dialect) compiled by rslc to DXIL. The renderer does not draw geometry
-// stages yet: the draws that need one are not drawn.
+// dialect) compiled by rslc to DXIL, geometry stages (a title's, and the
+// rect emulation's) among them.
 class RendererShaderD3D12 : public RendererShader, public D3D12Job, public PoolNew<RendererShaderD3D12>
 {
 public:

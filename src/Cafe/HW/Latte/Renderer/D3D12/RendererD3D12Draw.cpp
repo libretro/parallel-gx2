@@ -13,6 +13,7 @@
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
 #include "Cafe/HW/Latte/LegacyShaderDecompiler/LatteDecompiler.h"
 #include "util/helpers/SharedByKey.h"
+#include "util/helpers/ThreadOwned.h"
 
 // A draw, from the registers and what the core set (textures, buffers,
 // framebuffer, viewport): Vulkan's reading of the registers
@@ -31,6 +32,38 @@ static float s_uniformData[3][512 * 4];
 // found by the draws
 static SharedByKey<PipelineD3D12, 16384> s_pipelines;
 
+// The rect emulation geometry stages (rectsEmulationGS_writeSource), one
+// for each source, made on the compile threads: the GPU thread writes a
+// rect draw's source into a recycled string and finds its stage by it
+static SharedByKey<RendererShaderD3D12, 256> s_rectGS;
+
+static uint64 RectGSHash(std::string_view src, uint64 h, uint64 mul)
+{
+	for (unsigned char c : src)
+		h = (h ^ c) * mul;
+	return h ^ (h >> 31);
+}
+
+static RendererShaderD3D12* RectGS(LatteDecompilerShader* vs, const LatteContextRegister& lcr)
+{
+	// a source a compiled stage gave back: moved into the stage made, or
+	// given back again (as Vulkan's rectsEmulationGS_generate)
+	thread_local std::string* t_src;
+	std::string& src = ThreadOwned(t_src);
+	LatteDecompiler_SourceBuffers().Take(src);
+	rectsEmulationGS_writeSource(src, vs, lcr);
+	const uint64 key = RectGSHash(src, 0xcbf29ce484222325ull, 0x100000001b3ull) | 1;
+	const uint64 check = RectGSHash(src, 0x9E3779B97F4A7C15ull, 0xff51afd7ed558ccdull);
+	bool made = false;
+	RendererShaderD3D12* shader = s_rectGS.Get(key, check, [&] {
+		made = true;
+		return new RendererShaderD3D12(RendererShader::ShaderType::kGeometry, 0, 0, false, false, std::move(src));
+	});
+	if (!made)
+		LatteDecompiler_SourceBuffers().Give(src);
+	return shader;
+}
+
 // the upscaler's motion pipelines (d3d12_motion.h), by their state, vertex
 // variant and pixel stage: made by the compile threads too
 static SharedByKey<PipelineD3D12, 4096> s_motionPipelines;
@@ -39,6 +72,7 @@ void RendererD3D12_DeletePipelines()
 {
 	s_pipelines.Clear([](PipelineD3D12* p) { delete p; });
 	s_motionPipelines.Clear([](PipelineD3D12* p) { delete p; });
+	s_rectGS.Clear([](RendererShaderD3D12* shader) { delete shader; });
 }
 
 static uint64 HashBytes(const void* p, size_t n, uint64 h, uint64 mul)
@@ -204,6 +238,9 @@ void RendererD3D12::draw_fillUniformVars(LatteDecompilerShader* shader, uint32 s
 	for (sint32 b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
 		if (shader->uniform.loc_ubBase[b] >= 0)
 			*(sint32*)at(shader->uniform.loc_ubBase[b]) = (sint32)(m_ubOffset[stage][b] / 16);
+	// the draw's base vertex and instance, which Direct3D's ids do not count in
+	if (shader->uniform.loc_drawBase >= 0)
+		memcpy(at(shader->uniform.loc_drawBase), m_drawBase, sizeof(m_drawBase));
 	// to the upload ring, a root view at b0 (uniformVarsFirst)
 	const uint32 size = std::min<uint32>(shader->uniform.uniformRangeSize, sizeof(s_uniformData[0]));
 	d3d12_upload u;
@@ -303,15 +340,10 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 		return;
 	}
 	const LattePrimitiveMode mode = lcr.VGT_PRIMITIVE_TYPE.get_PRIMITIVE_MODE();
+	const bool rects = mode == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::RECTS;
 	const VulkanInputAssembly ia = VulkanPipelineKey_InputAssembly(mode);
 	if (!ia.supported)
 		return;
-	// rects take a geometry stage, which this renderer does not draw yet
-	if (mode == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::RECTS)
-	{
-		cemuLog_logOnce(LogType::Force, "Direct3D 12: rectangles are not drawn (no geometry stage yet)");
-		return;
-	}
 	if (!m_fbo)
 		return;
 
@@ -323,14 +355,21 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	RendererShaderD3D12* vsStage = CompiledStage(vs);
 	RendererShaderD3D12* gsStage = gs ? CompiledStage(gs) : nullptr;
 	RendererShaderD3D12* psStage = ps ? CompiledStage(ps) : nullptr;
-	// (rslc's DXIL has geometry stages, which this renderer does not draw yet)
-	if (gs)
+	if (!vsStage || !fetchShader || (gs && !gsStage) || (ps && !psStage))
+		return;
+	// rects: two triangles of three corners, by the emulation geometry stage
+	if (rects)
 	{
-		cemuLog_logOnce(LogType::Force, "Direct3D 12: draws with a geometry stage are not drawn (no geometry stage yet)");
-		return;
+		if (gs)
+		{
+			cemuLog_logOnce(LogType::Force, "Direct3D 12: rectangles with a geometry shader of the title's are not drawn");
+			return;
+		}
+		RendererShaderD3D12* rectGS = RectGS(vs, lcr);
+		gsStage = rectGS && rectGS->IsCompiled() && rectGS->GetShader().code ? rectGS : nullptr;
+		if (!gsStage)
+			return;
 	}
-	if (!vsStage || !fetchShader || (ps && !psStage))
-		return;
 	// only streamout: nothing rasterized into the targets
 	if (m_rasterKill)
 		psStage = nullptr;
@@ -394,6 +433,8 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	state.depth_format = m_rasterKill || !m_fbo->dsv.ptr ? DXGI_FORMAT_UNKNOWN : m_fbo->dsFormat;
 
 	m_verticesPerInstance = count;
+	m_drawBase[0] = (sint32)baseVertex;
+	m_drawBase[1] = (sint32)baseInstance;
 	LatteStreamout_PrepareDrawcall(count, instanceCount);
 
 	// indices: converted by the core into the index heap, where the GPU
@@ -489,7 +530,7 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	else
 		l->DrawInstanced(count, instanceCount, baseVertex, baseInstance);
 	// the scene's draws again in the motion pass, with what they had bound
-	if (scene && !gs && !vs->hasStreamoutBufferWrite && !m_soMask)
+	if (scene && !gsStage && !vs->hasStreamoutBufferWrite && !m_soMask)
 		draw_upscalerRecord(vs, vsStage, state, baseVertex, baseInstance, instanceCount, count, indexDataMPTR,
 			hostIndexType != INDEX_TYPE::NONE, hostIndexCount, indexMax);
 	LatteStreamout_FinishDrawcall(false);

@@ -243,6 +243,7 @@ struct LatteDecompilerShader : PoolNew<LatteDecompilerShader>
 		sint32 loc_streamoutBufferBase[LATTE_NUM_STREAMOUT_BUFFER];
 		sint32 loc_texSwizzle[LATTE_NUM_MAX_TEX_UNITS]; // uf_tex%dSwizzle (textureSwizzleInShader)
 		sint32 loc_ubBase[LATTE_NUM_MAX_UNIFORM_BUFFERS]; // uf_ubBase%d (uniformBuffersFromCache)
+		sint32 loc_drawBase; // uf_drawBase, the draw's base vertex and instance (vertexIdsFromDrawStart)
 		uint32 uniformRangeSize; // entire size of uniform variable block
 	}uniform{ 0 };
 	// fast access
@@ -269,6 +270,7 @@ struct LatteDecompilerOutputUniformOffsets
 	sint32 offset_texScale[LATTE_NUM_MAX_TEX_UNITS];
 	sint32 offset_texSwizzle[LATTE_NUM_MAX_TEX_UNITS]; // textureSwizzleInShader
 	sint32 offset_ubBase[LATTE_NUM_MAX_UNIFORM_BUFFERS]; // uniformBuffersFromCache
+	sint32 offset_drawBase{-1}; // vertexIdsFromDrawStart
 	sint32 offset_verticesPerInstance{-1};
 	sint32 offset_streamoutBufferBase[LATTE_NUM_STREAMOUT_BUFFER]{ -1, -1, -1, -1 };
 	sint32 offset_endOfBlock; // stores size of uniform variable block
@@ -319,6 +321,10 @@ struct LatteDecompilerOptions
 	// uniform var block takes the stage's first binding (cb0 through rslc),
 	// the textures follow it, so many textures cannot push it past cb13
 	bool uniformVarsFirst{ false };
+	// Direct3D, whose vertex and instance ids count from the draw's first
+	// vertex (its base vertex, indexed) and instance where Vulkan's count
+	// them in: a vertex stage reading them adds the draw's from uf_drawBase
+	bool vertexIdsFromDrawStart{ false };
 	// Vulkan-specific
 	bool useTFViaSSBO{ false };
 	struct

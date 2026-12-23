@@ -13,7 +13,8 @@
  *    given back handed out again;
  *  - objects let go of only once the work recorded before is done;
  *  - stages compiled by rslc to DXIL from Vulkan's GLSL drawn under the
- *    root signature: clip space's y up drawn at the top unturned (the
+ *    root signature, through a geometry stage making a rectangle of three
+ *    corners too: clip space's y up drawn at the top unturned (the
  *    renderer's viewport is Vulkan's), the colour read from the vertex
  *    stage's b0, a view of the upload ring;
  *  - the frontend: frames drawn into a ring of textures, published in the
@@ -311,7 +312,37 @@ static bool read_back(d3d12_texture *t, unsigned char *px)
    return true;
 }
 
+/* As the rect emulation geometry stage makes a rectangle of three of its
+ * corners: the fourth made, the four drawn as a strip */
+static const char s_gs[] =
+   "#version 450\n"
+   "layout(triangles) in;\n"
+   "layout(triangle_strip) out;\n"
+   "layout(max_vertices = 4) out;\n"
+   "layout(location = 0) in vec4 v_in[];\n"
+   "layout(location = 0) out vec4 v_out;\n"
+   "void main()\n"
+   "{\n"
+   "   int i;\n"
+   "   for (i = 0; i < 3; i++)\n"
+   "   {\n"
+   "      v_out = v_in[i];\n"
+   "      gl_Position = gl_in[i].gl_Position;\n"
+   "      EmitVertex();\n"
+   "   }\n"
+   "   v_out = v_in[0];\n"
+   "   gl_Position = gl_in[1].gl_Position + gl_in[2].gl_Position - gl_in[0].gl_Position;\n"
+   "   EmitVertex();\n"
+   "   EndPrimitive();\n"
+   "}\n";
+
+static ID3D12PipelineState *pipeline_gs(const d3d12_shader *vs, const d3d12_shader *gs, const d3d12_shader *ps);
 static ID3D12PipelineState *pipeline(const d3d12_shader *vs, const d3d12_shader *ps)
+{
+   return pipeline_gs(vs, NULL, ps);
+}
+
+static ID3D12PipelineState *pipeline_gs(const d3d12_shader *vs, const d3d12_shader *gs, const d3d12_shader *ps)
 {
    D3D12_GRAPHICS_PIPELINE_STATE_DESC p;
    D3D12_INPUT_ELEMENT_DESC el;
@@ -327,6 +358,11 @@ static ID3D12PipelineState *pipeline(const d3d12_shader *vs, const d3d12_shader 
    p.VS.BytecodeLength = vs->size;
    p.PS.pShaderBytecode = ps->code;
    p.PS.BytecodeLength = ps->size;
+   if (gs)
+   {
+      p.GS.pShaderBytecode = gs->code;
+      p.GS.BytecodeLength = gs->size;
+   }
    p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
    p.SampleMask = 0xFFFFFFFFu;
    p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
@@ -350,9 +386,16 @@ static ID3D12PipelineState *pipeline(const d3d12_shader *vs, const d3d12_shader 
 /* A triangle over clip space's upper half (y from 0 to 1: up, as Cemu's
  * and OpenGL's is, which Direct3D draws at the top unturned) in green into
  * @rt: its RTV in slot @rtv_slot */
+static void draw_corners(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t rtv_slot, const float *tri);
 static void draw_top(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t rtv_slot)
 {
    static const float tri[6] = { -3.f, 1.f, 3.f, 1.f, 0.f, 0.f };
+   draw_corners(pso, rt, rtv_slot, tri);
+}
+
+/* The triangle of @tri's three corners, through @pso, as draw_top */
+static void draw_corners(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t rtv_slot, const float *tri)
+{
    static const float colour[4] = { 0.f, 1.f, 0.f, 1.f };
    static const float black[4] = { 0.f, 0.f, 0.f, 0.f };
    ID3D12GraphicsCommandList *l;
@@ -364,8 +407,8 @@ static void draw_top(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t rtv_s
    ID3D12Device_CreateRenderTargetView(s_dev, rt->resource, NULL, rtv);
    d3d12_texture_transition(s_d, rt, 0, 0, 0, 0, D3D12_RESOURCE_STATE_RENDER_TARGET);
    l = d3d12_device_list(s_d);
-   CHECK(d3d12_upload_alloc(s_d, sizeof(tri), 16, &vb));
-   memcpy(vb.cpu, tri, sizeof(tri));
+   CHECK(d3d12_upload_alloc(s_d, 6 * sizeof(float), 16, &vb));
+   memcpy(vb.cpu, tri, 6 * sizeof(float));
    /* (a piece ahead of the colour: it is not at the ring's front) */
    CHECK(d3d12_upload_alloc(s_d, 16, 256, &cb));
    CHECK(d3d12_upload_alloc(s_d, 256, 256, &cb));
@@ -375,7 +418,7 @@ static void draw_top(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t rtv_s
    ID3D12GraphicsCommandList_SetPipelineState(l, pso);
    ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, D3D12_ROOT_CBV + D3D12_STAGE_VERTEX, cb.gpu);
    vbv.BufferLocation = vb.gpu;
-   vbv.SizeInBytes = sizeof(tri);
+   vbv.SizeInBytes = 6 * sizeof(float);
    vbv.StrideInBytes = 8;
    ID3D12GraphicsCommandList_IASetVertexBuffers(l, 0, 1, &vbv);
    ID3D12GraphicsCommandList_IASetPrimitiveTopology(l, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -421,6 +464,11 @@ static void test_shaders(void)
    CHECK(s_vs_dxil.size > 32 && !memcmp(s_vs_dxil.code, "DXBC", 4));
    /* a vertex stage's source is no geometry stage: refused, not made wrong */
    CHECK(!d3d12_shader_make(&gs, D3D12_STAGE_GEOMETRY, s_vs, sizeof(s_vs) - 1, &sc, err, sizeof(err)));
+   /* a geometry stage: draw_top's three corners made a rectangle, the whole
+    * target, the bottom right too */
+   CHECK(d3d12_shader_make(&gs, D3D12_STAGE_GEOMETRY, s_gs, sizeof(s_gs) - 1, &sc, err, sizeof(err)));
+   if (!gs.code)
+      printf("d3d12: the geometry stage: %s\n", err);
    d3d12_shader_scratch_free(&sc);
    s_pso = pipeline(&s_vs_dxil, &s_ps_dxil);
    CHECK(s_pso != NULL);
@@ -432,6 +480,22 @@ static void test_shaders(void)
    draw_top(s_pso, &rt, slot);
    CHECK(read_back(&rt, px));
    CHECK(top_drawn(px, "from DXIL"));
+   if (gs.code)
+   {
+      ID3D12PipelineState *with_gs = pipeline_gs(&s_vs_dxil, &gs, &s_ps_dxil);
+      CHECK(with_gs != NULL);
+      if (with_gs)
+      {
+         static const float rect[6] = { -1.f, 1.f, 1.f, 1.f, -1.f, -1.f };
+         draw_corners(with_gs, &rt, slot, rect);
+         CHECK(read_back(&rt, px));
+         CHECK(px[1] == 255 && px[7 * 32 + 1] == 255 && px[7 * 32 + 7 * 4 + 1] == 255 && px[7 * 4 + 1] == 255);
+         printf("d3d12: drawn through a geometry stage: bottom right %s\n",
+               px[7 * 32 + 7 * 4 + 1] == 255 ? "green" : "NOT green");
+         ID3D12PipelineState_Release(with_gs);
+      }
+      d3d12_shader_free(&gs);
+   }
    d3d12_slot_free(s_d, D3D12_HEAP_RTV, slot);
    d3d12_texture_free(s_d, &rt);
 }

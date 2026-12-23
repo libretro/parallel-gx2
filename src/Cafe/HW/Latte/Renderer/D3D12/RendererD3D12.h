@@ -172,6 +172,7 @@ private:
 	bool m_skipSequence{};
 	bool m_rasterKill{}; // the sequence only writes streamout
 	uint32 m_verticesPerInstance{};
+	sint32 m_drawBase[2]{}; // the draw's base vertex and instance, for uf_drawBase
 	bool m_ready{};
 	d3d12_device* m_d{};
 	d3d12_copy* m_copy{};

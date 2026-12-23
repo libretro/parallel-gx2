@@ -199,6 +199,9 @@ void RendererD3D11::draw_fillUniformVars(LatteDecompilerShader* shader, uint32 s
 	for (sint32 b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
 		if (shader->uniform.loc_ubBase[b] >= 0)
 			*(sint32*)at(shader->uniform.loc_ubBase[b]) = (sint32)(m_ubOffset[stage][b] / 16);
+	// the draw's base vertex and instance, which Direct3D's ids do not count in
+	if (shader->uniform.loc_drawBase >= 0)
+		memcpy(at(shader->uniform.loc_drawBase), m_drawBase, sizeof(m_drawBase));
 	// to the constant ring, bound at the block's cb (cb0, uniformVarsFirst)
 	const uint32 size = std::min<uint32>(shader->uniform.uniformRangeSize, sizeof(s_uniformData[0]));
 	ID3D11Buffer* ring = nullptr;
@@ -328,6 +331,8 @@ void RendererD3D11::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 		psStage = nullptr;
 
 	m_verticesPerInstance = count;
+	m_drawBase[0] = (sint32)baseVertex;
+	m_drawBase[1] = (sint32)baseInstance;
 	LatteStreamout_PrepareDrawcall(count, instanceCount);
 
 	// indices: converted by the core into the index heap

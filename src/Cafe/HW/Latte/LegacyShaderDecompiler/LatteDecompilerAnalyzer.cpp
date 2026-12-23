@@ -559,7 +559,7 @@ namespace LatteDecompiler
 
 	void _initHasUniformVarBlock(LatteDecompilerShaderContext* decompilerContext)
 	{
-		decompilerContext->hasUniformVarBlock = false;
+		decompilerContext->hasUniformVarBlock = LatteDecompiler_UsesDrawBase(decompilerContext); // uf_drawBase
 		if (decompilerContext->shader->uniformMode == LATTE_DECOMPILER_UNIFORM_MODE_REMAPPED)
 			decompilerContext->hasUniformVarBlock = true;
 		else if (decompilerContext->shader->uniformMode == LATTE_DECOMPILER_UNIFORM_MODE_FULL_CFILE)
@@ -731,6 +731,13 @@ namespace LatteDecompiler
  * 3) Data types
  * 4) CF stack and execution flow
  */
+bool LatteDecompiler_UsesDrawBase(const LatteDecompilerShaderContext* shaderContext)
+{
+	// (its R0, ids, read where used; streamout's place counted from them)
+	return shaderContext->options->vertexIdsFromDrawStart && shaderContext->shaderType == LatteConst::ShaderType::Vertex &&
+		((shaderContext->analyzer.gprUseMask[0] & 1) != 0 || shaderContext->analyzer.useSSBOForStreamout);
+}
+
 void LatteDecompiler_analyze(LatteDecompilerShaderContext* shaderContext, LatteDecompilerShader* shader)
 {
 	// analyze render state

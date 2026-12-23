@@ -181,6 +181,15 @@ namespace LatteDecompiler
 			}
 		}
 
+		// the draw's base vertex and instance (vertexIdsFromDrawStart), after those
+		if (rendererType == RendererAPI::Vulkan && LatteDecompiler_UsesDrawBase(decompilerContext))
+		{
+			uniformCurrentOffset = (uniformCurrentOffset + 7) & ~7;
+			shaderSrc->add("uniform ivec2 uf_drawBase;" _CRLF);
+			uniformOffsets.offset_drawBase = uniformCurrentOffset;
+			uniformCurrentOffset += 8;
+		}
+
 		uniformOffsets.offset_endOfBlock = uniformCurrentOffset;
 		if (rendererType == RendererAPI::Vulkan)
 		{
@@ -319,8 +328,17 @@ namespace LatteDecompiler
 		src->add("#define TEXTURE_LAYOUT(__glLocation, __vkSet, __vkLocation) layout(set = __vkSet, binding = __vkLocation)" _CRLF);
 		if (decompilerContext->shaderType == LatteConst::ShaderType::Vertex || decompilerContext->shaderType == LatteConst::ShaderType::Geometry)
 		{
-			src->add("#define gl_VertexID gl_VertexIndex" _CRLF);
-			src->add("#define gl_InstanceID gl_InstanceIndex" _CRLF);
+			if (LatteDecompiler_UsesDrawBase(decompilerContext))
+			{
+				// Direct3D's ids count from the draw's first vertex and instance
+				src->add("#define gl_VertexID (gl_VertexIndex + uf_drawBase.x)" _CRLF);
+				src->add("#define gl_InstanceID (gl_InstanceIndex + uf_drawBase.y)" _CRLF);
+			}
+			else
+			{
+				src->add("#define gl_VertexID gl_VertexIndex" _CRLF);
+				src->add("#define gl_InstanceID gl_InstanceIndex" _CRLF);
+			}
 			if (decompilerContext->analyzer.hasStreamoutWrite)
 				src->add("#define XFB_BLOCK_LAYOUT(__bufferIndex, __stride, __location) layout(location = __location, xfb_buffer = __bufferIndex, xfb_stride = __stride, xfb_offset = 0)" _CRLF);
 

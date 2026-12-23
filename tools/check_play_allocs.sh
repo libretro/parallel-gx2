@@ -2745,6 +2745,7 @@ src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp PipelineCompiler::C
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp PipelineCompiler::Compile
 src/Cafe/HW/Latte/Renderer/RendererCore.cpp rectsEmulationGS_writeSource
 src/Cafe/HW/Latte/Renderer/D3D11/RendererD3D11Draw.cpp RectGS
+src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RectGS
 src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp PipelineOf
 src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::draw_execute
 src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::draw_fillUniformVars

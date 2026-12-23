@@ -331,6 +331,9 @@ struct LatteDecompilerShaderContext
 };
 
 void LatteDecompiler_analyze(LatteDecompilerShaderContext* shaderContext, LatteDecompilerShader* shader);
+// whether the stage adds the draw's base vertex and instance to its ids from
+// uf_drawBase (vertexIdsFromDrawStart): a vertex stage reading them
+bool LatteDecompiler_UsesDrawBase(const LatteDecompilerShaderContext* shaderContext);
 void LatteDecompiler_analyzeDataTypes(LatteDecompilerShaderContext* shaderContext);
 void LatteDecompiler_emitGLSLShader(LatteDecompilerShaderContext* shaderContext, LatteDecompilerShader* shader);
 // false, with nothing written, for a shader it does not cover yet

@@ -1252,8 +1252,9 @@ jobs:
         # frontend fenced, one texture per sync index, its buffers, queries,
         # pipelines from the state translation and the sampler cache,
         # textures read back, copies by a draw, what a draw binds, frames
-        # published from another thread and the upscaler's motion pass
-        # (vectors of a moved triangle, the history's places)
+        # published from another thread, a geometry stage's rectangle and
+        # the upscaler's motion pass (vectors of a moved triangle, the
+        # history's places)
         run: CC=gcc ./test/d3d12_device/run_tests.sh
 
       - name: "Direct3D shaders"

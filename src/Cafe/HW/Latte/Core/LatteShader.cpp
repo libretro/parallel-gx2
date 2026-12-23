@@ -854,6 +854,7 @@ static void InitUniformLayoutFromDecompiler(
         shader->uniform.loc_texSwizzle[t] = offsets.offset_texSwizzle[t];
     for (sint32 t = 0; t < LATTE_NUM_MAX_UNIFORM_BUFFERS; t++)
         shader->uniform.loc_ubBase[t] = offsets.offset_ubBase[t];
+    shader->uniform.loc_drawBase = offsets.offset_drawBase;
 
     shader->uniform.uniformRangeSize = offsets.offset_endOfBlock;
 }
@@ -929,6 +930,7 @@ void LatteShader_GetDecompilerOptions(LatteDecompilerOptions& options, LatteCons
 		options.textureSwizzleInShader = true;
 		options.uniformBuffersFromCache = true;
 		options.uniformVarsFirst = true;
+		options.vertexIdsFromDrawStart = true;
 	}
 	options.strictMul = g_current_game_profile->GetAccurateShaderMul() != AccurateShaderMulOption::False;
 }

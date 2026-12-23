@@ -4333,6 +4333,12 @@ static void SetVertexState(const VSCase& k)
 	}
 }
 
+// Direct3D's vertex and instance ids (vertexIdsFromDrawStart): decompiled
+// so, and drawn from this first vertex and instance (the vertices' data
+// moved along so the same vertices are read)
+static bool s_vertexIdsFromDrawStart;
+static uint32 s_drawFirst[2];
+
 // (setState: the case's registers set first; false to take them as they are)
 static Decompiled DecompileVertex(const std::vector<uint32>& program, bool direct, const VSCase& k, bool setState = true)
 {
@@ -4343,6 +4349,7 @@ static Decompiled DecompileVertex(const std::vector<uint32>& program, bool direc
 	options.usesGeometryShader = k.usesGS || k.gsCase; // a geometry shader's draw, all its stages
 	options.useTFViaSSBO = true; // as the Vulkan renderer's
 	options.spirvInstrinsics.hasRoundingModeRTEFloat32 = k.rte;
+	options.vertexIdsFromDrawStart = s_vertexIdsFromDrawStart;
 	LatteDecompilerOutput_t out{};
 	if (setState)
 		SetVertexState(k);
@@ -4539,7 +4546,10 @@ static std::vector<uint32> DrawVertex(const Context& c, const Decompiled& d, con
 		nAttr++;
 	}
 	if (!k.vertexData.empty())
-		std::memcpy(c.vbufData, k.vertexData.data(), k.vertexData.size());
+	{
+		std::memset(c.vbufData, 0, s_drawFirst[0] * 16);
+		std::memcpy(c.vbufData + s_drawFirst[0] * 16, k.vertexData.data(), k.vertexData.size());
+	}
 	VkShaderModule vs = k.gsCase ? GeometryFeeder(c, k) : Module(c, d.spirv);
 	VkPipelineShaderStageCreateInfo stages[3]{};
 	stages[0].sType = stages[1].sType = stages[2].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -4654,7 +4664,7 @@ static std::vector<uint32> DrawVertex(const Context& c, const Decompiled& d, con
 		VkDeviceSize offset = (VkDeviceSize)vb[i].binding * kVerts * 16;
 		vkCmdBindVertexBuffers(cmd, vb[i].binding, 1, &c.vbuf, &offset);
 	}
-	vkCmdDraw(cmd, k.gsCase ? W * H * (k.gsTrianglesIn ? 3 : 1) : kVerts, 1, 0, 0);
+	vkCmdDraw(cmd, k.gsCase ? W * H * (k.gsTrianglesIn ? 3 : 1) : kVerts, 1, s_drawFirst[0], s_drawFirst[1]);
 	vkCmdEndRenderPass(cmd);
 	VkBufferImageCopy region{};
 	region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -5833,7 +5843,7 @@ int main(int argc, char** argv)
 	// vertex shaders, half as many
 	{
 		const int vsCount = count / 2;
-		int vDirect = 0, vDeclined = 0, vDrawn = 0, vDiffering = 0, vShape = 0;
+		int vDirect = 0, vDeclined = 0, vDrawn = 0, vDiffering = 0, vShape = 0, vDrawBase = 0;
 		int vGsDrawn = 0; // of the drawn, writing the ring to a geometry shader
 		int gsCaseDrawn = 0; // of the drawn, geometry shaders
 		int soDrawn = 0; // of the drawn, writing the streamout buffer
@@ -6066,7 +6076,50 @@ int main(int argc, char** argv)
 				vDiffering++;
 				std::printf("FAIL: vertex program %d draws differently\n", i);
 			}
+			// Direct3D's ids, which count from the draw's first vertex and
+			// instance: the shader adds uf_drawBase where it reads them, so
+			// drawn from vertex 5 and instance 3 with -5 and -3 there it reads
+			// the ids it reads drawn from 0, every pixel and stream write the same
+			if (!k.gsCase)
+			{
+				s_vertexIdsFromDrawStart = true;
+				Decompiled d3 = DecompileVertex(words, false, k);
+				s_vertexIdsFromDrawStart = false;
+				const bool readsIds = viaGlsl.glsl.find("(gl_VertexID") != std::string::npos;
+				CHECK((d3.offsets.offset_drawBase >= 0) == readsIds);
+				CHECK(viaGlsl.offsets.offset_drawBase < 0);
+				if (d3.ok && readsIds)
+				{
+					uint32 u3[2048];
+					std::memcpy(u3, uniforms, sizeof(u3));
+					const sint32 base[2] = { -5, -3 };
+					std::memcpy(u3 + d3.offsets.offset_drawBase / 4, base, sizeof(base));
+					for (int l = -1; l < k.psCount; l++)
+					{
+						VkShaderModule fs = l < 0 ? c.fsDepth : c.fsParam[l];
+						std::vector<uint32> a = DrawVertex(c, viaGlsl, k, fs, uniforms);
+						s_drawFirst[0] = 5;
+						s_drawFirst[1] = 3;
+						std::vector<uint32> b = DrawVertex(c, d3, k, fs, u3);
+						s_drawFirst[0] = s_drawFirst[1] = 0;
+						if (!SamePixels(a, b))
+						{
+							std::printf("FAIL: vertex program %d draws differently counting its ids from the draw's start\n", i);
+							s_failures++;
+							break;
+						}
+					}
+					vDrawBase++;
+				}
+				else if (!d3.ok)
+				{
+					std::printf("FAIL: vertex program %d does not compile counting its ids from the draw's start\n", i);
+					s_failures++;
+				}
+			}
 		}
+		std::printf("decompiler: %d vertex shaders drawn counting their ids from the draw's start\n", vDrawBase);
+		CHECK(!device || vsCount < 100 || vDrawBase * 4 > vDrawn);
 		std::printf("decompiler: %d random vertex shaders, %d written as SPIR-V directly (%d drawn both ways, %d differing), %d declined\n",
 			vsCount, vDirect, vDrawn, vDiffering, vDeclined);
 		for (auto& it : vReasons)
