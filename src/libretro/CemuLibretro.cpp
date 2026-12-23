@@ -5369,6 +5369,16 @@ static void libretro_create_renderer()
 				libretro_log(RETRO_LOG_ERROR, "Direct3D 12: the frontend's interface is not version 2\n");
 			else
 			{
+				// the frontend's temporal upscaler, before the renderer, which
+				// makes its motion vector pass where there is one (upscaler.h)
+				{
+					const struct retro_hw_render_upscaler_interface* upscaler = nullptr;
+					if (environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void*)&upscaler) && upscaler
+						&& upscaler->interface_version == RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION)
+						upscaler_set_interface(upscaler);
+					else
+						upscaler_set_interface(nullptr);
+				}
 				auto* d3d = new RendererD3D12(iface->device, iface->queue);
 				if (!d3d->IsReady())
 				{
@@ -5840,6 +5850,12 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 		s_hw_render.context_destroy = libretro_context_destroy;
 		s_hw_render.cache_context = true;
 		s_hw_render.debug_context = false;
+		// a frontend with a temporal upscaler makes the context for it: told
+		// so here, beside SET_HW_RENDER (the interface comes at context_reset)
+		{
+			const struct retro_hw_render_upscaler_interface* upscaler = nullptr;
+			environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void*)&upscaler);
+		}
 		if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &s_hw_render))
 		{
 			libretro_log(RETRO_LOG_ERROR, "Direct3D 12 is not the frontend's video driver\n");
@@ -7741,6 +7757,9 @@ RETRO_API void retro_run()
 		auto* d3d = g_renderer && g_renderer->GetType() == RendererAPI::D3D12 ? (RendererD3D12*)g_renderer.get() : nullptr;
 		if (d3d && d3d->GetPresent())
 			d3d12_present_set_interface(d3d->GetPresent(), d3d12_present_interface(environ_cb));
+		// the picture's depth and motion vectors, before the picture
+		if (d3d && d3d->GetMotionPass())
+			upscaler_hand_over();
 		if (!d3d || !d3d->GetPresent() || !d3d12_present_show(d3d->GetPresent()))
 		{
 			video_cb(NULL, libretro_out_width(), libretro_out_height(), 0);
@@ -7750,6 +7769,7 @@ RETRO_API void retro_run()
 		libretro_report_out_size();
 		libretro_send_video_views(libretro_out_width(), libretro_out_height());
 		video_cb(RETRO_HW_FRAME_BUFFER_VALID, libretro_out_width(), libretro_out_height(), 0);
+		upscaler_frame_shown(s_output_fps);
 		libretro_finish_run(profStart, profWaited, profTimedOut);
 		return;
 	}

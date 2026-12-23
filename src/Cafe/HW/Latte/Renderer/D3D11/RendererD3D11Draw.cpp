@@ -184,7 +184,17 @@ void RendererD3D11::draw_fillUniformVars(LatteDecompilerShader* shader, uint32 s
 		LatteTextureViewD3D11* view = m_texUnit[unitBase + u];
 		const uint32 word4 = LatteGPUState.contextRegister[resBase + u * 7 + 4];
 		const uint32 swizzle = view ? latte_format_swizzle((uint32)view->format, word4) : (0u | (1u << 3) | (2u << 6) | (3u << 9));
-		*(uint32*)at(shader->uniform.loc_texSwizzle[u]) = swizzle;
+		// and its sampler's clamp across and down, for an integer texture's
+		// fetch (bits 12 to 17)
+		uint32 clamp = 0;
+		const uint32 sampler = shader->textureUnitSamplerAssignment[u];
+		if (sampler != LATTE_DECOMPILER_SAMPLER_NONE)
+		{
+			const auto& w0 = LatteGPUState.contextNew.SQ_TEX_SAMPLER[sampler + (shader->shaderType == LatteConst::ShaderType::Vertex ? Latte::SAMPLER_BASE_INDEX_VERTEX
+				: shader->shaderType == LatteConst::ShaderType::Geometry ? Latte::SAMPLER_BASE_INDEX_GEOMETRY : Latte::SAMPLER_BASE_INDEX_PIXEL)].WORD0;
+			clamp = ((uint32)w0.get_CLAMP_X() << 12) | ((uint32)w0.get_CLAMP_Y() << 15);
+		}
+		*(uint32*)at(shader->uniform.loc_texSwizzle[u]) = swizzle | clamp;
 	}
 	for (sint32 b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
 		if (shader->uniform.loc_ubBase[b] >= 0)

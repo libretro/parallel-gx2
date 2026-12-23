@@ -33,6 +33,7 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 
 #include <gfx/shaders/rslc.h>
+#include "Cafe/HW/Latte/Renderer/glsl_motion.h"
 
 #include <cmath>
 #include <cstdio>
@@ -1221,14 +1222,16 @@ struct Decompiled
 // --- Direct3D: the same GLSL as SM 5.0 bytecode and SM 6.0 DXIL -------------
 
 // What rslc does not take for Direct3D yet: Direct3D has no point sprites,
-// shader model 5 compares at level zero alone, and its DXIL has no geometry
-// stage. Anything else refused is a failure.
+// and shader model 5 compares at level zero alone. Anything else refused is
+// a failure.
 static const char* const kD3DGaps[] = {
 	"only the SPIR-V destination takes gl_PointCoord",
 	"a compared lookup at a level other than a constant zero",
-	"dxil: no output signature",
 };
 static int s_d3dCompiled[2], s_d3dGap[2];
+// the vertex stages' motion variants (glsl_motion.h) for the Direct3D 12
+// upscaler, as DXIL: made of each, or refused for want of locations only
+static int s_motionCompiled, s_motionNoRoom;
 static int s_d3dSwizzleCompiled[2], s_d3dSwizzleGap[2]; // the swizzle-in-shader decompiles
 
 // Each stage compiled for Vulkan compiled for Direct3D as its renderer
@@ -1254,6 +1257,8 @@ static void CompileD3D(const std::string& source, rslc_stage stage, int* compile
 			bool gap = false;
 			for (const char* g : kD3DGaps)
 				gap |= std::strstr(err, g) != nullptr;
+			// Vulkan's dialect samples integer textures; Direct3D's fetches them
+			gap |= compiled == s_d3dCompiled && std::strstr(err, "a texture of integers sampled through a sampler") != nullptr;
 			if (!gap)
 			{
 				std::printf("FAIL: %s: %s\n", k ? "DXIL" : "DXBC", err);
@@ -1278,6 +1283,32 @@ static void CompileD3D(const std::string& source, rslc_stage stage, int* compile
 		}
 		rslc_result_free(&res, &opts);
 	}
+	if (stage != RSLC_STAGE_VERTEX || compiled != s_d3dCompiled)
+		return;
+	// its motion variant, as the Direct3D 12 renderer makes it
+	std::string variant(GLSL_MOTION_ROOM(glsl.size()), '\0');
+	unsigned location = 0;
+	const size_t n = glsl_motion_variant(glsl.data(), glsl.size(), variant.data(), variant.size(), &location);
+	if (!n)
+	{
+		s_motionNoRoom++;
+		return;
+	}
+	char err[512] = {};
+	rslc_opts opts{};
+	opts.dst = RSLC_DST_DXIL;
+	opts.dx_link_by_location = true;
+	opts.err = err;
+	opts.err_cap = sizeof(err);
+	rslc_result res{};
+	if (!rslc_compile(variant.data(), n, RSLC_STAGE_VERTEX, &opts, &res))
+	{
+		std::printf("FAIL: the motion variant as DXIL: %s\n", err);
+		s_failures++;
+		return;
+	}
+	s_motionCompiled++;
+	rslc_result_free(&res, &opts);
 }
 
 static bool CompileGlsl(const std::string& source, std::vector<uint32>& out, bool rte, rslc_stage stage = RSLC_STAGE_FRAGMENT)
@@ -2167,6 +2198,10 @@ static void WriteUniformBuffers(const Context& c, const Decompiled& d, VkDescrip
 
 // cw: the triangle's front face clockwise (so drawn as a back face);
 // depth: into the depth target too, its values after the pixels'
+// a sampler every unit is drawn with in place of its texture's, and the
+// clamp bits (12 to 17) the swizzle word gets with it
+static VkSampler s_samplerOverride;
+static uint32 s_swizzleClamp;
 static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uint8 texKind[4], const float inputs[16], const uint32* uniforms, size_t uniformBytes,
 	bool cw = false, bool depth = false, bool points = false, const VkImageView* unitViews = nullptr)
 {
@@ -2200,7 +2235,7 @@ static std::vector<uint32> Draw(const Context& c, const Decompiled& d, const uin
 		b[nb].descriptorCount = 1;
 		b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 		nb++;
-		texInfos[nTex] = {t.sampler, unitViews && unitViews[i] ? unitViews[i] : t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+		texInfos[nTex] = {s_samplerOverride ? s_samplerOverride : t.sampler, unitViews && unitViews[i] ? unitViews[i] : t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 		texWrites[nTex].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		texWrites[nTex].dstBinding = (uint32)d.texBinding[i];
 		texWrites[nTex].descriptorCount = 1;
@@ -2540,6 +2575,7 @@ static int SwizzleDiffers(const Context& c, const Case& k, std::mt19937& rng)
 			sel[ch] = ch == 0 ? s_step[kind]++ % 8 : (rng() & 1) ? (uint32)ch : rng() % 8;
 			word |= sel[ch] << (3 * ch);
 		}
+		word |= s_swizzleClamp;
 		std::memcpy(uB + inShader.offsets.offset_texSwizzle[u] / 4, &word, 4);
 		const Context::Texture& t = inView.shadow[u] ? c.depth[k.p.texKind[u]] : c.tex[k.p.texKind[u]];
 		VkImageViewCreateInfo vi = t.viewInfo;
@@ -2653,16 +2689,35 @@ static int UBDiffers(const Context& c, const Case& k)
 // Each kind of read straight into the export, under every select of red
 // (a gather reads red's alone): a gather, an integer sample (turned to
 // float, so a select of one is 1.0 rather than a denormal), a float
-// sample and a compared one
+// sample and a compared one; then integer samples past the texture's edges
+// under each clamp the fetch Direct3D makes of them wraps by (repeat,
+// mirror, to the edge; another one down), the sampler's for Vulkan, the
+// word's bits for it
 static void SwizzleDirected(const Context& c)
 {
-	static const uint32 kOps[4] = { GPU7_TEX_INST_FETCH4, GPU7_TEX_INST_SAMPLE_LZ, GPU7_TEX_INST_SAMPLE_LZ, GPU7_TEX_INST_SAMPLE_C_LZ };
-	static const uint8 kKinds[4] = { TEX_2D, TEX_2D_UINT, TEX_2D, TEX_2D };
+	static const uint32 kOps[7] = { GPU7_TEX_INST_FETCH4, GPU7_TEX_INST_SAMPLE_LZ, GPU7_TEX_INST_SAMPLE_LZ, GPU7_TEX_INST_SAMPLE_C_LZ,
+		GPU7_TEX_INST_SAMPLE_LZ, GPU7_TEX_INST_SAMPLE_LZ, GPU7_TEX_INST_SAMPLE_LZ };
+	static const uint8 kKinds[7] = { TEX_2D, TEX_2D_UINT, TEX_2D, TEX_2D, TEX_2D_UINT, TEX_2D_UINT, TEX_2D_UINT };
+	static const VkSamplerAddressMode kModes[3] = { VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT,
+		VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+	VkSampler clampers[3] = {};
+	for (int m = 0; m < 3; m++)
+	{
+		VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+		sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
+		sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+		sci.addressModeU = kModes[m];
+		sci.addressModeV = sci.addressModeW = kModes[(m + 1) % 3];
+		sci.maxLod = 4.0f;
+		VKCHECK(vkCreateSampler(c.device, &sci, nullptr, &clampers[m]));
+	}
 	std::mt19937 rng(77);
 	int drawn = 0;
 	const int differingBefore = s_swizzleDiffering;
-	for (int v = 0; v < 4; v++)
+	for (int v = 0; v < 7; v++)
 	{
+		s_samplerOverride = v >= 4 ? clampers[v - 4] : VK_NULL_HANDLE;
+		s_swizzleClamp = v >= 4 ? (uint32)((v - 4) << 12 | ((v - 3) % 3) << 15) : 0;
 		for (int r = 0; r < 16; r++)
 		{
 			Case k{};
@@ -2703,8 +2758,9 @@ static void SwizzleDirected(const Context& c)
 			for (int ch = 0; ch < 4; ch++)
 				p.exportSel[ch] = (uint8)ch;
 			const float in[4] = { 0.3f, 0.55f, 0.4f, 0.5f };
+			const float past[4] = { 1.3f + 0.2f * (float)(r & 3), -0.45f - 0.6f * (float)(r >> 2), 0.4f, 0.5f };
 			for (int q = 0; q < 16; q++)
-				k.inputs[q] = in[q % 4];
+				k.inputs[q] = v >= 4 ? past[q % 4] : in[q % 4];
 			const int result = SwizzleDiffers(c, k, rng);
 			if (result < 0)
 			{
@@ -2714,9 +2770,16 @@ static void SwizzleDirected(const Context& c)
 			}
 			drawn++;
 			if (result == 1)
+			{
 				std::printf("FAIL: directed swizzle read %d (%d) draws differently\n", v, r);
+				s_failures++;
+			}
 		}
 	}
+	s_samplerOverride = VK_NULL_HANDLE;
+	s_swizzleClamp = 0;
+	for (VkSampler z : clampers)
+		vkDestroySampler(c.device, z, nullptr);
 	std::printf("decompiler: %d directed reads drawn with the swizzle in the shader, %d differing\n", drawn, s_swizzleDiffering - differingBefore);
 }
 
@@ -6041,12 +6104,34 @@ int main(int argc, char** argv)
 	}
 	(void)glslFailed;
 	(void)offsetsDiffer;
-	std::printf("decompiler: %d stages as Direct3D bytecode (%d not yet: point sprites, compared levels), %d as DXIL (%d not yet: those, geometry)\n",
+	std::printf("decompiler: %d stages as Direct3D bytecode (%d not yet: point sprites, compared levels), %d as DXIL (%d not yet: those)\n",
 		s_d3dCompiled[0], s_d3dGap[0], s_d3dCompiled[1], s_d3dGap[1]);
 	// most of what is compiled for Vulkan is compiled for Direct3D (what may
 	// fail is only what kD3DGaps names)
 	CHECK(s_d3dCompiled[0] > 2 * s_d3dGap[0]);
 	CHECK(s_d3dCompiled[1] > 2 * s_d3dGap[1]);
+	// every vertex stage's motion variant compiles (or has no locations
+	// left), and the pass's pixel stage for each location
+	std::printf("decompiler: %d vertex stages' motion variants as DXIL, %d with no locations left for one\n", s_motionCompiled,
+		s_motionNoRoom);
+	CHECK(s_motionCompiled == 0 || s_motionCompiled > 10 * s_motionNoRoom);
+	CHECK(s_d3dCompiled[1] == 0 || s_motionCompiled > 0);
+	for (unsigned loc = 0; loc + 2 <= GLSL_MOTION_LOCATIONS; loc++)
+	{
+		char src[2048], err[512] = {};
+		const size_t n = glsl_motion_pixel(loc, src, sizeof(src));
+		rslc_opts opts{};
+		opts.dst = RSLC_DST_DXIL;
+		opts.dx_link_by_location = true;
+		opts.err = err;
+		opts.err_cap = sizeof(err);
+		rslc_result res{};
+		CHECK(n > 0 && rslc_compile(src, n, RSLC_STAGE_FRAGMENT, &opts, &res));
+		if (n && !err[0])
+			rslc_result_free(&res, &opts);
+		else if (err[0])
+			std::printf("FAIL: the motion pixel stage at %u: %s\n", loc, err);
+	}
 	// the swizzle-in-shader decompiles compile for Direct3D too, but for
 	// the same gaps
 	std::printf("decompiler: %d with the swizzle in the shader as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet)\n",

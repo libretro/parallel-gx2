@@ -142,12 +142,16 @@ void d3d12_transition(d3d12_device *d, ID3D12Resource *resource, D3D12_RESOURCE_
  * variables at b0 (a root view of constants) and tables of its textures
  * (t0 on, uniform blocks among them as raw buffers) and samplers (s0 on);
  * for all stages a table of unordered access views (u0 on: transform
- * feedback's buffer). The parameters: */
+ * feedback's buffer, the upscaler's history at u7), and for all stages
+ * D3D12_ROOT_MOTION_WORDS constants at b1 (the motion pass's draw:
+ * glsl_motion.h). The parameters: */
 #define D3D12_ROOT_CBV 0        /* + stage */
 #define D3D12_ROOT_SRVS 3       /* + stage */
 #define D3D12_ROOT_SAMPLERS 6   /* + stage */
 #define D3D12_ROOT_UAVS 9
-#define D3D12_ROOT_PARAMS 10
+#define D3D12_ROOT_MOTION 10
+#define D3D12_ROOT_PARAMS 11
+#define D3D12_ROOT_MOTION_WORDS 8
 #define D3D12_BIND_SRVS 32
 #define D3D12_BIND_SAMPLERS 16
 #define D3D12_BIND_UAVS 8
@@ -186,8 +190,7 @@ typedef struct d3d12_shader
 
 /* A stage from GLSL as the decompiler writes it for Vulkan (#version 450,
  * descriptor bindings as Direct3D registers), compiled by rslc to DXIL in
- * @sc: on any thread. False with a message in @err where rslc refuses it
- * (rslc's DXIL has vertex and pixel stages only). */
+ * @sc: on any thread. False with a message in @err where rslc refuses it. */
 bool d3d12_shader_make(d3d12_shader *s, enum d3d12_stage stage, const char *glsl, size_t len,
       d3d12_shader_scratch *sc, char *err, size_t err_cap);
 void d3d12_shader_free(d3d12_shader *s);

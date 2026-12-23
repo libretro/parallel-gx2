@@ -305,7 +305,9 @@ struct LatteDecompilerOptions
 	bool directSPIRV{ true };
 	// Direct3D, whose views have no component swizzle: each sampled unit's
 	// (the texture resource's DST_SEL, three bits a channel) is applied in
-	// the shader from uf_tex<N>Swizzle. Vulkan's dialect otherwise, from GLSL
+	// the shader from uf_tex<N>Swizzle, and an integer texture, which
+	// Direct3D cannot sample, fetched with its sampler's CLAMP_X and CLAMP_Y
+	// from the word's bits 12 to 17. Vulkan's dialect otherwise, from GLSL
 	bool textureSwizzleInShader{ false };
 	// Direct3D, whose constant buffers cannot be the buffer cache: a shader
 	// reading whole uniform buffers (LATTE_DECOMPILER_UNIFORM_MODE_FULL_CBANK)

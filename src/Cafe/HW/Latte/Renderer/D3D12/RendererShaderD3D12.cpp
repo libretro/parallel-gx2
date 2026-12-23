@@ -5,6 +5,7 @@
 #include "util/helpers/EventWake.h"
 #include "util/helpers/ThreadOwned.h"
 #include "util/helpers/helpers.h"
+#include "Cafe/HW/Latte/Renderer/glsl_motion.h"
 
 #include <thread>
 #include <vector>
@@ -21,6 +22,7 @@ static ImmortalEventWake s_doneWake;
 struct D3D12JobRoom
 {
 	std::string glsl;
+	std::string motion; // a vertex stage's motion variant (glsl_motion.h)
 	d3d12_shader_scratch scratch{};
 	~D3D12JobRoom() { d3d12_shader_scratch_free(&scratch); }
 };
@@ -150,7 +152,10 @@ RendererShaderD3D12::~RendererShaderD3D12()
 {
 	Retire();
 	d3d12_shader_free(&m_shader);
+	d3d12_shader_free(&m_motion);
 }
+
+std::atomic<bool> RendererShaderD3D12::s_motion{ false };
 
 enum d3d12_stage RendererShaderD3D12::GetStage() const
 {
@@ -177,8 +182,25 @@ void RendererShaderD3D12::Run(d3d12_shader_scratch& scratch)
 		cemuLog_log(LogType::Force, "Direct3D 12: shader {:016x}_{:016x} not made: {}", m_baseHash, m_auxHash, err);
 		cemuLog_logDebug(LogType::Force, "GLSL source:\n{}", m_glsl);
 	}
-	else if (m_isGameShader)
-		++g_compiled_shaders_total;
+	else
+	{
+		if (m_isGameShader)
+			++g_compiled_shaders_total;
+		// the motion variant, where the upscaler's pass is there: made here,
+		// on a compile thread, never where a frame is drawn
+		if (m_type == ShaderType::kVertex && s_motion.load(std::memory_order_relaxed))
+		{
+			const size_t need = GLSL_MOTION_ROOM(room.glsl.size());
+			if (room.motion.size() < need)
+				room.motion.resize(need);
+			unsigned location = 0;
+			const size_t n = glsl_motion_variant(room.glsl.data(), room.glsl.size(), room.motion.data(), room.motion.size(), &location);
+			if (n && d3d12_shader_make(&m_motion, D3D12_STAGE_VERTEX, room.motion.data(), n, &scratch, err, sizeof(err)))
+				m_motionLocation = location;
+			else if (n)
+				cemuLog_log(LogType::Force, "Direct3D 12: shader {:016x}_{:016x} has no motion variant: {}", m_baseHash, m_auxHash, err);
+		}
+	}
 	// the decompiler's, for its next shader
 	LatteDecompiler_SourceBuffers().Give(m_glsl);
 }

@@ -24,7 +24,8 @@
  *  - the state translation and pipelines (d3d12_state.c, d3d12_state_test.c);
  *  - the textures (d3d12_texture.c, d3d12_texture_test.c);
  *  - the copies by a draw (d3d12_copy.c, d3d12_copy_test.c);
- *  - what a draw binds (d3d12_bind.c, d3d12_bind_test.c).
+ *  - what a draw binds (d3d12_bind.c, d3d12_bind_test.c);
+ *  - the upscaler's motion pass (d3d12_motion.c, d3d12_motion_test.c).
  * C89. */
 
 #define COBJMACROS
@@ -45,6 +46,7 @@ int d3d12_state_tests(d3d12_device *d);
 int d3d12_texture_tests(d3d12_device *d);
 int d3d12_copy_tests(d3d12_device *d);
 int d3d12_bind_tests(d3d12_device *d, ID3D12Resource *buffer);
+int d3d12_motion_tests(d3d12_device *d);
 
 static int s_failures;
 #define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
@@ -417,7 +419,7 @@ static void test_shaders(void)
    /* the scratch reused: grown only for the first */
    CHECK(sc.grown == 2);
    CHECK(s_vs_dxil.size > 32 && !memcmp(s_vs_dxil.code, "DXBC", 4));
-   /* rslc's DXIL has no geometry stage: refused, not made wrong */
+   /* a vertex stage's source is no geometry stage: refused, not made wrong */
    CHECK(!d3d12_shader_make(&gs, D3D12_STAGE_GEOMETRY, s_vs, sizeof(s_vs) - 1, &sc, err, sizeof(err)));
    d3d12_shader_scratch_free(&sc);
    s_pso = pipeline(&s_vs_dxil, &s_ps_dxil);
@@ -661,6 +663,7 @@ int main(void)
             ID3D12Resource_Release(vb);
          }
       }
+      s_failures += d3d12_motion_tests(s_d);
       d3d12_texture_free(s_d, &s_query_rt);
       if (s_query_rtv != ~0u)
          d3d12_slot_free(s_d, D3D12_HEAP_RTV, s_query_rtv);

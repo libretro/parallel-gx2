@@ -2,6 +2,7 @@
 #include "Cafe/HW/Latte/Renderer/D3D12/LatteTextureD3D12.h"
 #include "Cafe/HW/Latte/Core/LatteTexture.h"
 #include "libretro/LibretroDRC.h"
+#include "Cafe/HW/Latte/Renderer/upscaler.h"
 
 // Presentation, as the Vulkan renderer's in the core: the TV and GamePad
 // pictures are blitted into a composite of the output size, which keeps
@@ -70,6 +71,11 @@ void RendererD3D12::DrawBackbufferQuad(LatteTextureView* texView, RendererOutput
 		LibretroDRC_NotePresentClear();
 		m_presentArrangement = arrangement;
 	}
+	// the temporal upscaler takes the TV's picture where it is all the
+	// frontend is shown (upscaler.h)
+	if (!padView && m_motion)
+		Upscaler_Present(base, !LibretroDRC_ShouldRenderScreen(true) && m_presentWidth == (uint32)srcWidth
+			&& m_presentHeight == (uint32)srcHeight);
 	int dx = 0, dy = 0, dw = (int)m_presentWidth, dh = (int)m_presentHeight;
 	LibretroDRC_ComputeViewport(padView, (int)m_presentWidth, (int)m_presentHeight, dx, dy, dw, dh);
 	if (dw > 0 && dh > 0 && d3d12_copy_blit(m_copy, &m_composite, (uint32)dx, (uint32)dy, (uint32)dw, (uint32)dh, &base->GetTexture(),
@@ -82,6 +88,14 @@ void RendererD3D12::DrawBackbufferQuad(LatteTextureView* texView, RendererOutput
 
 void RendererD3D12::SwapBuffers(bool swapTV, bool swapDRC)
 {
+	// the upscaler's frame ends with the TV's (upscaler.h): one that handed
+	// nothing over still chooses its scene and keeps its draws
+	if (m_motion && swapTV)
+	{
+		if (!m_motionSubmitted)
+			upscaler_end_frame();
+		Upscaler_BeginFrame();
+	}
 	if (m_framePending && m_present)
 	{
 		m_framePending = false;

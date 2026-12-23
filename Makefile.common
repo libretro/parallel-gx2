@@ -475,7 +475,9 @@ ifeq ($(HAVE_D3D12),1)
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_state.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_copy.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_bind.c \
-	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_present.c
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_present.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/d3d12_motion.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/glsl_motion.c
    CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/LatteTextureD3D12.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12.cpp \

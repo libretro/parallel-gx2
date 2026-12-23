@@ -9,11 +9,13 @@
 #include "Cafe/HW/Latte/Renderer/D3D12/d3d12_bind.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/d3d12_state.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/d3d12_present.h"
+#include "Cafe/HW/Latte/Renderer/D3D12/d3d12_motion.h"
 
 #include <array>
 #include <memory>
 #include <vector>
 
+class LatteTextureD3D12;
 class LatteTextureViewD3D12;
 class CachedFBOD3D12;
 
@@ -146,9 +148,26 @@ public:
 	D3D12_RECT m_scissor{};
 	d3d12_binds m_binds{};
 
+	// the frontend's temporal upscaler (upscaler.h, d3d12_motion.h): its
+	// motion vector pass, where the frontend has an upscaler
+	d3d12_motion* GetMotionPass() const { return m_motion; }
+
 private:
 	void draw_fillUniformVars(struct LatteDecompilerShader* shader, uint32 stage);
 	void draw_bindResources(struct LatteDecompilerShader* shader);
+	// a draw into the scene: whether it is (its viewport jittered), and,
+	// once drawn, recorded for the motion pass
+	bool draw_upscalerScene();
+	void draw_upscalerRecord(struct LatteDecompilerShader* vs, class RendererShaderD3D12* vsStage, const d3d12_pipeline_state& state,
+		uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR, bool indexed,
+		uint32 hostIndexCount, uint32 indexMax);
+	void Upscaler_BeginFrame();
+	void Upscaler_Present(LatteTextureD3D12* picture, bool tvAlone);
+
+	d3d12_motion* m_motion{};
+	LatteTextureViewD3D12* m_motionSceneView{}; // what this frame's scene draws drew into
+	uint32 m_motionFrame{};
+	bool m_motionSubmitted{};
 
 	bool m_skipSequence{};
 	bool m_rasterKill{}; // the sequence only writes streamout

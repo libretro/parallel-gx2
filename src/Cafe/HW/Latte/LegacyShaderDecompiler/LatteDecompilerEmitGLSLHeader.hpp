@@ -658,6 +658,46 @@ namespace LatteDecompiler
 				"uvec4 _swzU(uvec4 v, uint s) { return uvec4(_swzSelU(v, s & 7u), _swzSelU(v, (s >> 3u) & 7u), _swzSelU(v, (s >> 6u) & 7u), _swzSelU(v, (s >> 9u) & 7u)); }" _CRLF
 				// a comparison's result is red, with green and blue zero and alpha one
 				"float _swzC(float r, uint s) { return _swzSel(vec4(r, 0.0, 0.0, 1.0), s & 7u); }" _CRLF);
+			// Direct3D samples no integer texture: the texel a point sample
+			// would take, wrapped by the unit's clamp modes (uf_tex<N>Swizzle
+			// bits 12 to 14 across, 15 to 17 down: 0 repeat, 1 mirror, 3/5/7
+			// mirrored once, else to the edge). One name a dimension and
+			// kind, rslc picking no overload
+			bool intTex = false, intTex1D = false;
+			for (sint32 i = 0; i < LATTE_NUM_MAX_TEX_UNITS; i++)
+			{
+				const bool isInt = decompilerContext->output->textureUnitMask[i] && decompilerContext->shader->textureIsIntegerFormat[i];
+				if (isInt && decompilerContext->shader->textureUnitDim[i] == Latte::E_DIM::DIM_1D)
+					intTex1D = true;
+				else if (isInt)
+					intTex = true;
+			}
+			if (intTex || intTex1D)
+				decompilerContext->shaderSource->add(
+					"int _iwrap(float c, int o, int n, uint m) { if (m == 1u) { float f = fract(c * 0.5 + float(o) / float(2 * n)) * 2.0; return clamp(int(floor((f > 1.0 ? 2.0 - f : f) * float(n))), 0, n - 1); }"
+					" int i = int(floor(c * float(n))) + o; if (m == 0u) return ((i % n) + n) % n; if ((m & 1u) != 0u) return min(i < 0 ? -1 - i : i, n - 1); return clamp(i, 0, n - 1); }" _CRLF);
+			if (intTex)
+				decompilerContext->shaderSource->add(
+					"uvec4 _i2textureLodOffset(usampler2D t, vec2 c, float l, ivec2 o, uint w) { int m = int(l); ivec2 s = textureSize(t, m);"
+					" return texelFetch(t, ivec2(_iwrap(c.x, o.x, s.x, (w >> 12u) & 7u), _iwrap(c.y, o.y, s.y, (w >> 15u) & 7u)), m); }" _CRLF
+					"uvec4 _i2textureLod(usampler2D t, vec2 c, float l, uint w) { return _i2textureLodOffset(t, c, l, ivec2(0), w); }" _CRLF
+					"uvec4 _i2texture(usampler2D t, vec2 c, uint w) { return _i2textureLodOffset(t, c, 0.0, ivec2(0), w); }" _CRLF
+					"uvec4 _i2btexture(usampler2D t, vec2 c, float b, uint w) { return _i2textureLodOffset(t, c, 0.0, ivec2(0), w); }" _CRLF
+					"uvec4 _i2textureOffset(usampler2D t, vec2 c, ivec2 o, uint w) { return _i2textureLodOffset(t, c, 0.0, o, w); }" _CRLF
+					"uvec4 _i2btextureOffset(usampler2D t, vec2 c, ivec2 o, float b, uint w) { return _i2textureLodOffset(t, c, 0.0, o, w); }" _CRLF
+					"uvec4 _i2textureGrad(usampler2D t, vec2 c, vec2 h, vec2 v, uint w) { return _i2textureLodOffset(t, c, 0.0, ivec2(0), w); }" _CRLF
+					"uvec4 _i2textureGradOffset(usampler2D t, vec2 c, vec2 h, vec2 v, ivec2 o, uint w) { return _i2textureLodOffset(t, c, 0.0, o, w); }" _CRLF);
+			if (intTex1D)
+				decompilerContext->shaderSource->add(
+					"uvec4 _i1textureLodOffset(usampler1D t, float c, float l, int o, uint w) { int m = int(l); int s = textureSize(t, m);"
+					" return texelFetch(t, _iwrap(c, o, s, (w >> 12u) & 7u), m); }" _CRLF
+					"uvec4 _i1textureLod(usampler1D t, float c, float l, uint w) { return _i1textureLodOffset(t, c, l, 0, w); }" _CRLF
+					"uvec4 _i1texture(usampler1D t, float c, uint w) { return _i1textureLodOffset(t, c, 0.0, 0, w); }" _CRLF
+					"uvec4 _i1btexture(usampler1D t, float c, float b, uint w) { return _i1textureLodOffset(t, c, 0.0, 0, w); }" _CRLF
+					"uvec4 _i1textureOffset(usampler1D t, float c, int o, uint w) { return _i1textureLodOffset(t, c, 0.0, o, w); }" _CRLF
+					"uvec4 _i1btextureOffset(usampler1D t, float c, int o, float b, uint w) { return _i1textureLodOffset(t, c, 0.0, o, w); }" _CRLF
+					"uvec4 _i1textureGrad(usampler1D t, float c, float h, float v, uint w) { return _i1textureLodOffset(t, c, 0.0, 0, w); }" _CRLF
+					"uvec4 _i1textureGradOffset(usampler1D t, float c, float h, float v, int o, uint w) { return _i1textureLodOffset(t, c, 0.0, o, w); }" _CRLF);
 		}
 		// attributes
 		_emitAttributes(decompilerContext);

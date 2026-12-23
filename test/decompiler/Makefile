@@ -28,13 +28,13 @@ endif
 DEC := $(SRC)/Cafe/HW/Latte/LegacyShaderDecompiler
 LRC_SRCS := $(LRC)/rthreads/retro_eventcount.c $(LRC)/rthreads/rthreads.c $(LRC)/gfx/shaders/rslc_front.c $(LRC)/gfx/shaders/rslc_ir.c $(LRC)/gfx/shaders/rslc_dxbc.c $(LRC)/gfx/shaders/rslc_dxil.c \
 	$(LRC)/compat/compat_strl.c $(SRC)/util/helpers/obj_pool.c $(SRC)/util/helpers/lf_ring.c $(SRC)/util/spirv/spirv_writer.c \
-	$(SRC)/util/helpers/thread_end.c
+	$(SRC)/util/helpers/thread_end.c $(SRC)/Cafe/HW/Latte/Renderer/glsl_motion.c
 SRCS := decompiler_test.cpp stubs.cpp $(DEC)/LatteDecompiler.cpp $(DEC)/LatteDecompilerAnalyzer.cpp \
 	$(DEC)/LatteDecompilerEmitGLSL.cpp $(DEC)/LatteDecompilerEmitGLSLAttrDecoder.cpp $(DEC)/LatteDecompilerEmitSPIRV.cpp \
 	$(DEC)/LatteDecompilerRegisterDataTypeTracker.cpp $(SRC)/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp \
 	$(SRC)/Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.cpp $(SRC)/Cafe/HW/Latte/Core/LattePM4Scan.cpp
 
-decompiler_test$(EXE): $(SRCS) $(LRC_SRCS) $(wildcard $(DEC)/*.h $(DEC)/*.hpp) $(SRC)/util/helpers/StringBuf.h $(SRC)/Cafe/HW/Latte/Renderer/Renderer.h \
+decompiler_test$(EXE): $(SRCS) $(LRC_SRCS) $(wildcard $(DEC)/*.h $(DEC)/*.hpp) $(SRC)/util/helpers/StringBuf.h $(SRC)/Cafe/HW/Latte/Renderer/Renderer.h $(SRC)/Cafe/HW/Latte/Renderer/glsl_motion.h \
 	$(SRC)/Cafe/HW/Latte/Renderer/Vulkan/RslcGlsl.h
 	for f in $(LRC_SRCS); do $(CC) $(FLAGS) -std=gnu99 -c $$f -o $$(basename $$f .c).o || exit 1; done
 	$(CXX) $(FLAGS) $(CXXFLAGS_CORE) -std=gnu++20 $(SRCS) *.o $(LIBS) -o $@

@@ -2749,6 +2749,10 @@ src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp PipelineOf
 src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::draw_execute
 src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::draw_fillUniformVars
 src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::draw_bindResources
+src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::draw_upscalerScene
+src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::draw_upscalerRecord
+src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::Upscaler_BeginFrame
+src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::Upscaler_Present
 src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12.cpp RendererD3D12::texture_createReadback
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp PartRobustness
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.cpp RectGSHash

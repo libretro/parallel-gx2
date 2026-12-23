@@ -4,6 +4,7 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineKey.h"
 #include "Cafe/HW/Latte/Renderer/RendererCore.h"
 #include "Cafe/HW/Latte/Renderer/latte_format.h"
+#include "Cafe/HW/Latte/Renderer/upscaler.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "Cafe/HW/Latte/Core/LatteShader.h"
 #include "Cafe/HW/Latte/Core/LatteIndices.h"
@@ -30,9 +31,14 @@ static float s_uniformData[3][512 * 4];
 // found by the draws
 static SharedByKey<PipelineD3D12, 16384> s_pipelines;
 
+// the upscaler's motion pipelines (d3d12_motion.h), by their state, vertex
+// variant and pixel stage: made by the compile threads too
+static SharedByKey<PipelineD3D12, 4096> s_motionPipelines;
+
 void RendererD3D12_DeletePipelines()
 {
 	s_pipelines.Clear([](PipelineD3D12* p) { delete p; });
+	s_motionPipelines.Clear([](PipelineD3D12* p) { delete p; });
 }
 
 static uint64 HashBytes(const void* p, size_t n, uint64 h, uint64 mul)
@@ -183,7 +189,17 @@ void RendererD3D12::draw_fillUniformVars(LatteDecompilerShader* shader, uint32 s
 		LatteTextureViewD3D12* view = m_texUnit[unitBase + u];
 		const uint32 word4 = LatteGPUState.contextRegister[resBase + u * 7 + 4];
 		const uint32 swizzle = view ? latte_format_swizzle((uint32)view->format, word4) : (0u | (1u << 3) | (2u << 6) | (3u << 9));
-		*(uint32*)at(shader->uniform.loc_texSwizzle[u]) = swizzle;
+		// and its sampler's clamp across and down, for an integer texture's
+		// fetch (bits 12 to 17)
+		uint32 clamp = 0;
+		const uint32 sampler = shader->textureUnitSamplerAssignment[u];
+		if (sampler != LATTE_DECOMPILER_SAMPLER_NONE)
+		{
+			const auto& w0 = LatteGPUState.contextNew.SQ_TEX_SAMPLER[sampler + (shader->shaderType == LatteConst::ShaderType::Vertex ? Latte::SAMPLER_BASE_INDEX_VERTEX
+				: shader->shaderType == LatteConst::ShaderType::Geometry ? Latte::SAMPLER_BASE_INDEX_GEOMETRY : Latte::SAMPLER_BASE_INDEX_PIXEL)].WORD0;
+			clamp = ((uint32)w0.get_CLAMP_X() << 12) | ((uint32)w0.get_CLAMP_Y() << 15);
+		}
+		*(uint32*)at(shader->uniform.loc_texSwizzle[u]) = swizzle | clamp;
 	}
 	for (sint32 b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
 		if (shader->uniform.loc_ubBase[b] >= 0)
@@ -290,10 +306,10 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	const VulkanInputAssembly ia = VulkanPipelineKey_InputAssembly(mode);
 	if (!ia.supported)
 		return;
-	// rects take a geometry stage, which rslc's DXIL does not have
+	// rects take a geometry stage, which this renderer does not draw yet
 	if (mode == Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE::RECTS)
 	{
-		cemuLog_logOnce(LogType::Force, "Direct3D 12: rectangles are not drawn (no geometry stage in DXIL yet)");
+		cemuLog_logOnce(LogType::Force, "Direct3D 12: rectangles are not drawn (no geometry stage yet)");
 		return;
 	}
 	if (!m_fbo)
@@ -307,12 +323,14 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	RendererShaderD3D12* vsStage = CompiledStage(vs);
 	RendererShaderD3D12* gsStage = gs ? CompiledStage(gs) : nullptr;
 	RendererShaderD3D12* psStage = ps ? CompiledStage(ps) : nullptr;
-	if (!vsStage || !fetchShader || (gs && !gsStage) || (ps && !psStage))
+	// (rslc's DXIL has geometry stages, which this renderer does not draw yet)
+	if (gs)
 	{
-		if (gs && gs->shader && ((RendererShaderD3D12*)gs->shader)->IsCompiled())
-			cemuLog_logOnce(LogType::Force, "Direct3D 12: draws with a geometry stage are not drawn (no geometry stage in DXIL yet)");
+		cemuLog_logOnce(LogType::Force, "Direct3D 12: draws with a geometry stage are not drawn (no geometry stage yet)");
 		return;
 	}
+	if (!vsStage || !fetchShader || (ps && !psStage))
+		return;
 	// only streamout: nothing rasterized into the targets
 	if (m_rasterKill)
 		psStage = nullptr;
@@ -444,7 +462,17 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	if (depthOn)
 		m_fbo->dsView->Transition(D3D12_RESOURCE_STATE_DEPTH_WRITE);
 	d3d12_bind_depth_target(&m_binds, depthOn ? m_fbo->dsv : none);
-	d3d12_bind_viewport(&m_binds, &m_viewport, &m_scissor);
+	// into the upscaler's scene: jittered (upscaler.h)
+	const bool scene = m_motion && depthOn && draw_upscalerScene();
+	D3D12_VIEWPORT viewport = m_viewport;
+	if (scene)
+	{
+		float jx, jy;
+		upscaler_jitter(&jx, &jy);
+		viewport.TopLeftX += jx;
+		viewport.TopLeftY += jy;
+	}
+	d3d12_bind_viewport(&m_binds, &viewport, &m_scissor);
 	const float* blendColor = (const float*)(LatteGPUState.contextRegister + Latte::REGADDR::CB_BLEND_RED);
 	d3d12_bind_states(&m_binds, blendColor, lcr.DB_STENCILREFMASK.get_STENCILREF_F());
 	d3d12_buffers_for_draw(&m_buffers);
@@ -460,7 +488,99 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 		l->DrawIndexedInstanced(hostIndexCount, instanceCount, 0, (INT)baseVertex, baseInstance);
 	else
 		l->DrawInstanced(count, instanceCount, baseVertex, baseInstance);
+	// the scene's draws again in the motion pass, with what they had bound
+	if (scene && !gs && !vs->hasStreamoutBufferWrite && !m_soMask)
+		draw_upscalerRecord(vs, vsStage, state, baseVertex, baseInstance, instanceCount, count, indexDataMPTR,
+			hostIndexType != INDEX_TYPE::NONE, hostIndexCount, indexMax);
 	LatteStreamout_FinishDrawcall(false);
+}
+
+// --- the frontend's temporal upscaler (upscaler.h, d3d12_motion.h) -----------
+
+// Whether the draw about to be made goes into the scene: counted towards
+// the next frame's choice of it
+bool RendererD3D12::draw_upscalerScene()
+{
+	LatteTextureViewD3D12* depthView = m_fbo->dsView;
+	if (!upscaler_active() || !depthView)
+		return false;
+	sint32 w, h;
+	depthView->baseTexture->GetEffectiveSize(w, h, depthView->firstMip);
+	if (!upscaler_scene_draw((uint64)(uintptr_t)depthView->baseTexture, (unsigned)w, (unsigned)h))
+		return false;
+	m_motionSceneView = depthView;
+	return true;
+}
+
+// A scene draw, drawn: recorded with its vertex stage's motion variant, once
+// the compile threads have made its motion pipeline (it stands still till
+// then)
+void RendererD3D12::draw_upscalerRecord(LatteDecompilerShader* vs, RendererShaderD3D12* vsStage, const d3d12_pipeline_state& state,
+	uint32 baseVertex, uint32 baseInstance, uint32 instanceCount, uint32 count, MPTR indexDataMPTR, bool indexed,
+	uint32 hostIndexCount, uint32 indexMax)
+{
+	const d3d12_shader& variant = vsStage->GetMotion();
+	const d3d12_shader* pixel = d3d12_motion_pixel(m_motion, vsStage->GetMotionLocation());
+	if (!variant.code || !pixel)
+		return;
+	const uint32 perInstance = indexed ? indexMax + 1 : count;
+	// the draw's signature: its shader, buffers and counts
+	uint64 sig = vs->baseHash * 0x9E3779B97F4A7C15ull ^ vs->auxHash;
+	sig = (sig ^ indexDataMPTR) * 0x100000001B3ull;
+	sig = (sig ^ ((uint64)count << 32 | instanceCount)) * 0x100000001B3ull;
+	for (uint32 i = 0; i < D3D12_BIND_VBS; i++)
+		sig = (sig ^ m_binds.want.vb[i].BufferLocation) * 0x100000001B3ull;
+	uint32 first;
+	sint32 prev;
+	if (!upscaler_draw(sig, perInstance * instanceCount, &first, &prev))
+		return;
+	d3d12_pipeline_state ms;
+	d3d12_motion_pipeline_state(&ms, &state);
+	const uint64 ids[2] = { vsStage->GetId(), vsStage->GetMotionLocation() };
+	uint64 key = HashBytes(&ms, sizeof(ms), 0xcbf29ce484222325ull, 0x100000001b3ull);
+	key = HashBytes(ids, sizeof(ids), key, 0x100000001b3ull);
+	uint64 check = HashBytes(&ms, sizeof(ms), 0x9E3779B97F4A7C15ull, 0xff51afd7ed558ccdull);
+	check = HashBytes(ids, sizeof(ids), check, 0xff51afd7ed558ccdull);
+	PipelineD3D12* p = s_motionPipelines.Get(key | 1, check, [&] { return new PipelineD3D12(m_d, ms, &variant, nullptr, pixel); });
+	if (!p || !p->IsDone() || !p->Get())
+		return;
+	glsl_motion_push push;
+	d3d12_motion_push(&push, first, prev, perInstance, baseVertex, baseInstance);
+	d3d12_motion_record(m_motion, &m_binds, p->Get(), indexed ? hostIndexCount : count, instanceCount, baseVertex, baseInstance, &push);
+}
+
+void RendererD3D12::Upscaler_BeginFrame()
+{
+	upscaler_begin_frame();
+	d3d12_motion_begin_frame(m_motion);
+	m_motionSubmitted = false;
+	m_motionSceneView = nullptr;
+}
+
+void RendererD3D12::Upscaler_Present(LatteTextureD3D12* picture, bool tvAlone)
+{
+	if (!upscaler_active() || m_motionSubmitted)
+		return;
+	sint32 w, h;
+	picture->GetEffectiveSize(w, h, 0);
+	upscaler_scanned_out((unsigned)w, (unsigned)h);
+	// the scene's depth, the picture's size: the frame goes to the upscaler
+	// with its vectors; any other picture (both screens, a scene of another
+	// size, none yet) goes as it is
+	// (the view this frame's scene draws used: drawn into, so alive)
+	LatteTextureViewD3D12* view = m_motionSceneView;
+	if (!tvAlone || !view || view->firstMip != 0 || view->firstSlice != 0)
+		return;
+	sint32 dw, dh;
+	view->baseTexture->GetEffectiveSize(dw, dh, 0);
+	if (dw != w || dh != h)
+		return;
+	struct retro_hw_upscaler_image vectors, depth;
+	if (!d3d12_motion_run(m_motion, &view->GetBase()->GetTexture(), view->GetDSV(), (uint32)w, (uint32)h,
+			m_motionFrame++ % D3D12_MOTION_SLOTS, &vectors, &depth))
+		return;
+	upscaler_submit(&vectors, &depth, 0);
+	m_motionSubmitted = true;
 }
 
 void RendererD3D12::streamout_rendererFinishDrawcall()

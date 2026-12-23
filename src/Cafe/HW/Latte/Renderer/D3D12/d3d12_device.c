@@ -5,6 +5,7 @@
 
 #include <initguid.h>
 #include "d3d12_device.h"
+#include "../glsl_motion.h"
 #include <gfx/shaders/rslc.h>
 
 #define RING_MARKS 64
@@ -166,6 +167,10 @@ static ID3D12RootSignature *root_make(ID3D12Device *dev)
    params[D3D12_ROOT_UAVS].DescriptorTable.NumDescriptorRanges = 1;
    params[D3D12_ROOT_UAVS].DescriptorTable.pDescriptorRanges = &ranges[6];
    params[D3D12_ROOT_UAVS].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+   params[D3D12_ROOT_MOTION].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+   params[D3D12_ROOT_MOTION].Constants.ShaderRegister = GLSL_MOTION_PUSH_BINDING;
+   params[D3D12_ROOT_MOTION].Constants.Num32BitValues = D3D12_ROOT_MOTION_WORDS;
+   params[D3D12_ROOT_MOTION].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
    memset(&desc, 0, sizeof(desc));
    desc.NumParameters = D3D12_ROOT_PARAMS;
    desc.pParameters = params;
@@ -683,7 +688,7 @@ bool d3d12_shader_make(d3d12_shader *s, enum d3d12_stage stage, const char *glsl
          return false;
    }
    /* kept: a pipeline is made from it */
-   s->size = (uint32_t)(res.spirv_len * 4);
+   s->size = res.spirv[6]; /* the container's own byte count */
    s->code = malloc(s->size);
    if (s->code)
       memcpy(s->code, res.spirv, s->size);

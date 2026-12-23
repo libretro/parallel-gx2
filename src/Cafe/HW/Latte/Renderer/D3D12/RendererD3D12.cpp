@@ -3,6 +3,7 @@
 #include "Cafe/HW/Latte/Renderer/D3D12/RendererShaderD3D12.h"
 #include "Cafe/HW/Latte/Renderer/LatteFormatDecoder.h"
 #include "Cafe/HW/Latte/Renderer/latte_format.h"
+#include "Cafe/HW/Latte/Renderer/upscaler.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
 
@@ -17,6 +18,8 @@ static constexpr uint32 kTargets = 16u * 1024u;
 static constexpr uint32 kSamplers = D3D12_SAMPLER_CACHE + 16u;
 static constexpr uint32 kCacheScratchBytes = 1u << 20;
 static constexpr uint32 kIndexHeapBytes = 32u << 20;
+// the upscaler's history, in vec4s (Vulkan's)
+static constexpr uint32 kMotionHistory = 1u << 21;
 
 RendererD3D12::RendererD3D12(ID3D12Device* device, ID3D12CommandQueue* queue) : Renderer(RendererAPI::D3D12)
 {
@@ -38,6 +41,17 @@ RendererD3D12::RendererD3D12(ID3D12Device* device, ID3D12CommandQueue* queue) : 
 	d3d12_readback_pool_init(&m_readbacks);
 	m_samplers = std::make_unique<d3d12_sampler_cache>();
 	d3d12_sampler_cache_init(m_samplers.get(), m_d);
+	// the upscaler's motion pass, where the frontend has an upscaler: before
+	// the shaders, whose vertex stages get their motion variants as they
+	// compile (RendererShaderD3D12). Its history is written by vertex stages.
+	if (upscaler_available())
+	{
+		m_motion = d3d12_motion_new(m_d, kMotionHistory);
+		if (m_motion)
+			upscaler_set_history(kMotionHistory);
+		cemuLog_log(LogType::Force, "Direct3D 12: temporal upscaler {}", m_motion ? "motion vectors on" : "has no motion vector pass");
+	}
+	RendererShaderD3D12::SetMotion(m_motion != nullptr);
 	D3D12Job::Init();
 	m_selectedDeviceName = "Direct3D 12";
 	m_ready = true;
@@ -66,6 +80,9 @@ void RendererD3D12::Shutdown()
 		return;
 	}
 	d3d12_texture_free(m_d, &m_composite);
+	d3d12_motion_free(m_motion);
+	m_motion = nullptr;
+	RendererShaderD3D12::SetMotion(false);
 	if (m_buffersMade)
 	{
 		d3d12_buffers_free(&m_buffers);

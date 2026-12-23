@@ -2355,7 +2355,12 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 	if (swizzleInShader && !texGather)
 		src->add(texCompare ? "_swzC(" : texIsInt ? "_swzU(" : "_swzF(");
 
-	if (texOpcode == GPU7_TEX_INST_SAMPLE && (texInstruction->textureFetch.unnormalized[0] && texInstruction->textureFetch.unnormalized[1] && texInstruction->textureFetch.unnormalized[2] && texInstruction->textureFetch.unnormalized[3]) )
+	const bool texRect = texOpcode == GPU7_TEX_INST_SAMPLE && (texInstruction->textureFetch.unnormalized[0] && texInstruction->textureFetch.unnormalized[1] && texInstruction->textureFetch.unnormalized[2] && texInstruction->textureFetch.unnormalized[3]);
+	// Direct3D: an integer texture's sample made a fetch (_i2texture...)
+	const bool texIntFetch = swizzleInShader && texIsInt && !texRect && !texGather && texOpcode != GPU7_TEX_INST_LD;
+	if (texIntFetch)
+		src->add(texDim == Latte::E_DIM::DIM_1D ? (texOpcode == GPU7_TEX_INST_SAMPLE_LB ? "_i1b" : "_i1") : (texOpcode == GPU7_TEX_INST_SAMPLE_LB ? "_i2b" : "_i2"));
+	if (texRect)
 	{
 		// texture is likely a RECT (an offset added to the texel below)
 		src->add("texelFetch(");
@@ -2682,6 +2687,8 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 				"(uf_tex{0}Swizzle & 7u) == 5u ? {2}(1{3}) : {2}(0{3})", texUnit, call,
 				texIsInt ? "uvec4" : "vec4", texIsInt ? "u" : ".0");
 		}
+		else if (texIntFetch)
+			src->addFmt(", uf_tex{0}Swizzle), uf_tex{0}Swizzle", texUnit);
 		else
 			src->addFmt("), uf_tex{}Swizzle", texUnit);
 	}

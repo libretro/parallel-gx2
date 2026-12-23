@@ -50,8 +50,8 @@ private:
 };
 
 // A stage of the Direct3D 12 renderer: the decompiler's GLSL (Vulkan's
-// dialect) compiled by rslc to DXIL. rslc's DXIL has no geometry stage: one
-// is refused, and the draws that need it are not drawn.
+// dialect) compiled by rslc to DXIL. The renderer does not draw geometry
+// stages yet: the draws that need one are not drawn.
 class RendererShaderD3D12 : public RendererShader, public D3D12Job, public PoolNew<RendererShaderD3D12>
 {
 public:
@@ -72,12 +72,22 @@ public:
 	enum d3d12_stage GetStage() const;
 	// unique for as long as the process runs: a pipeline's key
 	uint64 GetId() const { return m_id; }
+	// a vertex stage's motion variant for the upscaler's pass (glsl_motion.h),
+	// once compiled: no code where there is none; its outputs' location
+	const d3d12_shader& GetMotion() const { return m_motion; }
+	unsigned GetMotionLocation() const { return m_motionLocation; }
+	// whether vertex stages are compiled with their motion variants: set
+	// before any is (the renderer, where the frontend has an upscaler)
+	static void SetMotion(bool on) { s_motion.store(on, std::memory_order_relaxed); }
 
 private:
 	void Run(d3d12_shader_scratch& scratch) override;
 
+	static std::atomic<bool> s_motion;
 	std::string m_glsl;
 	d3d12_shader m_shader{};
+	d3d12_shader m_motion{};
+	unsigned m_motionLocation{};
 	uint64 m_id;
 };
 
