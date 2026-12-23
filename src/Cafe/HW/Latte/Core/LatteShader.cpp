@@ -354,6 +354,16 @@ static bool LatteShader_IsFiltered(LatteConst::ShaderType type, uint64 baseHash)
 		 baseHash == 0x97bc44a5028381c6 || baseHash == 0x24838b84d15a1da1);
 }
 
+// A graphic pack's source for the shader, in the renderer's dialect: none
+// for Direct3D, whose shaders need uniforms the packs' do not declare
+static const std::string* LatteShader_FindCustomShaderSource(uint64 baseHash, uint64 auxHash, GraphicPack2::GP_SHADER_TYPE type)
+{
+	const RendererAPI api = g_renderer->GetType();
+	if (RendererAPI_IsDirect3D(api))
+		return nullptr;
+	return GraphicPack2::FindCustomShaderSource(baseHash, auxHash, type, api == RendererAPI::Vulkan, api == RendererAPI::Metal);
+}
+
 // Made from a graphic pack's source instead, or never: not from its SPIR-V.
 // Any thread while a title runs: the packs are activated before the GPU
 // thread starts and reset after it stops.
@@ -362,7 +372,7 @@ static bool LatteShader_NotFromSpirv(LatteConst::ShaderType type, uint64 baseHas
 	const GraphicPack2::GP_SHADER_TYPE gpType = type == LatteConst::ShaderType::Vertex ? GraphicPack2::GP_SHADER_TYPE::VERTEX :
 		type == LatteConst::ShaderType::Geometry ? GraphicPack2::GP_SHADER_TYPE::GEOMETRY : GraphicPack2::GP_SHADER_TYPE::PIXEL;
 	return LatteShader_IsFiltered(type, baseHash) ||
-		GraphicPack2::FindCustomShaderSource(baseHash, auxHash, gpType, g_renderer->GetType() == RendererAPI::Vulkan, g_renderer->GetType() == RendererAPI::Metal);
+		LatteShader_FindCustomShaderSource(baseHash, auxHash, gpType);
 }
 
 bool LatteShader_MakeRendererShaderAhead(LatteDecompilerOutput_t& output, uint64 baseHash, uint64 auxHash)
@@ -426,7 +436,7 @@ void LatteShader_CreateRendererShader(LatteDecompilerShader* shader, bool compil
 	}
 
 	// check if a custom shader is present
-	const std::string* customShaderSrc = GraphicPack2::FindCustomShaderSource(shader->baseHash, shader->auxHash, gpShaderType, g_renderer->GetType() == RendererAPI::Vulkan, g_renderer->GetType() == RendererAPI::Metal);
+	const std::string* customShaderSrc = LatteShader_FindCustomShaderSource(shader->baseHash, shader->auxHash, gpShaderType);
 	if (customShaderSrc)
 		shader->isCustomShader = true;
 
@@ -838,6 +848,13 @@ static void InitUniformLayoutFromDecompiler(
         shader->uniform.loc_streamoutBufferBase[t] = offsets.offset_streamoutBufferBase[t];
     }
 
+    // Direct3D's dialect: each sampled unit's swizzle, each uniform buffer's
+    // base in the buffer cache (-1 where the shader has none)
+    for (sint32 t = 0; t < LATTE_NUM_MAX_TEX_UNITS; t++)
+        shader->uniform.loc_texSwizzle[t] = offsets.offset_texSwizzle[t];
+    for (sint32 t = 0; t < LATTE_NUM_MAX_UNIFORM_BUFFERS; t++)
+        shader->uniform.loc_ubBase[t] = offsets.offset_ubBase[t];
+
     shader->uniform.uniformRangeSize = offsets.offset_endOfBlock;
 }
 
@@ -852,6 +869,7 @@ LatteDecompilerShader* LatteShader_CreateShaderFromDecompilerOutput(LatteDecompi
 		shader->resourceMapping = decompilerOutput.resourceMappingGL;
 		break;
 	case RendererAPI::Vulkan:
+	case RendererAPI::D3D11:
 		shader->resourceMapping = decompilerOutput.resourceMappingVK;
 		break;
 	case RendererAPI::Metal:
@@ -904,6 +922,13 @@ void LatteShader_GetDecompilerOptions(LatteDecompilerOptions& options, LatteCons
 		options.spirvInstrinsics.hasRoundingModeRTEFloat32 = VulkanRenderer::GetInstance()->HasSPRIVRoundingModeRTE32();
 	}
 #endif
+	if (RendererAPI_IsDirect3D(g_renderer->GetType()))
+	{
+		options.directSPIRV = false;
+		options.textureSwizzleInShader = true;
+		options.uniformBuffersFromCache = true;
+		options.uniformVarsFirst = true;
+	}
 	options.strictMul = g_current_game_profile->GetAccurateShaderMul() != AccurateShaderMulOption::False;
 }
 

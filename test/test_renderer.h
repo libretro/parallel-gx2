@@ -8,6 +8,7 @@ class TestRenderer : public Renderer
 {
 public:
 	TestRenderer() : Renderer(RendererAPI::Vulkan) {}
+	void SetAPI(RendererAPI api) { m_rendererAPI = api; }
 	bool IsPadWindowActive() override { return false; }
 	void ClearColorbuffer(bool) override {}
 	void DrawEmptyFrame(bool) override {}
@@ -60,3 +61,8 @@ void Renderer::Shutdown() {}
 bool Renderer::GetVRAMInfo(int&, int&) const { return false; }
 
 std::unique_ptr<Renderer> g_renderer = std::make_unique<TestRenderer>();
+// which renderer the code under test sees itself in
+void TestRenderer_SetAPI(RendererAPI api)
+{
+	static_cast<TestRenderer*>(g_renderer.get())->SetAPI(api);
+}

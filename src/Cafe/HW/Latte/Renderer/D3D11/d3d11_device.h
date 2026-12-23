@@ -194,6 +194,30 @@ typedef struct d3d11_shader
  * registered. */
 bool d3d11_shader_make(d3d11_device *d, d3d11_shader *s, enum d3d11_stage stage, bool flip_y,
       const char *glsl, size_t len, char *err, size_t err_cap);
+/* A thread's room for d3d11_shader_make_in: the source with y turned, the
+ * arena rslc works in and the bytecode it returns, each grown only past the
+ * largest shader the thread has made (the arena doubled, from
+ * D3D11_SHADER_ARENA up to D3D11_SHADER_ARENA_MAX) - so once warm a compile
+ * allocates nothing but a vertex shader's kept bytecode. Zeroed to start. */
+#define D3D11_SHADER_ARENA (2u << 20)
+#define D3D11_SHADER_ARENA_MAX (64u << 20)
+typedef struct d3d11_shader_scratch
+{
+   char *src;
+   size_t src_cap;
+   void *arena;
+   size_t arena_len;
+   void *blob;
+   size_t blob_cap;
+   bool blob_lent;
+   unsigned grown;   /* times any of it grew */
+} d3d11_shader_scratch;
+void d3d11_shader_scratch_free(d3d11_shader_scratch *sc);
+
+/* d3d11_shader_make in a thread's scratch, on any thread: the device is
+ * free-threaded and shader ids are taken atomically */
+bool d3d11_shader_make_in(d3d11_device *d, d3d11_shader *s, enum d3d11_stage stage, bool flip_y,
+      const char *glsl, size_t len, d3d11_shader_scratch *sc, char *err, size_t err_cap);
 /* The same from bytecode already made (a cache) */
 bool d3d11_shader_from_bytecode(d3d11_device *d, d3d11_shader *s, enum d3d11_stage stage,
       const void *bytecode, uint32_t len);

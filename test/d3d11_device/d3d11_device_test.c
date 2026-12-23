@@ -368,6 +368,74 @@ static void test_shaders(void)
    d3d11_shader_free(&ps);
 }
 
+/* Shaders made on compile threads, each in its own scratch, as the
+ * renderer makes them: every one made, every id its own, and once a
+ * thread's scratch is warm no compile grows it */
+#define SHADER_THREADS 2
+#define SHADERS_PER_THREAD 24
+struct shader_job
+{
+   uint32_t ids[SHADERS_PER_THREAD];
+   int made;
+   unsigned grown_warm, grown_after;
+};
+
+static DWORD WINAPI shader_thread(LPVOID p)
+{
+   struct shader_job *job = (struct shader_job *)p;
+   d3d11_shader_scratch sc;
+   char err[256];
+   int i;
+   memset(&sc, 0, sizeof(sc));
+   for (i = 0; i < SHADERS_PER_THREAD; i++)
+   {
+      d3d11_shader s;
+      const bool vs = (i & 1) == 0;
+      if (d3d11_shader_make_in(s_d, &s, vs ? D3D11_STAGE_VERTEX : D3D11_STAGE_PIXEL, vs,
+            vs ? s_vs : s_ps, vs ? sizeof(s_vs) - 1 : sizeof(s_ps) - 1, &sc, err, sizeof(err)))
+      {
+         job->ids[i] = s.id;
+         job->made++;
+      }
+      d3d11_shader_free(&s);
+      if (i == 1)
+         job->grown_warm = sc.grown;
+   }
+   job->grown_after = sc.grown;
+   d3d11_shader_scratch_free(&sc);
+   return 0;
+}
+
+static void test_shaders_threaded(void)
+{
+   struct shader_job jobs[SHADER_THREADS];
+   HANDLE threads[SHADER_THREADS];
+   int t, i, u, v, dup = 0;
+   memset(jobs, 0, sizeof(jobs));
+   for (t = 0; t < SHADER_THREADS; t++)
+      threads[t] = CreateThread(NULL, 0, shader_thread, &jobs[t], 0, NULL);
+   for (t = 0; t < SHADER_THREADS; t++)
+   {
+      CHECK(threads[t] != NULL);
+      if (!threads[t])
+         return;
+   }
+   WaitForMultipleObjects(SHADER_THREADS, threads, TRUE, INFINITE);
+   for (t = 0; t < SHADER_THREADS; t++)
+   {
+      CloseHandle(threads[t]);
+      CHECK(jobs[t].made == SHADERS_PER_THREAD);
+      /* warm after a vertex and a pixel shader: nothing grown since */
+      CHECK(jobs[t].grown_warm > 0 && jobs[t].grown_after == jobs[t].grown_warm);
+   }
+   for (t = 0; t < SHADER_THREADS; t++)
+      for (i = 0; i < SHADERS_PER_THREAD; i++)
+         for (u = t; u < SHADER_THREADS; u++)
+            for (v = u == t ? i + 1 : 0; v < SHADERS_PER_THREAD; v++)
+               dup += jobs[t].ids[i] == jobs[u].ids[v];
+   CHECK(dup == 0);
+}
+
 /* ------------------------------------------------------------------ */
 /* State translation                                                   */
 /* ------------------------------------------------------------------ */
@@ -1096,6 +1164,7 @@ int main(void)
       test_clear_and_states();
       test_rings();
       test_shaders();
+      test_shaders_threaded();
       test_state_objects();
       test_vertex_formats();
       test_up_and_winding();

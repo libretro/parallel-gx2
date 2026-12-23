@@ -241,6 +241,8 @@ struct LatteDecompilerShader : PoolNew<LatteDecompilerShader>
 		float ufCurrentValueFragCoordScale[2];
 		sint32 loc_verticesPerInstance;
 		sint32 loc_streamoutBufferBase[LATTE_NUM_STREAMOUT_BUFFER];
+		sint32 loc_texSwizzle[LATTE_NUM_MAX_TEX_UNITS]; // uf_tex%dSwizzle (textureSwizzleInShader)
+		sint32 loc_ubBase[LATTE_NUM_MAX_UNIFORM_BUFFERS]; // uf_ubBase%d (uniformBuffersFromCache)
 		uint32 uniformRangeSize; // entire size of uniform variable block
 	}uniform{ 0 };
 	// fast access
@@ -311,6 +313,10 @@ struct LatteDecompilerOptions
 	// buffer at each one's binding, each from its offset in vec4s in
 	// uf_ubBase<N>
 	bool uniformBuffersFromCache{ false };
+	// Direct3D, with 14 constant buffer slots to Vulkan's bindings: the
+	// uniform var block takes the stage's first binding (cb0 through rslc),
+	// the textures follow it, so many textures cannot push it past cb13
+	bool uniformVarsFirst{ false };
 	// Vulkan-specific
 	bool useTFViaSSBO{ false };
 	struct

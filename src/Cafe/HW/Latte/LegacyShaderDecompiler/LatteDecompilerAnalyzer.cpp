@@ -613,7 +613,9 @@ namespace LatteDecompiler
 #endif
 	}
 
-	void _initUniformBindingPoints(LatteDecompilerShaderContext* decompilerContext)
+	// the uniform var block's binding: after the textures, or (uniformVarsFirst)
+	// before them
+	void _initUniformVarsBindingPoint(LatteDecompilerShaderContext* decompilerContext)
 	{
 		// check if uniform vars block has at least one variable
 		_initHasUniformVarBlock(decompilerContext);
@@ -648,6 +650,12 @@ namespace LatteDecompiler
 			decompilerContext->currentBindingPointVK++;
 			decompilerContext->currentBufferBindingPointMTL++;
 		}
+	}
+
+	void _initUniformBindingPoints(LatteDecompilerShaderContext* decompilerContext)
+	{
+		if (!decompilerContext->options->uniformVarsFirst)
+			_initUniformVarsBindingPoint(decompilerContext);
 		// assign binding points to uniform buffers
 		if (decompilerContext->shader->uniformMode == LATTE_DECOMPILER_UNIFORM_MODE_FULL_CBANK)
 		{
@@ -1200,6 +1208,8 @@ void LatteDecompiler_analyze(LatteDecompilerShaderContext* shaderContext, LatteD
 		shaderContext->output->resourceMappingVK.setIndex = 1;
 	else if (shaderContext->shaderType == LatteConst::ShaderType::Geometry)
 		shaderContext->output->resourceMappingVK.setIndex = 2;
+	if (shaderContext->options->uniformVarsFirst)
+		LatteDecompiler::_initUniformVarsBindingPoint(shaderContext);
 	LatteDecompiler::_initTextureBindingPointsGL(shaderContext);
 	LatteDecompiler::_initTextureBindingPointsVK(shaderContext);
 #ifdef ENABLE_METAL

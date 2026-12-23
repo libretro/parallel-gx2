@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include <gfx/shaders/rslc.h>
+#include <retro_atomic.h>
 
 #include "d3d11_device.h"
 #include "../latte_format.h"
@@ -46,7 +47,7 @@ struct d3d11_device
    struct d3d11_state_slot blend[D3D11_STATE_SLOTS], depth[D3D11_STATE_SLOTS],
          raster[D3D11_STATE_SLOTS], sampler[D3D11_STATE_SLOTS];
    struct d3d11_layout_slot *layouts;
-   uint32_t next_shader_id;
+   retro_atomic_int_t next_shader_id; /* shaders are made on any thread */
    uint32_t epoch; /* d3d11_device_forget_bindings */
 };
 
@@ -101,7 +102,7 @@ d3d11_device *d3d11_device_new(ID3D11Device *device, ID3D11DeviceContext *contex
       d3d11_device_free(d);
       return NULL;
    }
-   d->next_shader_id = 1;
+   retro_atomic_int_init(&d->next_shader_id, 1);
    return d;
 }
 
@@ -917,44 +918,109 @@ bool d3d11_shader_from_bytecode(d3d11_device *d, d3d11_shader *s, enum d3d11_sta
       memcpy(s->bytecode, bytecode, len);
       s->bytecode_len = len;
    }
-   s->id = d->next_shader_id++;
+   s->id = (uint32_t)retro_atomic_fetch_add_int(&d->next_shader_id, 1);
    return true;
 }
 
-bool d3d11_shader_make(d3d11_device *d, d3d11_shader *s, enum d3d11_stage stage, bool flip,
-      const char *glsl, size_t len, char *err, size_t err_cap)
+/* rslc's allocator for a scratch: the bytecode into its room, which a
+ * compile asks for once; from the heap should it ask again while lent */
+static void *scratch_alloc(void *ud, size_t len)
+{
+   d3d11_shader_scratch *sc = (d3d11_shader_scratch *)ud;
+   void *p;
+   if (sc->blob_lent)
+      return malloc(len);
+   if (sc->blob_cap < len)
+   {
+      p = realloc(sc->blob, len);
+      if (!p)
+         return NULL;
+      sc->blob = p;
+      sc->blob_cap = len;
+      sc->grown++;
+   }
+   sc->blob_lent = true;
+   return sc->blob;
+}
+
+static void scratch_free(void *ud, void *p)
+{
+   d3d11_shader_scratch *sc = (d3d11_shader_scratch *)ud;
+   if (sc->blob_lent && p == sc->blob)
+      sc->blob_lent = false;
+   else
+      free(p);
+}
+
+/* @sc's room for @n bytes, @room one of its own */
+static bool scratch_room(d3d11_shader_scratch *sc, void **room, size_t *cap, size_t n)
+{
+   void *p;
+   if (*cap >= n)
+      return true;
+   p = realloc(*room, n);
+   if (!p)
+      return false;
+   *room = p;
+   *cap = n;
+   sc->grown++;
+   return true;
+}
+
+void d3d11_shader_scratch_free(d3d11_shader_scratch *sc)
+{
+   free(sc->src);
+   free(sc->arena);
+   free(sc->blob);
+   memset(sc, 0, sizeof(*sc));
+}
+
+bool d3d11_shader_make_in(d3d11_device *d, d3d11_shader *s, enum d3d11_stage stage, bool flip,
+      const char *glsl, size_t len, d3d11_shader_scratch *sc, char *err, size_t err_cap)
 {
    struct rslc_opts opts;
    struct rslc_result res;
-   char *src = NULL;
+   const char *src = glsl;
    size_t src_len = len;
    bool ok;
    static const enum rslc_stage stages[3] = { RSLC_STAGE_VERTEX, RSLC_STAGE_FRAGMENT, RSLC_STAGE_GEOMETRY };
    memset(s, 0, sizeof(*s));
    if (flip && stage != D3D11_STAGE_PIXEL)
    {
-      const size_t cap = len + 256;
-      src = (char *)malloc(cap);
-      if (!src)
+      if (!scratch_room(sc, (void **)&sc->src, &sc->src_cap, len + 256))
          return false;
-      src_len = flip_y(stage, glsl, len, src, cap);
+      src_len = flip_y(stage, glsl, len, sc->src, sc->src_cap);
       if (!src_len)
-      {
-         free(src);
          return false;
-      }
+      src = sc->src;
    }
-   memset(&opts, 0, sizeof(opts));
-   memset(&res, 0, sizeof(res));
-   opts.dst = RSLC_DST_DXBC;
-   opts.version = 50;
-   opts.dx_link_by_location = true;
-   opts.err = err;
-   opts.err_cap = err_cap;
-   ok = rslc_compile(src ? src : glsl, src_len, stages[stage], &opts, &res);
-   free(src);
-   if (!ok)
+   if (!sc->arena_len && !scratch_room(sc, &sc->arena, &sc->arena_len, D3D11_SHADER_ARENA))
       return false;
+   for (;;)
+   {
+      memset(&opts, 0, sizeof(opts));
+      memset(&res, 0, sizeof(res));
+      opts.dst = RSLC_DST_DXBC;
+      opts.version = 50;
+      opts.dx_link_by_location = true;
+      opts.err = err;
+      opts.err_cap = err_cap;
+      opts.arena = sc->arena;
+      opts.arena_len = sc->arena_len;
+      opts.alloc = scratch_alloc;
+      opts.free_fn = scratch_free;
+      opts.ud = sc;
+      if (err && err_cap)
+         err[0] = '\0';
+      ok = rslc_compile(src, src_len, stages[stage], &opts, &res);
+      if (ok)
+         break;
+      sc->blob_lent = false;
+      /* out of the arena: twice the room, the compile made again */
+      if (!err || !strstr(err, "caller arena") || sc->arena_len >= D3D11_SHADER_ARENA_MAX
+            || !scratch_room(sc, &sc->arena, &sc->arena_len, sc->arena_len * 2))
+         return false;
+   }
    ok = d3d11_shader_from_bytecode(d, s, stage, res.spirv, (uint32_t)(res.spirv_len * 4));
    if (!ok && err && err_cap)
    {
@@ -962,6 +1028,18 @@ bool d3d11_shader_make(d3d11_device *d, d3d11_shader *s, enum d3d11_stage stage,
       err[err_cap - 1] = '\0';
    }
    rslc_result_free(&res, &opts);
+   sc->blob_lent = false;
+   return ok;
+}
+
+bool d3d11_shader_make(d3d11_device *d, d3d11_shader *s, enum d3d11_stage stage, bool flip,
+      const char *glsl, size_t len, char *err, size_t err_cap)
+{
+   d3d11_shader_scratch sc;
+   bool ok;
+   memset(&sc, 0, sizeof(sc));
+   ok = d3d11_shader_make_in(d, s, stage, flip, glsl, len, &sc, err, err_cap);
+   d3d11_shader_scratch_free(&sc);
    return ok;
 }
 

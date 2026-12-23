@@ -30,6 +30,7 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/RslcGlsl.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Core/FetchShader.h"
+#include "Cafe/HW/Latte/Renderer/Renderer.h"
 
 #include <gfx/shaders/rslc.h>
 
@@ -1360,6 +1361,9 @@ static unsigned long long AllocBound(const LatteDecompilerShader* shader)
 	return (shader->spirv.capacity() > s_spirvCapacity) + (shader->shaderSource.capacity() > s_sourceCapacity);
 }
 
+// shaders with textures and a var block decompiled with uniformVarsFirst
+static int s_varsFirstChecked = 0;
+
 static Decompiled Decompile(const std::vector<uint32>& program, bool direct, bool strictMul, bool rte, bool swizzleInShader = false,
 	bool ubFromCache = false)
 {
@@ -1367,6 +1371,7 @@ static Decompiled Decompile(const std::vector<uint32>& program, bool direct, boo
 	LatteDecompilerOptions options;
 	options.textureSwizzleInShader = swizzleInShader;
 	options.uniformBuffersFromCache = ubFromCache;
+	options.uniformVarsFirst = ubFromCache;
 	d.ubStorage = ubFromCache;
 	options.usesGeometryShader = s_usesGS;
 	options.strictMul = strictMul;
@@ -1392,6 +1397,26 @@ static Decompiled Decompile(const std::vector<uint32>& program, bool direct, boo
 	{
 		d.texBinding[i] = out.textureUnitMask[i] ? out.resourceMappingVK.textureUnitToBindingPoint[i] : -1;
 		d.shadow[i] = shader->textureUsesDepthCompare[i];
+	}
+	// Direct3D's (uniformVarsFirst): the var block at binding 0, cb0 through
+	// rslc, every texture and buffer after it
+	if (ubFromCache && d.binding >= 0)
+	{
+		bool after = d.binding == 0;
+		bool any = false;
+		for (int i = 0; i < LATTE_NUM_MAX_TEX_UNITS; i++)
+		{
+			after &= d.texBinding[i] < 0 || d.texBinding[i] > d.binding;
+			any |= d.texBinding[i] >= 0;
+		}
+		for (int b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
+			after &= d.ubBinding[b] < 0 || d.ubBinding[b] > d.binding;
+		if (!after)
+		{
+			std::printf("FAIL: uniformVarsFirst put the var block at binding %d\n", d.binding);
+			s_failures++;
+		}
+		s_varsFirstChecked += any ? 1 : 0;
 	}
 	d.declined = LatteDecompiler_SPIRVDeclineReason();
 	d.beyond = direct ? LatteDecompiler_SPIRVBeyondGLSL() : nullptr;
@@ -2550,6 +2575,7 @@ static int SwizzleDiffers(const Context& c, const Case& k, std::mt19937& rng)
 // Vulkan renderer binds them, and with the whole buffer they are in bound
 // at every one's binding and each one's offset in uf_ubBase<N>. Every pixel
 // the same; the GLSL compiles for Direct3D too.
+void TestRenderer_SetAPI(RendererAPI api);
 static int s_ubDrawn, s_ubDiffering, s_ubRelative, s_ubFetched;
 static int s_d3dUbCompiled[2], s_d3dUbGap[2];
 static int UBDiffers(const Context& c, const Case& k)
@@ -2563,7 +2589,10 @@ static int UBDiffers(const Context& c, const Case& k)
 	Decompiled plain = Decompile(words, false, k.strictMul, k.rte);
 	if (!plain.ok || plain.uniformMode != LATTE_DECOMPILER_UNIFORM_MODE_FULL_CBANK)
 		return -1;
-	Decompiled fromCache = Decompile(words, false, k.strictMul, k.rte, true, true);
+	// decompiled in Direct3D 11, whose GLSL it is however directSPIRV is set
+	TestRenderer_SetAPI(RendererAPI::D3D11);
+	Decompiled fromCache = Decompile(words, true, k.strictMul, k.rte, true, true);
+	TestRenderer_SetAPI(RendererAPI::Vulkan);
 	if (!fromCache.ok)
 	{
 		std::printf("FAIL: with the uniform buffers from the cache the GLSL does not compile\n");
@@ -5663,11 +5692,11 @@ int main(int argc, char** argv)
 	}
 	// Direct3D's uniform buffers against Vulkan's
 	std::printf("decompiler: %d pixel shaders drawn with their uniform buffers read from the cache (%d indexed, %d fetched), %d differing; "
-		"%d as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet)\n", s_ubDrawn, s_ubRelative, s_ubFetched, s_ubDiffering,
-		s_d3dUbCompiled[0], s_d3dUbGap[0], s_d3dUbCompiled[1], s_d3dUbGap[1]);
+		"%d as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet); %d textured with the var block first\n", s_ubDrawn, s_ubRelative,
+		s_ubFetched, s_ubDiffering, s_d3dUbCompiled[0], s_d3dUbGap[0], s_d3dUbCompiled[1], s_d3dUbGap[1], s_varsFirstChecked);
 	if (s_ubDiffering)
 		s_failures++;
-	if (count >= 100 && (s_ubDrawn < count / 30 || !s_ubRelative || !s_ubFetched || !s_d3dUbCompiled[0]))
+	if (count >= 100 && (s_ubDrawn < count / 30 || !s_ubRelative || !s_ubFetched || !s_d3dUbCompiled[0] || !s_varsFirstChecked))
 	{
 		std::printf("FAIL: too few shaders drawn with their uniform buffers read from the cache\n");
 		s_failures++;
