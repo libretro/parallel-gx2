@@ -1,5 +1,5 @@
 #!/bin/sh
-# NFC version 0 tags read and written back the same. RUNNER prefixes the test (wine for a MinGW build).
+# NFC version 0 tags read and written in place. RUNNER prefixes the test (wine for a MinGW build).
 set -e
 cd "$(dirname "$0")"
 make -s

@@ -3,6 +3,7 @@
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Cafe/OS/libs/nn_common.h"
 #include "nn_nfp.h"
+#include "Cafe/OS/libs/nfc/nfc.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Common/FileStream.h"
 #include "Cafe/CafeSystem.h"
@@ -883,7 +884,7 @@ static bool nnNfp_touchNfcTagData(const void* data, const fs::path* filePath, ui
 	mailbox_end_put(&s_touchMailbox);
 	// signal activation event
 	nnNfp_unloadAmiibo();
-	nfp_data.amiiboTouchTime.store(GetTickCount(), std::memory_order_relaxed);
+	nfp_data.amiiboTouchTime.store((uint32)retro_atomic_load_acquire_int(&nfc::g_frameTimeMs), std::memory_order_relaxed);
 	nfp_data.hasActiveAmiibo.store(true, std::memory_order_release);
 	if (const MPTR ev = nfp_data.activateEvent.load())
 	{
@@ -992,7 +993,7 @@ void nnNfp_update()
 {
 	if (!nfp_data.hasActiveAmiibo.load(std::memory_order_acquire))
 		return;
-	uint32 amiiboElapsedTouchTime = GetTickCount() - nfp_data.amiiboTouchTime.load(std::memory_order_relaxed);
+	uint32 amiiboElapsedTouchTime = (uint32)retro_atomic_load_acquire_int(&nfc::g_frameTimeMs) - nfp_data.amiiboTouchTime.load(std::memory_order_relaxed);
 	if (amiiboElapsedTouchTime < 1500)
 		return;
 	if (!nfp_data.hasActiveAmiibo.exchange(false))

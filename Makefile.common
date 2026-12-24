@@ -76,6 +76,7 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/latte_format.c \
 	$(CORE_DIR)/src/Cafe/IOSU/PDM/pdm_store.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_olv/olv_offline.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/nfc/nfc_tag_v0.c \
 	$(CORE_DIR)/src/Cemu/ncrypto/eticket.c \
 	$(CORE_DIR)/src/util/crypto/base64_codec.c \
 	$(CORE_DIR)/src/Cafe/OS/RPL/rpl_symbols.c \
@@ -292,11 +293,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/h264_avc/H264DecodeEngine.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/h264_avc/parser/H264Parser.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/mic/mic.cpp \
-	$(CORE_DIR)/src/Cafe/OS/libs/nfc/TLV.cpp \
-	$(CORE_DIR)/src/Cafe/OS/libs/nfc/TagV0.cpp \
-	$(CORE_DIR)/src/Cafe/OS/libs/nfc/ndef.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nfc/nfc.cpp \
-	$(CORE_DIR)/src/Cafe/OS/libs/nfc/stream.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nlibcurl/nlibcurl.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nlibnss/nlibnss.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_ac/nn_ac.cpp \

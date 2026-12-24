@@ -6169,6 +6169,9 @@ static void libretro_stop_system_services()
 // none of version 2's keys
 static struct retro_nfc_interface s_nfc_interface;
 static bool s_nfc_asked;
+// nfc::g_frameTimeMs as retro_run adds to it, and what is left under a ms
+static uint32 s_nfc_time_ms;
+static uint32 s_nfc_time_us;
 
 // The title's two NFC libraries: nn_nfp reads amiibo, which are Type 2
 // tags, and the NFC library by itself reads Type 1 tags
@@ -6210,6 +6213,11 @@ static const nfc_bridge_title_t s_nfc_title = { libretro_nfc_wants_tag, libretro
 static void libretro_nfc_run()
 {
 	unsigned events;
+	// A frame more of the time the title's NFC libraries time a touch by
+	s_nfc_time_us += (uint32)(1000000.0 / s_output_fps);
+	s_nfc_time_ms += s_nfc_time_us / 1000;
+	s_nfc_time_us %= 1000;
+	retro_atomic_store_release_int(&nfc::g_frameTimeMs, (int)s_nfc_time_ms);
 	if (!s_nfc_asked)
 	{
 		s_nfc_asked = true;

@@ -6,8 +6,7 @@
 #include "Common/FileStream.h"
 #include "util/helpers/mailbox.h"
 
-#include "TagV0.h"
-#include "ndef.h"
+#include "nfc_tag_v0.h"
 
 #define NFC_MODE_INVALID	-1
 #define NFC_MODE_IDLE		0
@@ -39,8 +38,12 @@ namespace nfc
 		bool hasTag;
 
 		uint32 nfcStatus;
-		std::chrono::time_point<std::chrono::system_clock> touchTime;
-		std::chrono::time_point<std::chrono::system_clock> discoveryTimeout;
+		// on g_frameTimeMs: when the tag was touched, and when the discovery
+		// began and how long it lasts, where it ends at all
+		uint32 touchTime;
+		uint32 discoveryStart;
+		uint32 discoveryTimeout;
+		bool discoveryEnds;
 		struct {
 			NFCUid uid;
 			NFCUid mask;
@@ -61,15 +64,31 @@ namespace nfc
 		SysAllocator<NFCTagInfo> tagInfo;
 
 		fs::path tagPath;
-		std::shared_ptr<TagV0> tag;
+		// the tag the title has, while hasTagData
+		nfc_tag_v0_t tag;
+		bool hasTagData;
 
-		ndef::Message writeMessage;
+		// what NFCWrite was given, to the most a tag holds
+		uint32 writeSize;
+		uint8 writeData[NFC_TAG_V0_AREA_MAX];
 	};
 	NFCContext gNFCContexts[2];
+
+	retro_atomic_int_t g_frameTimeMs;
+
+	#define NFC_FRAME_TIME() ((uint32)retro_atomic_load_acquire_int(&g_frameTimeMs))
+
+	// A discovery of timeoutMs from now, none for 0
+	#define NFC_SET_DISCOVERY(ctx, timeoutMs) do { \
+		(ctx)->discoveryEnds = (timeoutMs) != 0; \
+		(ctx)->discoveryStart = NFC_FRAME_TIME(); \
+		(ctx)->discoveryTimeout = (timeoutMs); \
+	} while (0)
 
 	// A tag touched on the host's side, waiting for the title's, which takes
 	// it in NFCProc: the context is the title's threads' alone
 	static mailbox_t s_touchMailbox;
+	static_assert(NFC_V0_TAG_SIZE == NFC_TAG_V0_SIZE);
 	static uint8 s_touchedTag[NFC_V0_TAG_SIZE];
 	static fs::path s_touchedPath;
 	// the frontend's serial of that tag, 0 for one touched from a file
@@ -91,14 +110,14 @@ namespace nfc
 	{
 		if (!mailbox_begin_take(&s_touchMailbox))
 			return;
-		std::shared_ptr<TagV0> tag = TagV0::FromBytes(std::as_bytes(std::span<const uint8>(s_touchedTag, NFC_V0_TAG_SIZE)));
-		if (tag)
+		// checked where it was put: it parses
+		if (nfc_tag_v0_parse(&ctx->tag, s_touchedTag))
 		{
-			ctx->tag = std::move(tag);
+			ctx->hasTagData = true;
 			ctx->tagPath = s_touchedPath;
 			s_activeSerial = s_touchedSerial;
 			ctx->nfcStatus |= NFC_STATUS_HAS_TAG;
-			ctx->touchTime = std::chrono::system_clock::now();
+			ctx->touchTime = NFC_FRAME_TIME();
 		}
 		mailbox_end_take(&s_touchMailbox);
 	}
@@ -130,7 +149,10 @@ namespace nfc
 		context->hasTag = false;
 
 		context->nfcStatus = NFC_STATUS_READY;
-		context->discoveryTimeout = {};
+		// one that has ended
+		context->discoveryEnds = true;
+		context->discoveryStart = 0;
+		context->discoveryTimeout = 0;
 
 		context->tagDetectCallback = MPTR_NULL;
 		context->tagDetectContext = nullptr;
@@ -144,7 +166,8 @@ namespace nfc
 		context->writeContext = nullptr;
 
 		context->tagPath = "";
-		context->tag = {};
+		context->hasTagData = false;
+		context->writeSize = 0;
 
 		if (context == &gNFCContexts[0])
 			retro_atomic_store_release_int(&s_wantsTag, 0);
@@ -208,40 +231,20 @@ namespace nfc
 		uint32 lockedDataSize = 0;
 		StackAllocator<uint8, 0x200> lockedData;
 
-		if (ctx->tag)
+		if (ctx->hasTagData)
 		{
-			// Compare UID
-			memcpy(uid.GetPointer(), ctx->tag->GetUIDBlock().data(), sizeof(NFCUid));
+			// Compare UID: block 0
+			memcpy(uid.GetPointer(), ctx->tag.image, sizeof(NFCUid));
 			if (__NFCCompareUid(uid.GetPointer(), &ctx->filter.uid, &ctx->filter.mask))
 			{
-				// Try to parse ndef message
-				auto ndefMsg = ndef::Message::FromBytes(ctx->tag->GetNDEFData());
-				if (ndefMsg)
+				// The NDEF message's record of unknown type holds the data we
+				// care about, read straight into the title's buffers
+				static_assert(NFC_TAG_V0_AREA_MAX <= 0x200);
+				dataSize = nfc_tag_v0_payload(&ctx->tag, data.GetPointer());
+				if (dataSize)
 				{
-					// Look for the unknown TNF which contains the data we care about
-					for (const auto& rec : *ndefMsg)
-					{
-						if (rec.GetTNF() == ndef::Record::NDEF_TNF_UNKNOWN)
-						{
-							dataSize = rec.GetPayload().size();
-							cemu_assert(dataSize < 0x200);
-							memcpy(data.GetPointer(), rec.GetPayload().data(), dataSize);
-							break;
-						}
-					}
-
-					if (dataSize)
-					{
-						// Get locked data
-						lockedDataSize = ctx->tag->GetLockedArea().size();
-						memcpy(lockedData.GetPointer(), ctx->tag->GetLockedArea().data(), lockedDataSize);
-
-						result = NFC_RESULT_SUCCESS;
-					}
-					else
-					{
-						result = NFC_MAKE_RESULT(NFC_RESULT_BASE_TAG_PARSE, NFC_RESULT_INVALID_TAG);
-					}
+					lockedDataSize = nfc_tag_v0_locked_area(&ctx->tag, lockedData.GetPointer());
+					result = NFC_RESULT_SUCCESS;
 				}
 				else
 				{
@@ -269,23 +272,25 @@ namespace nfc
 
 		sint32 result;
 
-		if (ctx->tag)
+		if (ctx->hasTagData)
 		{
 			NFCUid uid;
-			memcpy(&uid, ctx->tag->GetUIDBlock().data(), sizeof(NFCUid));
+			memcpy(&uid, ctx->tag.image, sizeof(NFCUid));
 			if (__NFCCompareUid(&uid, &ctx->filter.uid, &ctx->filter.mask))
 			{
-				// Update tag NDEF data
-				ctx->tag->SetNDEFData(ctx->writeMessage.ToBytes());
-
-				if (ctx->tagPath.empty())
+				// Update tag NDEF data, in the tag's bytes: more than the tag
+				// holds leaves it as it was
+				if (ctx->writeSize > NFC_TAG_V0_AREA_MAX || !nfc_tag_v0_set_payload(&ctx->tag, ctx->writeData, ctx->writeSize))
+				{
+					result = NFC_MAKE_RESULT(NFC_RESULT_BASE_WRITE, 0x22);
+				}
+				else if (ctx->tagPath.empty())
 				{
 					// a tag of the frontend's: where the host's side takes it
 					// from, in the next retro_run. One not taken yet is replaced.
-					auto tagBytes = ctx->tag->ToBytes();
-					if (tagBytes.size() == NFC_V0_TAG_SIZE && mailbox_begin_put(&s_writeMailbox))
+					if (mailbox_begin_put(&s_writeMailbox))
 					{
-						memcpy(s_writtenTag, tagBytes.data(), NFC_V0_TAG_SIZE);
+						memcpy(s_writtenTag, ctx->tag.image, NFC_V0_TAG_SIZE);
 						s_writtenSerial = s_activeSerial;
 						mailbox_end_put(&s_writeMailbox);
 						result = NFC_RESULT_SUCCESS;
@@ -302,8 +307,7 @@ namespace nfc
 				}
 				else
 				{
-					auto tagBytes = ctx->tag->ToBytes();
-					fs->writeData(tagBytes.data(), tagBytes.size());
+					fs->writeData(ctx->tag.image, NFC_V0_TAG_SIZE);
 					delete fs;
 
 					result = NFC_RESULT_SUCCESS;
@@ -369,7 +373,7 @@ namespace nfc
 		}
 
 		// Did the timeout expire?
-		if (ctx->discoveryTimeout < std::chrono::system_clock::now())
+		if (ctx->discoveryEnds && NFC_FRAME_TIME() - ctx->discoveryStart >= ctx->discoveryTimeout)
 		{
 			return true;
 		}
@@ -414,10 +418,10 @@ namespace nfc
 			}
 
 			// Check if the tag should be removed again
-			if (ctx->touchTime + std::chrono::seconds(2) < std::chrono::system_clock::now())
+			if (NFC_FRAME_TIME() - ctx->touchTime > 2000)
 			{
 				ctx->nfcStatus &= ~NFC_STATUS_HAS_TAG;
-				ctx->tag = {};
+				ctx->hasTagData = false;
 				ctx->tagPath = "";
 			}
 		}
@@ -548,11 +552,11 @@ namespace nfc
 		NFCContext* ctx = &gNFCContexts[chan];
 
 		error = __NFCConvertGetTagInfoResult(error);
-		if (error == 0 && ctx->tag)
+		if (error == 0 && ctx->hasTagData)
 		{
 			// this is usually parsed from response data
 			ctx->tagInfo->uidSize = sizeof(NFCUid);
-			memcpy(ctx->tagInfo->uid, ctx->tag->GetUIDBlock().data(), ctx->tagInfo->uidSize);
+			memcpy(ctx->tagInfo->uid, ctx->tag.image, ctx->tagInfo->uidSize);
 			ctx->tagInfo->technology = NFC_TECHNOLOGY_A;
 			ctx->tagInfo->protocol = NFC_PROTOCOL_T1T;            
 		}
@@ -611,15 +615,7 @@ namespace nfc
 		ctx->rawCallback = callback;
 		ctx->rawContext = context;
 
-		// If the discoveryTimeout is 0, no timeout
-		if (discoveryTimeout == 0)
-		{
-			ctx->discoveryTimeout = std::chrono::time_point<std::chrono::system_clock>::max();
-		}
-		else
-		{
-			ctx->discoveryTimeout = std::chrono::system_clock::now() + std::chrono::milliseconds(discoveryTimeout);
-		}
+		NFC_SET_DISCOVERY(ctx, discoveryTimeout);
 
 		return NFC_RESULT_SUCCESS;
 	}
@@ -649,15 +645,7 @@ namespace nfc
 		ctx->readCallback = callback;
 		ctx->readContext = context;
 
-		// If the discoveryTimeout is 0, no timeout
-		if (discoveryTimeout == 0)
-		{
-			ctx->discoveryTimeout = std::chrono::time_point<std::chrono::system_clock>::max();
-		}
-		else
-		{
-			ctx->discoveryTimeout = std::chrono::system_clock::now() + std::chrono::milliseconds(discoveryTimeout);
-		}
+		NFC_SET_DISCOVERY(ctx, discoveryTimeout);
 
 		memcpy(&ctx->filter.uid, uid, sizeof(*uid));
 		memcpy(&ctx->filter.mask, uidMask, sizeof(*uidMask));
@@ -686,29 +674,15 @@ namespace nfc
 			return NFC_MAKE_RESULT(NFC_RESULT_BASE_WRITE, NFC_RESULT_INVALID_STATE);
 		}
 
-		// Create unknown record which contains the rw area
-		ndef::Record rec;
-		rec.SetTNF(ndef::Record::NDEF_TNF_UNKNOWN);
-		rec.SetPayload(std::span(reinterpret_cast<std::byte*>(data), size));
-
-		// Create ndef message which contains the record
-		ndef::Message msg;
-		msg.append(rec);
-		ctx->writeMessage = msg; 
+		// The rw area, which the tag's NDEF message is made of when written
+		ctx->writeSize = size;
+		memcpy(ctx->writeData, data, std::min<uint32>(size, NFC_TAG_V0_AREA_MAX));
 
 		ctx->state = NFC_STATE_WRITE;
 		ctx->writeCallback = callback;
 		ctx->writeContext = context;
 
-		// If the discoveryTimeout is 0, no timeout
-		if (discoveryTimeout == 0)
-		{
-			ctx->discoveryTimeout = std::chrono::time_point<std::chrono::system_clock>::max();
-		}
-		else
-		{
-			ctx->discoveryTimeout = std::chrono::system_clock::now() + std::chrono::milliseconds(discoveryTimeout);
-		}
+		NFC_SET_DISCOVERY(ctx, discoveryTimeout);
 
 		memcpy(&ctx->filter.uid, uid, sizeof(*uid));
 		memcpy(&ctx->filter.mask, uidMask, sizeof(*uidMask));
@@ -762,9 +736,7 @@ namespace nfc
 			*nfcError = NFC_TOUCH_TAG_ERROR_NO_ACCESS;
 			return false;
 		}
-		// the title's side parses it: what is no version 0 tag past its size
-		// is logged there
-		if (nfcData.size() != NFC_V0_TAG_SIZE)
+		if (nfcData.size() != NFC_V0_TAG_SIZE || !nfc_tag_v0_valid((const uint8*)nfcData.data()))
 		{
 			*nfcError = NFC_TOUCH_TAG_ERROR_INVALID_FILE_FORMAT;
 			return false;
@@ -786,7 +758,7 @@ namespace nfc
 
 	int TouchTag(const uint8* data, uint32 size, uint32 serial)
 	{
-		if (size != NFC_V0_TAG_SIZE)
+		if (size != NFC_V0_TAG_SIZE || !nfc_tag_v0_valid(data))
 			return -1;
 		return __NFCPutTouchedTag(data, nullptr, serial) ? 1 : 0;
 	}

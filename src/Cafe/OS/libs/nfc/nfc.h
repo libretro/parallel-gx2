@@ -1,5 +1,7 @@
 #pragma once
 
+#include <retro_atomic.h>
+
 #include "Cafe/OS/RPL/COSModule.h"
 
 // CEMU NFC error codes
@@ -98,6 +100,10 @@ namespace nfc
 	// such tag); and the tag it wrote since the last call, NFC_V0_TAG_SIZE
 	// octets, with the serial it was touched with
 #define NFC_V0_TAG_SIZE 512
+	// The time the frames run so far add up to, in ms, as retro_run counts
+	// it: what a touch and a discovery are timed by, so a tag stays as long
+	// in the title's time however fast the frontend runs it
+	extern retro_atomic_int_t g_frameTimeMs;
 	bool WantsTag();
 	int TouchTag(const uint8* data, uint32 size, uint32 serial);
 	bool TakeWrittenTag(uint8* data, uint32* serial);

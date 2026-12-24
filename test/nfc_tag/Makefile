@@ -1,24 +1,24 @@
-# NFC version 0 tags (src/Cafe/OS/libs/nfc/TagV0.cpp, run_tests.sh): read and
-# written back the same. SANITIZER=address,undefined for the sanitizer run.
+# NFC version 0 tags (src/Cafe/OS/libs/nfc/nfc_tag_v0.c, run_tests.sh): read
+# and written in place, in C89 as the C89 lane builds it.
+# SANITIZER=address,undefined for the sanitizer run.
 SRC := ../../src
-DEP := ../../dependencies
-LRC := $(DEP)/libretro-common
-CXX ?= g++
-FLAGS := -O1 -g -I$(SRC) -I$(SRC)/Cafe -I$(LRC)/include -I$(DEP)/boost-compat -I$(DEP)/fmt/include \
-	-include $(SRC)/Common/precompiled.h
+LRC := ../../dependencies/libretro-common
+CC ?= gcc
+FLAGS := -O1 -g -Wall -I$(SRC) -I$(LRC)/include
 ifneq ($(SANITIZER),)
-   FLAGS += -fsanitize=$(SANITIZER) -fno-sanitize=vptr -fno-omit-frame-pointer
+   FLAGS += -fsanitize=$(SANITIZER) -fno-omit-frame-pointer
 endif
-LIBS := -lpthread
-ifneq (,$(findstring mingw,$(CXX)))
-   LIBS := -static
+LIBS :=
+ifneq (,$(findstring mingw,$(CC)))
+   LIBS += -static
    EXE := .exe
 endif
+include ../file_io.mk
 NFC := $(SRC)/Cafe/OS/libs/nfc
-SRCS := nfc_tag_test.cpp $(NFC)/TagV0.cpp $(NFC)/TLV.cpp $(NFC)/stream.cpp
+SRCS := nfc_tag_test.c $(NFC)/nfc_tag_v0.c
 
-nfc_tag_test$(EXE): $(SRCS) $(NFC)/TagV0.h
-	$(CXX) $(FLAGS) -std=gnu++20 $(SRCS) $(LIBS) -o $@
+nfc_tag_test$(EXE): $(SRCS) $(NFC)/nfc_tag_v0.h
+	$(CC) $(FLAGS) $(C89_FLAGS) $(SRCS) $(LIBS) -o $@
 
 clean:
 	rm -f nfc_tag_test nfc_tag_test.exe
