@@ -1,7 +1,8 @@
 /* nfc_bridge.c between a scripted frontend reader and a scripted title:
  * a tag is touched to the title once, and only when it looks for one; a
  * tag the title cannot use is left alone until it comes back; what the
- * title writes reaches the tag it wrote and no other. */
+ * title writes reaches the tag it wrote and no other, in the size it
+ * wrote. */
 
 #include <stdio.h>
 #include <string.h>
@@ -68,24 +69,27 @@ static uint32_t title_serial;
 static uint8_t title_first;
 static bool title_wrote;
 static uint32_t title_wrote_serial;
+static uint32_t title_wrote_size = 532;
 
 static bool title_wants_tag(void) { return title_wants; }
 
-static int title_touch(const uint8_t *data, uint32_t size, uint32_t serial)
+static int title_touch(const struct retro_nfc_tag *tag)
 {
    title_touches++;
-   title_serial = serial;
-   title_first  = data[0];
-   (void)size;
+   title_serial = tag->serial;
+   title_first  = tag->data[0];
    return title_answer;
 }
 
-static bool title_take_written(uint8_t *data, uint32_t *serial)
+static bool title_take_written(uint8_t *data, uint32_t *size,
+      uint32_t *serial)
 {
    if (!title_wrote)
       return false;
    title_wrote = false;
-   memset(data, 0xEE, NFC_BRIDGE_TAG_SIZE);
+   memset(data, 0xEE, title_wrote_size <= NFC_BRIDGE_TAG_MAX
+         ? title_wrote_size : NFC_BRIDGE_TAG_MAX);
+   *size       = title_wrote_size;
    *serial     = title_wrote_serial;
    return true;
 }
@@ -145,16 +149,8 @@ int main(void)
    CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_TOUCHED
          && title_touches == 4, "a tag put back not touched");
 
-   /* Tags the title cannot use: said once, never handed over */
-   reader_place(10, 1024, RETRO_NFC_TAG_MIFARE_CLASSIC, 0x33);
-   CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_REFUSED
-         && nfc_bridge_run(&nfc, &title) == 0 && title_touches == 4,
-         "a MIFARE Classic handed to the title");
-   reader_place(11, 180, RETRO_NFC_TAG_TYPE2, 0x44);
-   CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_REFUSED
-         && nfc_bridge_run(&nfc, &title) == 0 && title_touches == 4,
-         "an NTAG213 handed to the title");
-   reader_place(12, 540, RETRO_NFC_TAG_TYPE2, 0x55);
+   /* A tag the title cannot use: said once, not offered again */
+   reader_place(12, 1024, RETRO_NFC_TAG_MIFARE_CLASSIC, 0x55);
    title_answer = -1;
    CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_REFUSED
          && nfc_bridge_run(&nfc, &title) == 0 && title_touches == 5,
@@ -169,10 +165,10 @@ int main(void)
    title_wrote_serial = 13;
    CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_STORED
          && reader_commits == 1 && commit_serial == 13
-         && commit_offset == 0 && commit_len == NFC_BRIDGE_TAG_SIZE,
+         && commit_offset == 0 && commit_len == 532,
          "a write not committed");
-   CHECK(reader_mem[0] == 0xEE && reader_mem[NFC_BRIDGE_TAG_SIZE - 1] == 0xEE
-         && reader_mem[NFC_BRIDGE_TAG_SIZE] == 0x66 && reader_mem[539] == 0x66,
+   CHECK(reader_mem[0] == 0xEE && reader_mem[531] == 0xEE
+         && reader_mem[532] == 0x66 && reader_mem[539] == 0x66,
          "a write not in the tag's memory, or past it");
    CHECK(nfc_bridge_run(&nfc, &title) == 0 && reader_commits == 1,
          "a write committed twice");
@@ -190,13 +186,36 @@ int main(void)
    CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_LOST
          && reader_commits == 1, "a write to no tag");
 
+   /* A Type 1 tag written whole; a write longer than the tag on the
+    * reader, or than any tag, is none */
+   reader_place(16, 512, RETRO_NFC_TAG_TYPE1, 0x99);
+   title_wrote        = true;
+   title_wrote_serial = 16;
+   title_wrote_size   = 512;
+   CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_STORED
+         && reader_commits == 2 && commit_len == 512
+         && reader_mem[511] == 0xEE && reader_mem[512] == 0x99,
+         "a Type 1 tag not written");
+   title_wrote        = true;
+   title_wrote_size   = 532;
+   CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_LOST
+         && reader_commits == 2, "a write longer than its tag");
+   reader_place(17, 924, RETRO_NFC_TAG_TYPE2, 0x99);
+   title_wrote        = true;
+   title_wrote_serial = 17;
+   title_wrote_size   = 541;
+   CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_LOST
+         && reader_commits == 2 && reader_mem[0] == 0x99,
+         "a write longer than any tag");
+   title_wrote_size   = 532;
+
    /* The frontend cannot store it */
    reader_place(15, 540, RETRO_NFC_TAG_TYPE2, 0x88);
    title_wrote        = true;
    title_wrote_serial = 15;
    reader_refuses     = true;
    CHECK(nfc_bridge_run(&nfc, &title) == NFC_BRIDGE_LOST
-         && reader_commits == 2, "a refused commit taken for stored");
+         && reader_commits == 3, "a refused commit taken for stored");
    reader_refuses = false;
 
    /* A new content: the tag still on the reader is new to it */

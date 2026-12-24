@@ -1425,6 +1425,9 @@ src/Cafe/OS/libs/nfc/nfc.cpp __NFCClearContext
 src/Cafe/OS/libs/nfc/nfc.cpp NFCInitEx
 src/Cafe/OS/libs/nfc/nfc.cpp NFCShutdown
 src/Cafe/OS/libs/nfc/nfc.cpp NFCIsInit
+src/Cafe/OS/libs/nfc/nfc.cpp WantsTag
+src/Cafe/OS/libs/nfc/nfc.cpp TouchTag
+src/Cafe/OS/libs/nfc/nfc.cpp TakeWrittenTag
 src/Cafe/OS/libs/nfc/nfc.cpp __NFCCompareUid
 src/Cafe/OS/libs/nfc/nfc.cpp __NFCHandleRead
 src/Cafe/OS/libs/nfc/nfc.cpp __NFCHandleWrite
@@ -1666,6 +1669,9 @@ src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfp_takeWrittenTag
 src/libretro/nfc_bridge.c nfc_bridge_run
 src/libretro/nfc_bridge.c nfc_bridge_reset
 src/libretro/CemuLibretro.cpp libretro_nfc_run
+src/libretro/CemuLibretro.cpp libretro_nfc_wants_tag
+src/libretro/CemuLibretro.cpp libretro_nfc_touch
+src/libretro/CemuLibretro.cpp libretro_nfc_take_written
 src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfpExport_SetActivateEvent
 src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfpExport_SetDeactivateEvent
 src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfpExport_Initialize

@@ -4,6 +4,7 @@
 #include "Cafe/OS/libs/nfc/nfc.h"
 #include "Cafe/OS/libs/nn_nfp/nn_nfp.h"
 #include "Common/FileStream.h"
+#include "util/helpers/mailbox.h"
 
 #include "TagV0.h"
 #include "ndef.h"
@@ -66,6 +67,56 @@ namespace nfc
 	};
 	NFCContext gNFCContexts[2];
 
+	// A tag touched on the host's side, waiting for the title's, which takes
+	// it in NFCProc: the context is the title's threads' alone
+	static mailbox_t s_touchMailbox;
+	static uint8 s_touchedTag[NFC_V0_TAG_SIZE];
+	static fs::path s_touchedPath;
+	// the frontend's serial of that tag, 0 for one touched from a file
+	static uint32 s_touchedSerial;
+	// the same of the tag the title has
+	static uint32 s_activeSerial;
+
+	// A tag of the frontend's the title wrote, waiting for the host's side:
+	// only retro_run can reach the frontend's reader
+	static mailbox_t s_writeMailbox;
+	static uint8 s_writtenTag[NFC_V0_TAG_SIZE];
+	static uint32 s_writtenSerial;
+
+	// Whether the title looks for a tag and has none, as the host's side
+	// reads it
+	static retro_atomic_int_t s_wantsTag;
+
+	static void __NFCTakeTouchedTag(NFCContext* ctx)
+	{
+		if (!mailbox_begin_take(&s_touchMailbox))
+			return;
+		std::shared_ptr<TagV0> tag = TagV0::FromBytes(std::as_bytes(std::span<const uint8>(s_touchedTag, NFC_V0_TAG_SIZE)));
+		if (tag)
+		{
+			ctx->tag = std::move(tag);
+			ctx->tagPath = s_touchedPath;
+			s_activeSerial = s_touchedSerial;
+			ctx->nfcStatus |= NFC_STATUS_HAS_TAG;
+			ctx->touchTime = std::chrono::system_clock::now();
+		}
+		mailbox_end_take(&s_touchMailbox);
+	}
+
+	static bool __NFCPutTouchedTag(const void* data, const fs::path* filePath, uint32 serial)
+	{
+		if (!mailbox_begin_put(&s_touchMailbox))
+			return false;
+		memcpy(s_touchedTag, data, NFC_V0_TAG_SIZE);
+		if (filePath)
+			s_touchedPath = *filePath;
+		else
+			s_touchedPath.clear();
+		s_touchedSerial = serial;
+		mailbox_end_put(&s_touchMailbox);
+		return true;
+	}
+
 	sint32 NFCInit(uint32 chan)
 	{
 		return NFCInitEx(chan, 0);
@@ -94,6 +145,9 @@ namespace nfc
 
 		context->tagPath = "";
 		context->tag = {};
+
+		if (context == &gNFCContexts[0])
+			retro_atomic_store_release_int(&s_wantsTag, 0);
 	}
 
 	sint32 NFCInitEx(uint32 chan, uint32 powerMode)
@@ -224,9 +278,25 @@ namespace nfc
 				// Update tag NDEF data
 				ctx->tag->SetNDEFData(ctx->writeMessage.ToBytes());
 
+				if (ctx->tagPath.empty())
+				{
+					// a tag of the frontend's: where the host's side takes it
+					// from, in the next retro_run. One not taken yet is replaced.
+					auto tagBytes = ctx->tag->ToBytes();
+					if (tagBytes.size() == NFC_V0_TAG_SIZE && mailbox_begin_put(&s_writeMailbox))
+					{
+						memcpy(s_writtenTag, tagBytes.data(), NFC_V0_TAG_SIZE);
+						s_writtenSerial = s_activeSerial;
+						mailbox_end_put(&s_writeMailbox);
+						result = NFC_RESULT_SUCCESS;
+					}
+					else
+					{
+						result = NFC_MAKE_RESULT(NFC_RESULT_BASE_WRITE, 0x22);
+					}
+				}
 				// open file for writing
-				FileStream* fs = FileStream::openFile2(ctx->tagPath, true);
-				if (!fs)
+				else if (FileStream* fs = FileStream::openFile2(ctx->tagPath, true); !fs)
 				{
 					result = NFC_MAKE_RESULT(NFC_RESULT_BASE_WRITE, 0x22);
 				}
@@ -316,6 +386,13 @@ namespace nfc
 		if (!ctx->isInitialized)
 		{
 			return;
+		}
+
+		if (chan == 0)
+		{
+			__NFCTakeTouchedTag(ctx);
+			retro_atomic_store_release_int(&s_wantsTag,
+				!(ctx->nfcStatus & NFC_STATUS_HAS_TAG) && (ctx->tagDetectCallback || ctx->state > NFC_STATE_IDLE));
 		}
 
 		if (ctx->state == NFC_STATE_INITIALIZED)
@@ -679,27 +756,48 @@ namespace nfc
 			return nnNfp_touchNfcTagFromFile(filePath, nfcError);
 		}
 
-		NFCContext* ctx = &gNFCContexts[0];
-
 		MappedFile nfcData(filePath);
 		if (!nfcData.opened())
 		{
 			*nfcError = NFC_TOUCH_TAG_ERROR_NO_ACCESS;
 			return false;
 		}
-
-		ctx->tag = TagV0::FromBytes(std::as_bytes(nfcData.span()));
-		if (!ctx->tag)
+		// the title's side parses it: what is no version 0 tag past its size
+		// is logged there
+		if (nfcData.size() != NFC_V0_TAG_SIZE)
 		{
 			*nfcError = NFC_TOUCH_TAG_ERROR_INVALID_FILE_FORMAT;
 			return false;
 		}
-
-		ctx->nfcStatus |= NFC_STATUS_HAS_TAG;
-		ctx->tagPath = filePath;
-		ctx->touchTime = std::chrono::system_clock::now();
+		if (!__NFCPutTouchedTag(nfcData.data(), &filePath, 0))
+		{
+			*nfcError = NFC_TOUCH_TAG_ERROR_NO_ACCESS;
+			return false;
+		}
 
 		*nfcError = NFC_TOUCH_TAG_ERROR_NONE;
+		return true;
+	}
+
+	bool WantsTag()
+	{
+		return retro_atomic_load_acquire_int(&s_wantsTag) != 0;
+	}
+
+	int TouchTag(const uint8* data, uint32 size, uint32 serial)
+	{
+		if (size != NFC_V0_TAG_SIZE)
+			return -1;
+		return __NFCPutTouchedTag(data, nullptr, serial) ? 1 : 0;
+	}
+
+	bool TakeWrittenTag(uint8* data, uint32* serial)
+	{
+		if (!mailbox_begin_take(&s_writeMailbox))
+			return false;
+		memcpy(data, s_writtenTag, NFC_V0_TAG_SIZE);
+		*serial = s_writtenSerial;
+		mailbox_end_take(&s_writeMailbox);
 		return true;
 	}
 }

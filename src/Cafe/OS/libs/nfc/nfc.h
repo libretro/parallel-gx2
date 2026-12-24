@@ -91,4 +91,14 @@ namespace nfc
 	COSModule* GetModule();
 
 	bool TouchTagFromFile(const fs::path& filePath, uint32* nfcError);
+
+	// For the frontend's NFC reader (src/libretro/nfc_bridge.h), from the
+	// host's side and with no lock: whether the title looks for a tag and has
+	// none; a version 0 tag's octets touched to it (1 taken, 0 not now, -1 no
+	// such tag); and the tag it wrote since the last call, NFC_V0_TAG_SIZE
+	// octets, with the serial it was touched with
+#define NFC_V0_TAG_SIZE 512
+	bool WantsTag();
+	int TouchTag(const uint8* data, uint32 size, uint32 serial);
+	bool TakeWrittenTag(uint8* data, uint32* serial);
 }

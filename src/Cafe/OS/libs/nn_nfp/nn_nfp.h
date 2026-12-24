@@ -19,6 +19,7 @@ bool nnNfp_touchNfcTagFromFile(const fs::path& filePath, uint32* nfcError);
 // touched to it (1 taken, 0 not now, -1 no amiibo); and the amiibo it wrote
 // since the last call, sizeof(AmiiboRawNFCData) (532) octets, with the
 // serial it was touched with
+#define NNNFP_TAG_SIZE 532
 bool nnNfp_wantsTag();
 int nnNfp_touchNfcTag(const uint8* data, uint32 size, uint32 serial);
 bool nnNfp_takeWrittenTag(uint8* data, uint32* serial);

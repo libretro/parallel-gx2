@@ -13,7 +13,8 @@ unsigned nfc_bridge_run(const struct retro_nfc_interface *nfc,
       const nfc_bridge_title_t *title)
 {
    struct retro_nfc_tag tag;
-   uint8_t written[NFC_BRIDGE_TAG_SIZE];
+   uint8_t written[NFC_BRIDGE_TAG_MAX];
+   uint32_t size   = 0;
    uint32_t serial = 0;
    unsigned events = 0;
    bool present;
@@ -30,14 +31,16 @@ unsigned nfc_bridge_run(const struct retro_nfc_interface *nfc,
    /* The title's threads cannot reach the tag's memory, lent for this
     * call alone: what one wrote waits in the library and is copied in
     * here */
-   if (title->take_written(written, &serial))
+   if (title->take_written(written, &size, &serial))
    {
       if (     present
             && tag.serial == serial
-            && tag.size >= NFC_BRIDGE_TAG_SIZE)
+            && size
+            && size <= NFC_BRIDGE_TAG_MAX
+            && tag.size >= size)
       {
-         memcpy(tag.data, written, NFC_BRIDGE_TAG_SIZE);
-         events |= nfc->commit(serial, 0, NFC_BRIDGE_TAG_SIZE)
+         memcpy(tag.data, written, size);
+         events |= nfc->commit(serial, 0, size)
                ? NFC_BRIDGE_STORED : NFC_BRIDGE_LOST;
       }
       else
@@ -52,16 +55,11 @@ unsigned nfc_bridge_run(const struct retro_nfc_interface *nfc,
    if (tag.serial == nfc_bridge_handled)
       return events;
 
-   if (tag.type != RETRO_NFC_TAG_TYPE2 || tag.size < NFC_BRIDGE_TAG_SIZE)
-   {
-      nfc_bridge_handled = tag.serial;
-      return events | NFC_BRIDGE_REFUSED;
-   }
    /* On the reader before the title looks: it waits there */
    if (!title->wants_tag())
       return events;
 
-   switch (title->touch(tag.data, tag.size, tag.serial))
+   switch (title->touch(&tag))
    {
       case 1:
          nfc_bridge_handled = tag.serial;

@@ -15,21 +15,21 @@
 
 RETRO_BEGIN_DECLS
 
-/* What the title's library keeps of a figure's NTAG215: all 540 octets
- * but the two password pages at its end, which no reader gets to read */
-#define NFC_BRIDGE_TAG_SIZE 532
+/* The most a title writes back: an NTAG215 */
+#define NFC_BRIDGE_TAG_MAX 540
 
 /* The title's side. Each may be called while the title's threads run. */
 typedef struct nfc_bridge_title
 {
    /* The title looks for a tag and has none */
    bool (*wants_tag)(void);
-   /* Hands the title a tag: 1 taken (its bytes copied), 0 not now, -1 not
-    * a tag the title can use */
-   int (*touch)(const uint8_t *data, uint32_t size, uint32_t serial);
-   /* What the title wrote since the last call, and the serial of the tag
-    * it wrote: NFC_BRIDGE_TAG_SIZE bytes into @data */
-   bool (*take_written)(uint8_t *data, uint32_t *serial);
+   /* Hands the title the tag on the reader: 1 taken (its bytes copied),
+    * 0 not now, -1 not a tag the title can use */
+   int (*touch)(const struct retro_nfc_tag *tag);
+   /* What the title wrote since the last call, from the tag's first
+    * byte: @size bytes, at most NFC_BRIDGE_TAG_MAX, into @data, and the
+    * serial of the tag it wrote */
+   bool (*take_written)(uint8_t *data, uint32_t *size, uint32_t *serial);
 } nfc_bridge_title_t;
 
 #define NFC_BRIDGE_TOUCHED  (1 << 0) /* the title took the tag on the reader */

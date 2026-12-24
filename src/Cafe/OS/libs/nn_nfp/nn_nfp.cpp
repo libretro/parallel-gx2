@@ -170,6 +170,7 @@ union AmiiboRawNFCData
 };
 
 static_assert(sizeof(AmiiboRawNFCData) == 532);
+static_assert(sizeof(AmiiboRawNFCData) == NNNFP_TAG_SIZE);
 
 struct AmiiboProcessedData
 {

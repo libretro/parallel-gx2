@@ -14,6 +14,7 @@
 #include "libretro.h"
 #include "nfc_bridge.h"
 #include "Cafe/OS/libs/nn_nfp/nn_nfp.h"
+#include "Cafe/OS/libs/nfc/nfc.h"
 
 #include "config/CemuConfig.h"
 #include "Cafe/Account/Account.h"
@@ -6164,11 +6165,47 @@ static void libretro_stop_system_services()
 }
 
 // The frontend's NFC reader (nfc_bridge.h): asked for once a content, as
-// version 1 - the tags a Wii U reads are Type 2, which need none of
-// version 2's keys
+// version 1 - the tags a Wii U reads are Type 1 and Type 2, which need
+// none of version 2's keys
 static struct retro_nfc_interface s_nfc_interface;
 static bool s_nfc_asked;
-static const nfc_bridge_title_t s_nfc_title = { nnNfp_wantsTag, nnNfp_touchNfcTag, nnNfp_takeWrittenTag };
+
+// The title's two NFC libraries: nn_nfp reads amiibo, which are Type 2
+// tags, and the NFC library by itself reads Type 1 tags
+static bool libretro_nfc_wants_tag()
+{
+	return nnNfp_wantsTag() || nfc::WantsTag();
+}
+
+static int libretro_nfc_touch(const struct retro_nfc_tag* tag)
+{
+	switch (tag->type)
+	{
+	case RETRO_NFC_TAG_TYPE2:
+		return nnNfp_wantsTag() ? nnNfp_touchNfcTag(tag->data, tag->size, tag->serial) : 0;
+	case RETRO_NFC_TAG_TYPE1:
+		return nfc::WantsTag() ? nfc::TouchTag(tag->data, tag->size, tag->serial) : 0;
+	default:
+		return -1;
+	}
+}
+
+static bool libretro_nfc_take_written(uint8_t* data, uint32_t* size, uint32_t* serial)
+{
+	if (nnNfp_takeWrittenTag(data, serial))
+	{
+		*size = NNNFP_TAG_SIZE;
+		return true;
+	}
+	if (nfc::TakeWrittenTag(data, serial))
+	{
+		*size = NFC_V0_TAG_SIZE;
+		return true;
+	}
+	return false;
+}
+
+static const nfc_bridge_title_t s_nfc_title = { libretro_nfc_wants_tag, libretro_nfc_touch, libretro_nfc_take_written };
 
 static void libretro_nfc_run()
 {
@@ -6187,9 +6224,9 @@ static void libretro_nfc_run()
 	if (events & NFC_BRIDGE_STORED)
 		libretro_log(RETRO_LOG_INFO, "NFC: what the title wrote to the tag went to the frontend\n");
 	if (events & NFC_BRIDGE_REFUSED)
-		libretro_show_message(RETRO_LOG_WARN, 3000, "The NFC tag is not an amiibo.");
+		libretro_show_message(RETRO_LOG_WARN, 3000, "The title cannot use this NFC tag.");
 	if (events & NFC_BRIDGE_LOST)
-		libretro_show_message(RETRO_LOG_WARN, 3000, "The amiibo left the reader before it was written.");
+		libretro_show_message(RETRO_LOG_WARN, 3000, "The NFC tag left the reader before it was written.");
 }
 
 RETRO_API void retro_unload_game()
