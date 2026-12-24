@@ -72,6 +72,9 @@
 #ifdef ENABLE_D3D12
 #include "Cafe/HW/Latte/Renderer/D3D12/RendererD3D12.h"
 #endif
+#ifdef ENABLE_DEKO3D
+#include "Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3D.h"
+#endif
 #include "libretro/LibretroVkDevice.h"
 #endif
 
@@ -739,7 +742,7 @@ static uint32_t s_gl_shown_width = SCREEN_WIDTH, s_gl_shown_height = SCREEN_HEIG
 static bool s_use_hw_render = false;
 static bool s_hw_render_initialized = false;
 
-enum class SelectedGraphicsAPI { OpenGL, Vulkan, D3D11, D3D12 };
+enum class SelectedGraphicsAPI { OpenGL, Vulkan, D3D11, D3D12, Deko3D };
 static SelectedGraphicsAPI s_graphics_api = SelectedGraphicsAPI::OpenGL;
 
 // DRC layout state is shared with VulkanRenderer via LibretroDRC.h.
@@ -816,6 +819,14 @@ static uint32_t libretro_out_height();
 // with Both Screens (VulkanRenderer::UpdatePresentationImageSize).
 static uint32_t libretro_out_width()
 {
+#ifdef ENABLE_DEKO3D
+	if (s_graphics_api == SelectedGraphicsAPI::Deko3D)
+	{
+		if (auto* d = g_renderer && g_renderer->GetType() == RendererAPI::Deko3D ? (RendererDeko3D*)g_renderer.get() : nullptr; d && d->m_presentWidth)
+			return d->m_presentWidth;
+		return s_out_size_taken ? s_out_width : s_wanted_out_width;
+	}
+#endif
 #ifdef ENABLE_D3D12
 	if (s_graphics_api == SelectedGraphicsAPI::D3D12)
 	{
@@ -842,6 +853,14 @@ static uint32_t libretro_out_width()
 
 static uint32_t libretro_out_height()
 {
+#ifdef ENABLE_DEKO3D
+	if (s_graphics_api == SelectedGraphicsAPI::Deko3D)
+	{
+		if (auto* d = g_renderer && g_renderer->GetType() == RendererAPI::Deko3D ? (RendererDeko3D*)g_renderer.get() : nullptr; d && d->m_presentHeight)
+			return d->m_presentHeight;
+		return s_out_size_taken ? s_out_height : s_wanted_out_height;
+	}
+#endif
 #ifdef ENABLE_D3D12
 	if (s_graphics_api == SelectedGraphicsAPI::D3D12)
 	{
@@ -3918,6 +3937,13 @@ RETRO_API void retro_init()
 			s_graphics_api == SelectedGraphicsAPI::Vulkan ? "Vulkan" : "OpenGL");
 #endif
 	}
+#ifdef ENABLE_DEKO3D
+	// deko3d, on the Switch: the frontend's only device there the core
+	// renders on (libretro_deko3d.h), whatever the option above says
+	s_graphics_api = SelectedGraphicsAPI::Deko3D;
+	GetConfig().graphic_api = kDeko3D;
+	libretro_log(RETRO_LOG_INFO, "deko3d graphics API selected\n");
+#endif
 	if (s_graphics_api == SelectedGraphicsAPI::OpenGL)
 		GetConfig().graphic_api = kOpenGL;
 
@@ -5364,6 +5390,45 @@ static void libretro_create_renderer()
 	// A context restore finds one already built and leaves it alone.
 	if (!g_renderer)
 	{
+#ifdef ENABLE_DEKO3D
+		if (s_graphics_api == SelectedGraphicsAPI::Deko3D)
+		{
+			const struct retro_hw_render_interface_deko3d* iface = dk_present_interface(environ_cb);
+			if (!iface)
+				libretro_log(RETRO_LOG_ERROR, "deko3d: the frontend has no deko3d interface of this version\n");
+			else
+			{
+				// the Switch's deko3d device has its origin at its lower left,
+				// the Switch 2's drako3d at its upper left
+#ifdef __SWITCH2__
+				auto* dk = new RendererDeko3D(iface->device, false);
+#else
+				auto* dk = new RendererDeko3D(iface->device, true);
+#endif
+				if (!dk->IsReady())
+				{
+					delete dk;
+					libretro_log(RETRO_LOG_ERROR, "deko3d: the renderer could not be made on the frontend's device\n");
+				}
+				else
+				{
+					g_renderer.reset(dk);
+					dk->SetPresent(dk_present_new(iface, dk->GetDevice()));
+					cemuLog_log(LogType::Force, "[libretro] renderer created");
+					if (!s_out_size_taken)
+					{
+						s_out_width = s_wanted_out_width;
+						s_out_height = s_wanted_out_height;
+						s_out_size_taken = true;
+						libretro_publish_tv_start_size();
+					}
+					dk->CreatePresentationImage(s_out_width, s_out_height);
+					libretro_log(RETRO_LOG_INFO, "RendererDeko3D created on the frontend's device\n");
+				}
+			}
+		}
+		else
+#endif
 #ifdef ENABLE_D3D12
 		if (s_graphics_api == SelectedGraphicsAPI::D3D12)
 		{
@@ -5614,6 +5679,13 @@ static void libretro_context_destroy()
 	// something the GPU thread does for itself at a command boundary, and a
 	// thread the frame gate is holding never reaches one. Waiting for a parked
 	// thread to park is a wait that always times out.
+#ifdef ENABLE_DEKO3D
+	// the frontend shown nothing of the renderer's any more, and done
+	// reading what it was, before the renderer frees its images (on this
+	// thread, as the interface asks)
+	if (auto* dk = g_renderer && g_renderer->GetType() == RendererAPI::Deko3D ? (RendererDeko3D*)g_renderer.get() : nullptr; dk && dk->GetPresent())
+		dk_present_withdraw(dk->GetPresent());
+#endif
 	libretro_frame_gate_hold_open(true);
 	// Before the pause, because the gate is where it happens: the GPU thread
 	// hands back everything it built on this context on its way into the park.
@@ -5842,6 +5914,27 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 	}
 
 	// Set up HW render context based on selected graphics API
+#ifdef ENABLE_DEKO3D
+	if (s_graphics_api == SelectedGraphicsAPI::Deko3D)
+	{
+		s_hw_render.context_type = RETRO_HW_CONTEXT_DEKO3D;
+		s_hw_render.version_major = RETRO_HW_RENDER_INTERFACE_DEKO3D_VERSION;
+		s_hw_render.version_minor = 0;
+		s_hw_render.context_reset = libretro_context_reset;
+		s_hw_render.context_destroy = libretro_context_destroy;
+		s_hw_render.cache_context = true;
+		s_hw_render.debug_context = false;
+		// the picture's first row is its top (dk_present.h)
+		s_hw_render.bottom_left_origin = false;
+		if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &s_hw_render))
+		{
+			libretro_log(RETRO_LOG_ERROR, "deko3d is not the frontend's video driver\n");
+			return false;
+		}
+		s_use_hw_render = true;
+		libretro_log(RETRO_LOG_INFO, "deko3d HW render context requested\n");
+	}
+#endif
 #ifdef ENABLE_D3D12
 	if (s_graphics_api == SelectedGraphicsAPI::D3D12)
 	{
@@ -7829,6 +7922,28 @@ RETRO_API void retro_run()
 	}
 	const auto profWaited = prof_clock::now();
 
+#ifdef ENABLE_DEKO3D
+	// deko3d: the GPU thread published the frame at its swap
+	// (RendererDeko3D::SwapBuffers); handed to the frontend here, on its
+	// thread as the interface asks, with the interface asked for again
+	if (s_graphics_api == SelectedGraphicsAPI::Deko3D)
+	{
+		auto* dk = g_renderer && g_renderer->GetType() == RendererAPI::Deko3D ? (RendererDeko3D*)g_renderer.get() : nullptr;
+		if (dk && dk->GetPresent())
+			dk_present_set_interface(dk->GetPresent(), dk_present_interface(environ_cb));
+		if (!dk || !dk->GetPresent() || !dk_present_show(dk->GetPresent()))
+		{
+			video_cb(NULL, libretro_out_width(), libretro_out_height(), 0);
+			libretro_finish_run(profStart, profWaited, profTimedOut);
+			return;
+		}
+		libretro_report_out_size();
+		libretro_send_video_views(libretro_out_width(), libretro_out_height());
+		video_cb(RETRO_HW_FRAME_BUFFER_VALID, libretro_out_width(), libretro_out_height(), 0);
+		libretro_finish_run(profStart, profWaited, profTimedOut);
+		return;
+	}
+#endif
 #ifdef ENABLE_D3D12
 	// Direct3D 12: the GPU thread published the frame at its swap
 	// (RendererD3D12::SwapBuffers); handed to the frontend here, on its

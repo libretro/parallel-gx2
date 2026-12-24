@@ -44,6 +44,13 @@ and duration, and with `PSO_RECORD=FILE` set when the frontend starts, the
 draw states a title used recorded to FILE for `test/pso/pso_gate --replay`
 (`docs/SHADER-STUTTER.md`).
 
+The deko3d renderer for the Nintendo Switch (`src/Cafe/HW/Latte/Renderer/Deko3D`)
+is built with `HAVE_DEKO3D=1`, `UAM_DIR` naming a checkout of devkitPro's uam
+and `UAM_LIB` the library `tools/build_uam.sh` builds of it for the target.
+There is no Switch platform in the Makefile yet, so the rest of the core is not
+built for the Switch (`test/deko3d_switch` compiles the renderer and links its
+layers and uam into a Switch program).
+
 ## Install
 
 ```bash
@@ -95,6 +102,7 @@ Planned: output above 60 fps for games with high frame rate packs. The Cheats gr
 ## Architecture
 
 - Vulkan renders on the frontend's device (`RETRO_HW_CONTEXT_VULKAN` with the context negotiation interface) and hands RetroArch each finished image. OpenGL uses a 4.5 Core Profile HW context of the core's own (`RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT`) and nothing else: no WGL, GLX, EGL or CGL, and no GL library linked. Every GL function comes from the frontend's `get_proc_address`, and since the context is current only on the frontend's thread during the core's callbacks, Cemu's GPU thread runs there as a libco cothread (`LatteGpuCothread.h`): `retro_run` runs it until it finishes a frame, and wherever it would wait for the emulated CPU it hands the frontend's thread back. The frame is blitted from the backbuffer into the frontend's framebuffer on that same context, with no readback.
+- deko3d (the Switch) renders on a queue of the core's own on the frontend's device (`RETRO_HW_CONTEXT_DEKO3D`, `libretro_deko3d.h`). deko3d has no pipelines, so a draw's state is only bound, never compiled; the decompiler's stages are compiled to Maxwell code by uam, deko3d's GLSL compiler, linked into the core and run on one compile thread of its own when a shader is made, never by a draw. A frame goes into one of a few presentation images, which the GPU thread publishes and `retro_run` hands to the frontend with the fence after its copy.
 - The Vulkan device belongs to the frontend, so the core asks it for the extensions and features standalone Cemu enables, and the renderer then uses only what was actually enabled. An extension the GPU advertises is not necessarily enabled on a device RetroArch created, and `vkGetDeviceProcAddr` then returns null.
 - `cache_context = true` keeps the Vulkan context across fullscreen toggles and video driver reinits, the present path asks the frontend for its render interface every frame, and the GPU thread parks at a command boundary while the frontend rebuilds its driver.
 - Audio goes through `LibretroAudioAPI`, a lock-free ring buffer paced by the frames the frontend asks for.

@@ -33,6 +33,7 @@ enum class RendererAPI
 	Metal,
 	D3D11,
 	D3D12,
+	Deko3D,
 
 	MAX
 };
@@ -45,6 +46,14 @@ enum class RendererAPI
 inline bool RendererAPI_IsDirect3D(RendererAPI api)
 {
 	return api == RendererAPI::D3D11 || api == RendererAPI::D3D12;
+}
+
+// The shaders decompiled in Direct3D's dialect: Direct3D's, and deko3d's,
+// whose GLSL goes to uam (Deko3D/dk_glsl.h) with the same options but its
+// points drawn as points
+inline bool RendererAPI_TakesDirect3DDialect(RendererAPI api)
+{
+	return RendererAPI_IsDirect3D(api) || api == RendererAPI::Deko3D;
 }
 
 class Renderer

@@ -531,9 +531,11 @@ void RendererOutputShader::InitializeStatic()
     }
 #endif
 #ifdef ENABLE_VULKAN
-    // Direct3D's in Vulkan's dialect through rslc, as its other shaders
+    // Direct3D's in Vulkan's dialect through rslc, deko3d's through uam, as
+    // their other shaders
     case RendererAPI::D3D11:
     case RendererAPI::D3D12:
+    case RendererAPI::Deko3D:
     case RendererAPI::Vulkan:
     {
     	std::string vertex_source, vertex_source_ud;

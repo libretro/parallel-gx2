@@ -137,6 +137,10 @@ GraphicAPI ActiveSettings::GetGraphicsAPI()
 	if (api == kD3D12)
 		return api;
 #endif
+#ifdef ENABLE_DEKO3D
+	if (api == kDeko3D)
+		return api;
+#endif
 #ifdef ENABLE_VULKAN
 	if (g_vulkan_available)
 	{

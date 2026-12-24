@@ -6,6 +6,7 @@
 #   OS_WIN / OS_UNIX                             OS family
 #   OS_LINUX (Linux, webOS) / OS_ANDROID / OS_APPLE, with OS_MACOS or OS_IOS
 #   HAVE_LIBUSB HAVE_VULKAN HAVE_OPENGL HAVE_METAL   optional components
+#   HAVE_DEKO3D (with UAM_DIR, UAM_LIB)             the deko3d renderer
 #
 # Units only the standalone emulator uses are left out.
 
@@ -485,6 +486,33 @@ ifeq ($(HAVE_D3D12),1)
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Present.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/D3D12/RendererShaderD3D12.cpp
 endif
+# the deko3d renderer: its C89 layers and the renderer over them (which
+# reads the registers through Vulkan's VulkanPipelineKey, and fills the
+# Direct3D dialect's uniforms through d3d_uniforms); uam, deko3d's
+# GLSL compiler, from UAM_DIR's sources and UAM_LIB, the library
+# tools/build_uam.sh builds of them for the target
+ifeq ($(HAVE_DEKO3D),1)
+   CORE_SOURCES_C += \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_device.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_buffer.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_texture.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_bind.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_state.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_format.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_glsl.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_dksh.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_present.c
+   ifneq ($(HAVE_D3D11),1)
+      CORE_SOURCES_C += $(CORE_DIR)/src/Cafe/HW/Latte/Renderer/granule_heap.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/d3d_uniforms.c
+   endif
+   CORE_SOURCES_CXX += \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/LatteTextureDeko3D.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3D.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3DDraw.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3DPresent.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/RendererShaderDeko3D.cpp
+endif
 ifeq ($(HAVE_METAL),1)
    CORE_SOURCES_CXX += \
 	$(addprefix $(SRC_DIR)/Cafe/HW/Latte/Renderer/Metal/, \
@@ -553,6 +581,9 @@ ifeq ($(HAVE_D3D12),1)
 endif
 ifeq ($(HAVE_METAL),1)
    CORE_FLAGS += -DENABLE_METAL -I$(DEP_DIR)/metal-cpp
+endif
+ifeq ($(HAVE_DEKO3D),1)
+   CORE_FLAGS += -DENABLE_DEKO3D
 endif
 # No VK_USE_PLATFORM_*: the surface and the swapchain are the frontend's, so
 # no window-system header is ever included
@@ -690,7 +721,19 @@ LIBUSB_FLAGS := -I$(DEP_DIR)/libusb-config -I$(LIBUSB_DIR) -w
 XBYAK_SOURCES_CXX := $(DEP_DIR)/xbyak_aarch64/src/xbyak_aarch64_impl.cpp $(DEP_DIR)/xbyak_aarch64/src/util_impl.cpp
 XBYAK_FLAGS := -I$(DEP_DIR)/xbyak_aarch64 -I$(DEP_DIR)/xbyak_aarch64/xbyak_aarch64 -w
 
+# uam's bridge (Deko3D/dk_uam.cpp), against uam's own headers: those of
+# its sources and of the sources its build generates
+UAM_BUILD ?= $(UAM_DIR)/build
+UAM_SOURCES_CXX := $(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_uam.cpp
+UAM_FLAGS := -I$(SRC_DIR) -I$(UAM_DIR)/source -I$(UAM_DIR)/mesa-imported -I$(UAM_BUILD)/mesa-imported \
+	-I$(UAM_BUILD)/mesa-imported/glsl -DDESKTOP -D_USE_MATH_DEFINES -w
+UAM_CXXFLAGS := -std=gnu++17
+
 LIB_GROUPS := CORE LRC FMT
+ifeq ($(HAVE_DEKO3D),1)
+   LIB_GROUPS += UAM
+   LIBS += $(UAM_LIB)
+endif
 ifeq ($(HAVE_LIBUSB),1)
    LIB_GROUPS += LIBUSB
 endif

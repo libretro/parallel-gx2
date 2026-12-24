@@ -108,6 +108,9 @@ HAVE_OPENGL := 0
 HAVE_METAL  := 0
 HAVE_D3D11  := 0
 HAVE_D3D12  := 0
+# the deko3d renderer (Nintendo Switch): set by a libnx build, with UAM_DIR
+# and UAM_LIB (tools/build_uam.sh)
+HAVE_DEKO3D := 0
 
 FLAGS    :=
 CFLAGS   :=
@@ -305,7 +308,7 @@ endif
 
 # The toolchain and configuration a tree was built with; a change wipes it,
 # since nothing in an object's name says which compiler produced it.
-BUILD_TAG := $(CC)|$(CXX)|$(platform)|$(arch)|$(DEBUG)|$(LTO)|$(SANITIZER)|$(HAVE_VULKAN)|$(HAVE_OPENGL)|$(HAVE_METAL)|$(HAVE_LIBUSB)|$(PSO_TRACE)
+BUILD_TAG := $(CC)|$(CXX)|$(platform)|$(arch)|$(DEBUG)|$(LTO)|$(SANITIZER)|$(HAVE_VULKAN)|$(HAVE_OPENGL)|$(HAVE_METAL)|$(HAVE_LIBUSB)|$(PSO_TRACE)$(if $(filter 1,$(HAVE_DEKO3D)),|deko3d)
 BUILD_TAG_STATUS := $(shell \
 	if [ "`cat $(OBJ_DIR)/.build-tag 2>/dev/null`" != "$(BUILD_TAG)" ]; then \
 		rm -rf $(OBJ_DIR); mkdir -p $(OBJ_DIR); \

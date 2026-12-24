@@ -1200,7 +1200,7 @@ void _LatteDecompiler_Process(LatteDecompilerShaderContext* shaderContext, uint8
 			LatteDecompiler_emitGLSLShader(shaderContext, shaderContext->shader);
 #endif
 		}
-		if (RendererAPI_IsDirect3D(g_renderer->GetType()))
+		if (RendererAPI_TakesDirect3DDialect(g_renderer->GetType()))
 			LatteDecompiler_emitGLSLShader(shaderContext, shaderContext->shader);
 		if (g_renderer->GetType() == RendererAPI::Metal)
 		{

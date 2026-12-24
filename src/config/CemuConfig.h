@@ -11,6 +11,7 @@ enum GraphicAPI
 	kMetal,
 	kD3D11,
 	kD3D12,
+	kDeko3D,
 	COUNT
 };
 

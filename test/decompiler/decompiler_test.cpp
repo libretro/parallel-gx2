@@ -37,6 +37,7 @@
 #include "Cafe/HW/Latte/Renderer/points_gs.h"
 #include "Cafe/HW/Latte/Renderer/d3d_uniforms.h"
 #include "Cafe/HW/Latte/Renderer/latte_format.h"
+#include "Cafe/HW/Latte/Renderer/Deko3D/dk_glsl.h"
 
 #include <cmath>
 #include <cstdio>
@@ -1416,6 +1417,66 @@ struct VSCase;
 // bytecode: a pixel stage, or @k's vertex or geometry stage, the registers
 // as they are
 static void CompileAsD3D(const std::vector<uint32>& program, const VSCase* k, bool strictMul);
+
+// --- deko3d: the same programs as the deko3d renderer decompiles them ----
+//
+// Direct3D's dialect with points drawn as points (LatteShader_GetDecompilerOptions),
+// rewritten for uam (Deko3D/dk_glsl.h) and written to DECOMPILER_DEKO3D_OUT
+// as vs/gs/ps, a number, .glsl, for test/deko3d_shaders to compile with uam.
+// A rewrite that fails is a failure.
+static int s_dekoWritten;
+static void DekoWrite(LatteDecompilerShader* shader, const char* stage)
+{
+	const char* dir = getenv("DECOMPILER_DEKO3D_OUT");
+	if (shader->hasError || shader->shaderSource.empty())
+		return;
+	std::string out(DK_GLSL_ROOM(shader->shaderSource.size()), '\0');
+	char err[256];
+	const enum dk_glsl_stage dkStage = stage[0] == 'p' ? DK_GLSL_FRAGMENT : stage[0] == 'g' ? DK_GLSL_GEOMETRY : DK_GLSL_VERTEX;
+	const size_t n = dk_glsl_rewrite(shader->shaderSource.data(), shader->shaderSource.size(), dkStage, out.data(), out.size(), err, sizeof(err));
+	if (!n)
+	{
+		std::printf("FAIL: the deko3d rewrite refused a %s stage: %s\n", stage, err);
+		s_failures++;
+		return;
+	}
+	char name[512];
+	std::snprintf(name, sizeof(name), "%s/%s%05d.glsl", dir, stage, s_dekoWritten++);
+	if (FILE* f = std::fopen(name, "wb"))
+	{
+		std::fwrite(out.data(), 1, n, f);
+		std::fclose(f);
+	}
+}
+
+static void DekoOptions(LatteDecompilerOptions& options)
+{
+	options.directSPIRV = false;
+	options.textureSwizzleInShader = true;
+	options.uniformBuffersFromCache = true;
+	options.uniformVarsFirst = true;
+	options.vertexIdsFromDrawStart = true;
+	options.pointsByGeometry = false;
+	options.useTFViaSSBO = true;
+}
+
+void TestRenderer_SetAPI(RendererAPI api);
+static void DekoPixel(const std::vector<uint32>& program, bool strictMul)
+{
+	if (!getenv("DECOMPILER_DEKO3D_OUT"))
+		return;
+	TestRenderer_SetAPI(RendererAPI::Deko3D);
+	LatteDecompilerOptions options;
+	DekoOptions(options);
+	options.usesGeometryShader = s_usesGS;
+	options.strictMul = strictMul;
+	LatteDecompilerOutput_t out{};
+	LatteDecompiler_DecompilePixelShader(0x1234, s_regs, (uint8*)program.data(), (uint32)program.size() * 4, options, &out);
+	DekoWrite(out.shader, "ps");
+	LatteDecompiler_SourceBuffers().Give(out.shader->shaderSource);
+	delete out.shader;
+	TestRenderer_SetAPI(RendererAPI::Vulkan);
+}
 
 static Decompiled Decompile(const std::vector<uint32>& program, bool direct, bool strictMul, bool rte, bool swizzleInShader = false,
 	bool ubFromCache = false)
@@ -4655,6 +4716,29 @@ static void CompileAsD3D(const std::vector<uint32>& program, const VSCase* k, bo
 	delete shader;
 }
 
+// deko3d's vertex or geometry stage of a case (DekoWrite), the registers as
+// DecompileVertex left them
+static void DekoVertex(const std::vector<uint32>& program, const VSCase& k)
+{
+	if (!getenv("DECOMPILER_DEKO3D_OUT"))
+		return;
+	TestRenderer_SetAPI(RendererAPI::Deko3D);
+	LatteDecompilerOptions options;
+	DekoOptions(options);
+	options.strictMul = k.strictMul;
+	options.usesGeometryShader = k.usesGS || k.gsCase;
+	LatteDecompilerOutput_t out{};
+	if (k.gsCase)
+		LatteDecompiler_DecompileGeometryShader(0x9abc, s_regs, (uint8*)program.data(), (uint32)program.size() * 4,
+			(uint8*)k.copyShader.data(), (uint32)k.copyShader.size() * 4, (uint32)k.gsIn, options, &out);
+	else
+		LatteDecompiler_DecompileVertexShader(0x5678, s_regs, (uint8*)program.data(), (uint32)program.size() * 4, &s_fetchShader, options, &out);
+	DekoWrite(out.shader, k.gsCase ? "gs" : "vs");
+	LatteDecompiler_SourceBuffers().Give(out.shader->shaderSource);
+	delete out.shader;
+	TestRenderer_SetAPI(RendererAPI::Vulkan);
+}
+
 // the vertex shader over the grid, the fragment shader given passing on
 // what it shows
 static VkShaderModule GeometryFeeder(const Context& c, const VSCase& k);
@@ -5818,6 +5902,9 @@ int main(int argc, char** argv)
 		SetTextureRegisters(s_regs, p);
 		const auto t0 = std::chrono::steady_clock::now();
 		Decompiled viaGlsl = Decompile(words, false, strictMul, rte);
+		// (where rslc takes the Vulkan stage: what the renderers ever compile)
+		if (viaGlsl.ok)
+			DekoPixel(words, strictMul);
 		const auto t1 = std::chrono::steady_clock::now();
 		Decompiled viaSpirv = Decompile(words, true, strictMul, rte);
 		const auto t2 = std::chrono::steady_clock::now();
@@ -6128,6 +6215,8 @@ int main(int argc, char** argv)
 			k.roundPrecision = gen.SysChance(30);
 			std::vector<uint32> words = Assemble(k.p);
 			Decompiled viaGlsl = DecompileVertex(words, false, k);
+			if (viaGlsl.ok)
+				DekoVertex(words, k);
 			Decompiled viaSpirv = DecompileVertex(words, true, k);
 			{
 				static const std::vector<bool> readVertex = DigestRegisters(LattePM4_VertexShaderInputs);

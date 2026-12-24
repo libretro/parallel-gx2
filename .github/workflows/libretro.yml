@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: 'Platforms to build, comma-separated (linux, windows, android, macos), or all'
+        description: 'Platforms to build, comma-separated (linux, windows, android, macos, switch), or all'
         type: string
         default: all
 
@@ -1111,6 +1111,104 @@ jobs:
           ./test/latte_format/run_tests.sh
           make -C test/latte_format clean
           SANITIZER=address,undefined ./test/latte_format/run_tests.sh
+
+  deko3d:
+    # the deko3d renderer's parts that run on any host: its C89 layers over
+    # a host deko3d (test/deko3d), and the decompiler's stages through uam,
+    # deko3d's GLSL compiler, built from devkitPro's sources at the commit
+    # below (kept in the cache, sources and build), in its program and in
+    # memory through the renderer's bridge (test/deko3d_shaders)
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'linux') || contains(inputs.platforms, 'switch')
+    name: deko3d
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      UAM_COMMIT: 5a5afc2bae8b55409ab36ba45be63fcb73f68993
+      DEKO3D_COMMIT: 373bfd43d8b2d805fa2eb7d406dbb823032df958
+    steps:
+      - name: "Checkout repo"
+        uses: actions/checkout@v6
+
+      - name: "uam, cached"
+        uses: actions/cache@v4
+        with:
+          path: ~/uam
+          key: uam-${{ env.UAM_COMMIT }}-ubuntu-22.04
+
+      - name: "uam and deko3d's header"
+        run: |
+          git submodule update --init --depth 1 dependencies/fmt dependencies/Vulkan-Headers
+          fetch() {
+            git init -q "$HOME/$1"
+            git -C "$HOME/$1" remote add origin https://github.com/devkitPro/$1.git
+            git -C "$HOME/$1" fetch -q --depth 1 origin $2
+            git -C "$HOME/$1" checkout -q FETCH_HEAD
+          }
+          fetch deko3d $DEKO3D_COMMIT
+          if [ ! -x "$HOME/uam/build/uam" ]; then
+            sudo apt-get install -y meson ninja-build bison flex python3-mako
+            rm -rf "$HOME/uam"
+            fetch uam $UAM_COMMIT
+            meson setup "$HOME/uam/build" "$HOME/uam"
+            ninja -C "$HOME/uam/build"
+          fi
+
+      - name: "deko3d layers"
+        # the rings handing out room only once the GPU is past it, the
+        # descriptors and image memory reused only after the GPU, the
+        # bindings recording only what changed, the buffers' copies in
+        # order, the presentation images' hand-over to the frontend, the
+        # GLSL rewrite for uam, the format and state tables; plain, then
+        # under ASan + UBSan
+        run: |
+          DEKO3D_INCLUDE=$HOME/deko3d/include ./test/deko3d/run_tests.sh
+          make -C test/deko3d clean
+          DEKO3D_INCLUDE=$HOME/deko3d/include SANITIZER=address,undefined ./test/deko3d/run_tests.sh
+
+      - name: "deko3d shaders through uam"
+        # every stage the decompiler writes for deko3d compiled by uam, each
+        # module read as the renderer reads it and made again in memory
+        # through the renderer's bridge, uam's own output of that compile
+        # octet for octet; a stage uam refuses fails
+        run: |
+          DEKO3D_REQUIRE_UAM=1 UAM=$HOME/uam/build/uam UAM_SRC=$HOME/uam DEKO3D_COUNT=200 ./test/deko3d_shaders/run_tests.sh
+
+  switch-deko3d:
+    # the deko3d renderer for the Switch, in devkitPro's image: its layers
+    # compiled with devkitA64 as C89, its C++ and the frontend's with
+    # ENABLE_DEKO3D, uam built as the library it links
+    # (tools/build_uam.sh), all of it linked with deko3d and libnx into a
+    # Switch program (test/deko3d_switch); the rest of the core is not
+    # built for the Switch yet
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'switch')
+    name: switch-deko3d
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    container: devkitpro/devkita64:latest
+    env:
+      UAM_COMMIT: 5a5afc2bae8b55409ab36ba45be63fcb73f68993
+    steps:
+      # git first, so that the checkout is a repository the submodules
+      # come into
+      - name: "What builds uam"
+        run: |
+          apt-get update -q
+          apt-get install -y -q meson ninja-build bison flex python3-mako g++ git
+
+      - name: "Checkout repo"
+        uses: actions/checkout@v6
+
+      - name: "uam's sources"
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 dependencies/fmt dependencies/Vulkan-Headers
+          git init -q "$HOME/uam"
+          git -C "$HOME/uam" remote add origin https://github.com/devkitPro/uam.git
+          git -C "$HOME/uam" fetch -q --depth 1 origin $UAM_COMMIT
+          git -C "$HOME/uam" checkout -q FETCH_HEAD
+
+      - name: "deko3d renderer for the Switch"
+        run: UAM_SRC=$HOME/uam ./test/deko3d_switch/run_tests.sh
 
   recompiler:
     # its own job: it builds the recompiler and interpreter three times over

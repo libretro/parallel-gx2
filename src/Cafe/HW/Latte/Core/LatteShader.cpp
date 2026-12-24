@@ -355,11 +355,11 @@ static bool LatteShader_IsFiltered(LatteConst::ShaderType type, uint64 baseHash)
 }
 
 // A graphic pack's source for the shader, in the renderer's dialect: none
-// for Direct3D, whose shaders need uniforms the packs' do not declare
+// for Direct3D's dialect, whose shaders need uniforms the packs' do not declare
 static const std::string* LatteShader_FindCustomShaderSource(uint64 baseHash, uint64 auxHash, GraphicPack2::GP_SHADER_TYPE type)
 {
 	const RendererAPI api = g_renderer->GetType();
-	if (RendererAPI_IsDirect3D(api))
+	if (RendererAPI_TakesDirect3DDialect(api))
 		return nullptr;
 	return GraphicPack2::FindCustomShaderSource(baseHash, auxHash, type, api == RendererAPI::Vulkan, api == RendererAPI::Metal);
 }
@@ -872,6 +872,7 @@ LatteDecompilerShader* LatteShader_CreateShaderFromDecompilerOutput(LatteDecompi
 	case RendererAPI::Vulkan:
 	case RendererAPI::D3D11:
 	case RendererAPI::D3D12:
+	case RendererAPI::Deko3D:
 		shader->resourceMapping = decompilerOutput.resourceMappingVK;
 		break;
 	case RendererAPI::Metal:
@@ -924,14 +925,15 @@ void LatteShader_GetDecompilerOptions(LatteDecompilerOptions& options, LatteCons
 		options.spirvInstrinsics.hasRoundingModeRTEFloat32 = VulkanRenderer::GetInstance()->HasSPRIVRoundingModeRTE32();
 	}
 #endif
-	if (RendererAPI_IsDirect3D(g_renderer->GetType()))
+	if (RendererAPI_TakesDirect3DDialect(g_renderer->GetType()))
 	{
 		options.directSPIRV = false;
 		options.textureSwizzleInShader = true;
 		options.uniformBuffersFromCache = true;
 		options.uniformVarsFirst = true;
 		options.vertexIdsFromDrawStart = true;
-		options.pointsByGeometry = true;
+		// deko3d draws points with their size and coordinate itself
+		options.pointsByGeometry = RendererAPI_IsDirect3D(g_renderer->GetType());
 	}
 	options.strictMul = g_current_game_profile->GetAccurateShaderMul() != AccurateShaderMulOption::False;
 }
