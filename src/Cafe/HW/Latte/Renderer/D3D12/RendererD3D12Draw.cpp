@@ -13,6 +13,7 @@
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
 #include "Cafe/HW/Latte/LegacyShaderDecompiler/LatteDecompiler.h"
 #include "util/helpers/SharedByKey.h"
+#include "Cafe/HW/Latte/Renderer/d3d_uniforms.h"
 #include "util/helpers/ThreadOwned.h"
 
 // A draw, from the registers and what the core set (textures, buffers,
@@ -236,18 +237,12 @@ void RendererD3D12::draw_fillUniformVars(LatteDecompilerShader* shader, uint32 s
 			continue;
 		LatteTextureViewD3D12* view = m_texUnit[unitBase + u];
 		const uint32 word4 = LatteGPUState.contextRegister[resBase + u * 7 + 4];
-		const uint32 swizzle = view ? latte_format_swizzle((uint32)view->format, word4) : (0u | (1u << 3) | (2u << 6) | (3u << 9));
-		// and its sampler's clamp across and down, for an integer texture's
-		// fetch (bits 12 to 17)
-		uint32 clamp = 0;
+		// and its sampler's clamp, for an integer texture's fetch
 		const uint32 sampler = shader->textureUnitSamplerAssignment[u];
-		if (sampler != LATTE_DECOMPILER_SAMPLER_NONE)
-		{
-			const auto& w0 = LatteGPUState.contextNew.SQ_TEX_SAMPLER[sampler + (shader->shaderType == LatteConst::ShaderType::Vertex ? Latte::SAMPLER_BASE_INDEX_VERTEX
-				: shader->shaderType == LatteConst::ShaderType::Geometry ? Latte::SAMPLER_BASE_INDEX_GEOMETRY : Latte::SAMPLER_BASE_INDEX_PIXEL)].WORD0;
-			clamp = ((uint32)w0.get_CLAMP_X() << 12) | ((uint32)w0.get_CLAMP_Y() << 15);
-		}
-		*(uint32*)at(shader->uniform.loc_texSwizzle[u]) = swizzle | clamp;
+		const bool hasSampler = sampler != LATTE_DECOMPILER_SAMPLER_NONE;
+		const uint32 w0 = hasSampler ? LatteGPUState.contextNew.SQ_TEX_SAMPLER[sampler + (shader->shaderType == LatteConst::ShaderType::Vertex ? Latte::SAMPLER_BASE_INDEX_VERTEX
+			: shader->shaderType == LatteConst::ShaderType::Geometry ? Latte::SAMPLER_BASE_INDEX_GEOMETRY : Latte::SAMPLER_BASE_INDEX_PIXEL)].WORD0.getRawValue() : 0;
+		*(uint32*)at(shader->uniform.loc_texSwizzle[u]) = d3d_uniform_swizzle(view != nullptr, view ? (uint32)view->format : 0, word4, hasSampler, w0);
 	}
 	for (sint32 b = 0; b < LATTE_NUM_MAX_UNIFORM_BUFFERS; b++)
 		if (shader->uniform.loc_ubBase[b] >= 0)
@@ -465,8 +460,7 @@ void RendererD3D12::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	state.depth_format = m_rasterKill || !m_fbo->dsv.ptr ? DXGI_FORMAT_UNKNOWN : m_fbo->dsFormat;
 
 	m_verticesPerInstance = count;
-	m_drawBase[0] = (sint32)baseVertex;
-	m_drawBase[1] = (sint32)baseInstance;
+	d3d_uniform_draw_base(m_drawBase, baseVertex, baseInstance);
 	LatteStreamout_PrepareDrawcall(count, instanceCount);
 
 	// indices: converted by the core into the index heap, where the GPU

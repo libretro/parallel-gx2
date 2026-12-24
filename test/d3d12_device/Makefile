@@ -21,12 +21,14 @@ UNITS := d3d12_device_test.c d3d12_buffer_test.c d3d12_state_test.c d3d12_textur
 	$(D12)/d3d12_bind.c $(D12)/d3d12_device.c $(D12)/d3d12_copy.c $(SRC)/Cafe/HW/Latte/Renderer/dxgi_copy.c \
 	$(D12)/d3d12_present.c $(D12)/d3d12_texture.c $(SRC)/Cafe/HW/Latte/Renderer/dxgi_format.c \
 	$(D12)/d3d12_buffer.c $(D12)/d3d12_state.c $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.c \
-	$(SRC)/Cafe/HW/Latte/Renderer/granule_heap.c
+	$(SRC)/Cafe/HW/Latte/Renderer/granule_heap.c $(SRC)/Cafe/HW/Latte/Renderer/d3d_uniforms.c \
+	$(SRC)/Cafe/HW/Latte/Renderer/latte_format.c
 
 d3d12_device_test.exe: $(UNITS) $(RSLC) $(D12)/d3d12_device.h $(D12)/d3d12_present.h $(D12)/d3d12_buffer.h \
 	$(D12)/d3d12_state.h $(SRC)/Cafe/HW/Latte/Renderer/D3D11/d3d11_state.h $(SRC)/Cafe/HW/Latte/Renderer/granule_heap.h \
 	$(D12)/d3d12_texture.h $(SRC)/Cafe/HW/Latte/Renderer/dxgi_format.h $(D12)/d3d12_copy.h $(D12)/d3d12_bind.h \
-	$(SRC)/Cafe/HW/Latte/Renderer/dxgi_copy.h $(D12)/d3d12_motion.h $(SRC)/Cafe/HW/Latte/Renderer/glsl_motion.h
+	$(SRC)/Cafe/HW/Latte/Renderer/dxgi_copy.h $(D12)/d3d12_motion.h $(SRC)/Cafe/HW/Latte/Renderer/glsl_motion.h \
+	$(SRC)/Cafe/HW/Latte/Renderer/d3d_uniforms.h
 	for f in $(UNITS); do $(CC) $(C89_FLAGS) $(FLAGS) -c $$f -o $$(basename $$f .c).o || exit 1; done
 	for f in $(RSLC); do $(CC) $(FLAGS) -DRSLC_EXTENDED -DRSLC_NO_TEXT -c $$f -o $$(basename $$f .c).o || exit 1; done
 	$(CC) -static -o $@ *.o -luuid -lm

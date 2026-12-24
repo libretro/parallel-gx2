@@ -1399,6 +1399,8 @@ src/Cafe/OS/libs/nfc/nfc_tag_v0.c v0_gather
 src/Cafe/OS/libs/nfc/nfc_tag_v0.c v0_tlv_length
 src/Cafe/OS/libs/nfc/nfc_tag_v0.c v0_scan
 src/Cafe/OS/libs/nfc/nfc_tag_v0.c nfc_tag_v0_valid
+src/Cafe/HW/Latte/Renderer/d3d_uniforms.c d3d_uniform_swizzle
+src/Cafe/HW/Latte/Renderer/d3d_uniforms.c d3d_uniform_draw_base
 src/Cafe/OS/libs/nfc/nfc_tag_v0.c nfc_tag_v0_parse
 src/Cafe/OS/libs/nfc/nfc_tag_v0.c nfc_tag_v0_locked_area
 src/Cafe/OS/libs/nfc/nfc_tag_v0.c nfc_tag_v0_payload

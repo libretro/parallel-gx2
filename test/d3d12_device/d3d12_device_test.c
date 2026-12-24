@@ -17,6 +17,10 @@
  *    corners too: clip space's y up drawn at the top unturned (the
  *    renderer's viewport is Vulkan's), the colour read from the vertex
  *    stage's b0, a view of the upload ring;
+ *  - the vertex and instance ids a draw's points read as the decompiler's
+ *    Direct3D dialect reads them (D3D_UNIFORM_IDS) with uf_drawBase as the
+ *    renderers fill it (d3d_uniform_draw_base): Vulkan's, counted from the
+ *    draw's first vertex or base vertex and first instance, indexed or not;
  *  - the frontend: frames drawn into a ring of textures, published in the
  *    state asked for with the value of the submit that drew them, handed
  *    over only by the frontend's thread and only where new, also with the
@@ -41,6 +45,7 @@
 
 #include "Cafe/HW/Latte/Renderer/D3D12/d3d12_device.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/d3d12_present.h"
+#include "Cafe/HW/Latte/Renderer/d3d_uniforms.h"
 
 int d3d12_buffer_tests(ID3D12Device *dev, d3d12_device *d, void (*draw)(void));
 int d3d12_state_tests(d3d12_device *d);
@@ -336,6 +341,7 @@ static const char s_gs[] =
    "   EndPrimitive();\n"
    "}\n";
 
+static D3D12_PRIMITIVE_TOPOLOGY_TYPE s_topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 static ID3D12PipelineState *pipeline_gs(const d3d12_shader *vs, const d3d12_shader *gs, const d3d12_shader *ps);
 static ID3D12PipelineState *pipeline(const d3d12_shader *vs, const d3d12_shader *ps)
 {
@@ -370,7 +376,7 @@ static ID3D12PipelineState *pipeline_gs(const d3d12_shader *vs, const d3d12_shad
    p.RasterizerState.DepthClipEnable = TRUE;
    p.InputLayout.pInputElementDescs = &el;
    p.InputLayout.NumElements = 1;
-   p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+   p.PrimitiveTopologyType = s_topology;
    p.NumRenderTargets = 1;
    p.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
    p.SampleDesc.Count = 1;
@@ -498,6 +504,138 @@ static void test_shaders(void)
    }
    d3d12_slot_free(s_d, D3D12_HEAP_RTV, slot);
    d3d12_texture_free(s_d, &rt);
+}
+
+/* A point per vertex at the pixel of its ids, across and down, of their
+ * values: the ids as the decompiler's Direct3D dialect reads them */
+static const char s_vs_ids[] =
+   "#version 450\n"
+   "layout(location = 0) in vec2 pos;\n"
+   "layout(location = 0) out vec4 v_colour;\n"
+   "layout(binding = 0, std140) uniform Vars { ivec2 uf_drawBase; };\n"
+   D3D_UNIFORM_IDS
+   "void main()\n"
+   "{\n"
+   "   gl_Position = vec4((float(gl_VertexID) + 0.5) / 4.0 - 1.0 + pos.x,\n"
+   "      1.0 - (float(gl_InstanceID) + 0.5) / 4.0 + pos.y, 0.5, 1.0);\n"
+   "   v_colour = vec4(float(gl_VertexID) / 255.0, float(gl_InstanceID) / 255.0, 1.0, 1.0);\n"
+   "}\n";
+
+/* @instances of the points of @count vertices from @first_vertex (indexed:
+ * of @count indices from @index over base vertex @first_vertex) and from
+ * @first_instance, uf_drawBase filled for them: every pixel the ids
+ * Vulkan's would be put on of their values, none other drawn */
+static int ids_drawn(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t slot, const uint16_t *index,
+      uint32_t count, uint32_t instances, uint32_t first_vertex, uint32_t first_instance)
+{
+   static const float black[4] = { 0.f, 0.f, 0.f, 0.f };
+   unsigned char px[8 * 8 * 4], want[8 * 8 * 4];
+   D3D12_CPU_DESCRIPTOR_HANDLE rtv = d3d12_slot_cpu(s_d, D3D12_HEAP_RTV, slot);
+   ID3D12GraphicsCommandList *l;
+   D3D12_VERTEX_BUFFER_VIEW vbv;
+   D3D12_INDEX_BUFFER_VIEW ibv;
+   D3D12_VIEWPORT vp;
+   D3D12_RECT sc;
+   d3d12_upload vb, cb, ib;
+   uint32_t v, i;
+   int32_t base[2];
+   memset(want, 0, sizeof(want));
+   for (i = 0; i < instances; i++)
+      for (v = 0; v < count; v++)
+      {
+         const uint32_t x = (index ? index[v] : v) + first_vertex, y = i + first_instance;
+         want[y * 32 + x * 4] = (unsigned char)x;
+         want[y * 32 + x * 4 + 1] = (unsigned char)y;
+         want[y * 32 + x * 4 + 2] = 255;
+         want[y * 32 + x * 4 + 3] = 255;
+      }
+   ID3D12Device_CreateRenderTargetView(s_dev, rt->resource, NULL, rtv);
+   d3d12_texture_transition(s_d, rt, 0, 0, 0, 0, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   l = d3d12_device_list(s_d);
+   if (!d3d12_upload_alloc(s_d, 16 * 8, 16, &vb) || !d3d12_upload_alloc(s_d, 256, 256, &cb)
+         || !d3d12_upload_alloc(s_d, 16, 16, &ib))
+      return 0;
+   memset(vb.cpu, 0, 16 * 8);
+   memset(cb.cpu, 0, 256);
+   d3d_uniform_draw_base(base, first_vertex, first_instance);
+   memcpy(cb.cpu, base, sizeof(base));
+   if (index)
+      memcpy(ib.cpu, index, count * sizeof(*index));
+   ID3D12GraphicsCommandList_ClearRenderTargetView(l, rtv, black, 0, NULL);
+   ID3D12GraphicsCommandList_SetGraphicsRootSignature(l, d3d12_device_root_signature(s_d));
+   ID3D12GraphicsCommandList_SetPipelineState(l, pso);
+   ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(l, D3D12_ROOT_CBV + D3D12_STAGE_VERTEX, cb.gpu);
+   vbv.BufferLocation = vb.gpu;
+   vbv.SizeInBytes = 16 * 8;
+   vbv.StrideInBytes = 8;
+   ID3D12GraphicsCommandList_IASetVertexBuffers(l, 0, 1, &vbv);
+   ID3D12GraphicsCommandList_IASetPrimitiveTopology(l, D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
+   vp.TopLeftX = vp.TopLeftY = 0.f;
+   vp.Width = vp.Height = 8.f;
+   vp.MinDepth = 0.f;
+   vp.MaxDepth = 1.f;
+   sc.left = sc.top = 0;
+   sc.right = sc.bottom = 8;
+   ID3D12GraphicsCommandList_RSSetViewports(l, 1, &vp);
+   ID3D12GraphicsCommandList_RSSetScissorRects(l, 1, &sc);
+   ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, &rtv, FALSE, NULL);
+   if (index)
+   {
+      ibv.BufferLocation = ib.gpu;
+      ibv.SizeInBytes = 16;
+      ibv.Format = DXGI_FORMAT_R16_UINT;
+      ID3D12GraphicsCommandList_IASetIndexBuffer(l, &ibv);
+      ID3D12GraphicsCommandList_DrawIndexedInstanced(l, count, instances, 0, (INT)first_vertex, first_instance);
+   }
+   else
+      ID3D12GraphicsCommandList_DrawInstanced(l, count, instances, first_vertex, first_instance);
+   if (!read_back(rt, px))
+      return 0;
+   for (i = 0; i < sizeof(px); i += 4)
+      if (memcmp(px + i, want + i, 4))
+      {
+         printf("d3d12: ids: pixel %u, %u is %u %u %u, not %u %u %u\n", (i / 4) % 8, i / 32,
+               px[i], px[i + 1], px[i + 2], want[i], want[i + 1], want[i + 2]);
+         return 0;
+      }
+   return 1;
+}
+
+static void test_draw_base(void)
+{
+   static const uint16_t indices[2] = { 2, 0 };
+   d3d12_shader_scratch sc;
+   d3d12_shader vs;
+   d3d12_texture rt;
+   ID3D12PipelineState *pso;
+   char err[512];
+   uint32_t slot;
+   memset(&sc, 0, sizeof(sc));
+   CHECK(d3d12_shader_make(&vs, D3D12_STAGE_VERTEX, s_vs_ids, sizeof(s_vs_ids) - 1, &sc, err, sizeof(err)));
+   d3d12_shader_scratch_free(&sc);
+   if (!vs.code)
+   {
+      printf("d3d12: the ids' vertex stage: %s\n", err);
+      return;
+   }
+   s_topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT;
+   pso = pipeline(&vs, &s_ps_dxil);
+   s_topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+   CHECK(pso != NULL);
+   if (pso)
+   {
+      CHECK(d3d12_texture_make(s_d, &rt, D3D12_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, 1,
+            D3D12_TEXTURE_TARGET | D3D12_TEXTURE_TYPED));
+      slot = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
+      CHECK(ids_drawn(pso, &rt, slot, NULL, 3, 2, 0, 0));
+      CHECK(ids_drawn(pso, &rt, slot, NULL, 3, 2, 5, 3));
+      CHECK(ids_drawn(pso, &rt, slot, indices, 2, 2, 3, 6));
+      printf("d3d12: ids drawn from vertex 5 and instance 3, indexed from base vertex 3\n");
+      d3d12_slot_free(s_d, D3D12_HEAP_RTV, slot);
+      d3d12_texture_free(s_d, &rt);
+      ID3D12PipelineState_Release(pso);
+   }
+   d3d12_shader_free(&vs);
 }
 
 /* draw_top's triangle in an 8 x 8 target, for the occlusion query check */
@@ -713,6 +851,8 @@ int main(void)
       test_slots();
       test_release();
       test_shaders();
+      if (s_pso)
+         test_draw_base();
       test_present();
       s_failures += d3d12_buffer_tests(s_dev, s_d, s_pso ? query_draw : NULL);
       s_failures += d3d12_state_tests(s_d);

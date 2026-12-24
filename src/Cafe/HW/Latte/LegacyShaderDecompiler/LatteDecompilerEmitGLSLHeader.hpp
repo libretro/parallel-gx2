@@ -331,8 +331,7 @@ namespace LatteDecompiler
 			if (LatteDecompiler_UsesDrawBase(decompilerContext))
 			{
 				// Direct3D's ids count from the draw's first vertex and instance
-				src->add("#define gl_VertexID (gl_VertexIndex + uf_drawBase.x)" _CRLF);
-				src->add("#define gl_InstanceID (gl_InstanceIndex + uf_drawBase.y)" _CRLF);
+				src->add(D3D_UNIFORM_IDS);
 			}
 			else
 			{

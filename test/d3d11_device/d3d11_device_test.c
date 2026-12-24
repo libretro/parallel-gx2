@@ -13,6 +13,10 @@
  *    the runtime takes; every vertex format an input layout, at the odd
  *    offsets Latte's attributes have; the front face as culling finds it;
  *    clip space's y up (Cemu's, OpenGL's) drawn at the top unturned;
+ *  - the vertex and instance ids a draw's points read as the decompiler's
+ *    Direct3D dialect reads them (D3D_UNIFORM_IDS) with uf_drawBase as the
+ *    renderers fill it (d3d_uniform_draw_base): Vulkan's, counted from the
+ *    draw's first vertex or base vertex and first instance, indexed or not;
  *  - the host formats (latte_format.c) under the device's capabilities
  *    (d3d11_format_caps): every surface format's choice has a DXGI format,
  *    under every capability Direct3D can have or lack, and is made;
@@ -40,6 +44,7 @@
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_state.h"
 #include "Cafe/HW/Latte/Renderer/latte_format.h"
 #include "Cafe/HW/Latte/Renderer/D3D11/d3d11_copy.h"
+#include "Cafe/HW/Latte/Renderer/d3d_uniforms.h"
 
 static int s_failures;
 #define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
@@ -713,6 +718,132 @@ static void test_up_and_winding(void)
    d3d11_shader_free(&ps);
 }
 
+/* A point per vertex at the pixel of its ids, across and down, of their
+ * values: the ids as the decompiler's Direct3D dialect reads them */
+static const char s_vs_ids[] =
+   "#version 450\n"
+   "layout(location = 0) in vec2 pos;\n"
+   "layout(location = 0) out vec4 v_colour;\n"
+   "layout(binding = 0, std140) uniform Vars { ivec2 uf_drawBase; };\n"
+   D3D_UNIFORM_IDS
+   "void main()\n"
+   "{\n"
+   "   gl_Position = vec4((float(gl_VertexID) + 0.5) / 4.0 - 1.0 + pos.x,\n"
+   "      1.0 - (float(gl_InstanceID) + 0.5) / 4.0 + pos.y, 0.5, 1.0);\n"
+   "   v_colour = vec4(float(gl_VertexID) / 255.0, float(gl_InstanceID) / 255.0, 1.0, 1.0);\n"
+   "}\n";
+
+/* @instances of the points of @count vertices from @first_vertex (indexed:
+ * of @count indices from @index over base vertex @first_vertex) and from
+ * @first_instance, uf_drawBase filled for them: every pixel the ids
+ * Vulkan's would be put on of their values, none other drawn */
+static int ids_drawn(const d3d11_shader *vs, const d3d11_shader *ps, const uint16_t *index,
+      uint32_t count, uint32_t instances, uint32_t first_vertex, uint32_t first_instance)
+{
+   static const float zero[32] = { 0.f };
+   static const float black[4] = { 0.f, 0.f, 0.f, 0.f };
+   unsigned char px[8 * 8 * 4], want[8 * 8 * 4];
+   D3D11_INPUT_ELEMENT_DESC el;
+   ID3D11Buffer *vb = NULL, *cb = NULL, *ib = NULL;
+   uint32_t vb_off = 0, cb_off = 0, ib_off = 0, v, i;
+   UINT stride = 8, first, num = 16;
+   ID3D11DeviceContext1 *c = d3d11_device_context(s_d);
+   d3d11_texture rt;
+   ID3D11RenderTargetView *rtv;
+   D3D11_VIEWPORT vp;
+   D3D11_RECT r;
+   D3D11_RASTERIZER_DESC rd;
+   int32_t base[4];
+   int ok = 1;
+   memset(want, 0, sizeof(want));
+   for (i = 0; i < instances; i++)
+      for (v = 0; v < count; v++)
+      {
+         const uint32_t x = (index ? index[v] : v) + first_vertex, y = i + first_instance;
+         want[y * 32 + x * 4] = (unsigned char)x;
+         want[y * 32 + x * 4 + 1] = (unsigned char)y;
+         want[y * 32 + x * 4 + 2] = 255;
+         want[y * 32 + x * 4 + 3] = 255;
+      }
+   memset(&el, 0, sizeof(el));
+   el.SemanticName = "TEXCOORD";
+   el.Format = DXGI_FORMAT_R32G32_FLOAT;
+   memset(base, 0, sizeof(base));
+   d3d_uniform_draw_base(base, first_vertex, first_instance);
+   if (!d3d11_texture_make(s_d, &rt, D3D11_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, 1, 1))
+      return 0;
+   rtv = d3d11_texture_rtv(s_d, &rt, 0, 0, 1);
+   ID3D11DeviceContext1_ClearRenderTargetView(c, rtv, black);
+   if (!d3d11_ring_write(s_d, D3D11_RING_GEOMETRY, zero, sizeof(zero), 4, &vb, &vb_off)
+         || !d3d11_ring_write(s_d, D3D11_RING_CONSTANTS, base, sizeof(base), 256, &cb, &cb_off)
+         || (index && !d3d11_ring_write(s_d, D3D11_RING_GEOMETRY, index, count * sizeof(*index), 4, &ib, &ib_off)))
+   {
+      d3d11_texture_free(&rt);
+      return 0;
+   }
+   first = cb_off / 16;
+   ID3D11DeviceContext1_IASetInputLayout(c, d3d11_input_layout(s_d, vs, &el, 1));
+   ID3D11DeviceContext1_IASetPrimitiveTopology(c, D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
+   ID3D11DeviceContext1_IASetVertexBuffers(c, 0, 1, &vb, &stride, &vb_off);
+   ID3D11DeviceContext1_VSSetShader(c, (ID3D11VertexShader *)vs->shader, NULL, 0);
+   ID3D11DeviceContext1_GSSetShader(c, NULL, NULL, 0);
+   ID3D11DeviceContext1_PSSetShader(c, (ID3D11PixelShader *)ps->shader, NULL, 0);
+   ID3D11DeviceContext1_VSSetConstantBuffers1(c, 0, 1, &cb, &first, &num);
+   memset(&rd, 0, sizeof(rd));
+   rd.FillMode = D3D11_FILL_SOLID;
+   rd.CullMode = D3D11_CULL_NONE;
+   rd.DepthClipEnable = TRUE;
+   ID3D11DeviceContext1_RSSetState(c, d3d11_raster(s_d, &rd));
+   vp.TopLeftX = vp.TopLeftY = 0.f;
+   vp.Width = vp.Height = 8.f;
+   vp.MinDepth = 0.f;
+   vp.MaxDepth = 1.f;
+   ID3D11DeviceContext1_RSSetViewports(c, 1, &vp);
+   r.left = r.top = 0;
+   r.right = r.bottom = 8;
+   ID3D11DeviceContext1_RSSetScissorRects(c, 1, &r);
+   ID3D11DeviceContext1_OMSetRenderTargets(c, 1, &rtv, NULL);
+   if (index)
+   {
+      ID3D11DeviceContext1_IASetIndexBuffer(c, ib, DXGI_FORMAT_R16_UINT, ib_off);
+      ID3D11DeviceContext1_DrawIndexedInstanced(c, count, instances, 0, (INT)first_vertex, first_instance);
+   }
+   else
+      ID3D11DeviceContext1_DrawInstanced(c, count, instances, first_vertex, first_instance);
+   ID3D11DeviceContext1_OMSetRenderTargets(c, 0, NULL, NULL);
+   if (!read_back(&rt, 8, 8, 32, 8, px))
+      ok = 0;
+   for (i = 0; ok && i < sizeof(px); i += 4)
+      if (memcmp(px + i, want + i, 4))
+      {
+         printf("d3d11: ids: pixel %u, %u is %u %u %u, not %u %u %u\n", (i / 4) % 8, i / 32,
+               px[i], px[i + 1], px[i + 2], want[i], want[i + 1], want[i + 2]);
+         ok = 0;
+      }
+   d3d11_texture_free(&rt);
+   return ok;
+}
+
+static void test_draw_base(void)
+{
+   static const uint16_t indices[2] = { 2, 0 };
+   d3d11_shader vs, ps;
+   char err[256];
+   if (!d3d11_shader_make(s_d, &vs, D3D11_STAGE_VERTEX, false, s_vs_ids, sizeof(s_vs_ids) - 1, err, sizeof(err))
+         || !d3d11_shader_make(s_d, &ps, D3D11_STAGE_PIXEL, false, s_ps, sizeof(s_ps) - 1, err, sizeof(err)))
+   {
+      printf("FAIL: rslc: %s\n", err);
+      s_failures++;
+      return;
+   }
+   CHECK(ids_drawn(&vs, &ps, NULL, 3, 2, 0, 0));
+   CHECK(ids_drawn(&vs, &ps, NULL, 3, 2, 5, 3));
+   CHECK(ids_drawn(&vs, &ps, indices, 2, 2, 3, 6));
+   printf("d3d11: ids drawn from vertex 5 and instance 3, indexed from base vertex 3\n");
+   d3d11_shader_free(&vs);
+   d3d11_shader_free(&ps);
+}
+
 /* ------------------------------------------------------------------ */
 /* Host formats                                                        */
 /* ------------------------------------------------------------------ */
@@ -1295,6 +1426,7 @@ int main(void)
       test_state_objects();
       test_vertex_formats();
       test_up_and_winding();
+      test_draw_base();
       test_latte_formats();
       test_copies();
       s_failures += d3d11_present_tests(s_dev, s_ctx, s_d);

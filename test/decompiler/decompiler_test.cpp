@@ -35,6 +35,8 @@
 #include <gfx/shaders/rslc.h>
 #include "Cafe/HW/Latte/Renderer/glsl_motion.h"
 #include "Cafe/HW/Latte/Renderer/points_gs.h"
+#include "Cafe/HW/Latte/Renderer/d3d_uniforms.h"
+#include "Cafe/HW/Latte/Renderer/latte_format.h"
 
 #include <cmath>
 #include <cstdio>
@@ -2234,10 +2236,11 @@ static void WriteUniformBuffers(const Context& c, const Decompiled& d, VkDescrip
 
 // cw: the triangle's front face clockwise (so drawn as a back face);
 // depth: into the depth target too, its values after the pixels'
-// a sampler every unit is drawn with in place of its texture's, and the
-// clamp bits (12 to 17) the swizzle word gets with it
+// a sampler every unit is drawn with in place of its texture's, and its
+// clamp across and down (SQ_TEX_SAMPLER_WORD0) the swizzle word gets with
+// it as the Direct3D renderers fill it (d3d_uniform_swizzle)
 static VkSampler s_samplerOverride;
-static uint32 s_swizzleClamp;
+static uint32 s_samplerWord0;
 // a vertex and geometry stage a pixel shader is drawn with in place of the
 // target's vertex stage (Direct3D's points)
 static VkShaderModule s_drawVS, s_drawGS;
@@ -2619,13 +2622,13 @@ static int SwizzleDiffers(const Context& c, const Case& k, std::mt19937& rng)
 		// reads red's alone), the others any of the eight or their own
 		static uint32 s_step[3];
 		const int kind = inView.shadow[u] ? 1 : ((inView.intTex >> u) & 1) ? 2 : 0;
-		uint32 sel[4], word = 0;
+		uint32 sel[4], word4 = 0;
 		for (int ch = 0; ch < 4; ch++)
 		{
 			sel[ch] = ch == 0 ? s_step[kind]++ % 8 : (rng() & 1) ? (uint32)ch : rng() % 8;
-			word |= sel[ch] << (3 * ch);
+			word4 |= sel[ch] << (16 + 3 * ch); // SQ_TEX_RESOURCE_WORD4's DST_SEL
 		}
-		word |= s_swizzleClamp;
+		const uint32 word = d3d_uniform_swizzle(1, LATTE_FMT_R8_G8_B8_A8_UNORM, word4, s_samplerOverride != VK_NULL_HANDLE, s_samplerWord0);
 		std::memcpy(uB + inShader.offsets.offset_texSwizzle[u] / 4, &word, 4);
 		const Context::Texture& t = inView.shadow[u] ? c.depth[k.p.texKind[u]] : c.tex[k.p.texKind[u]];
 		VkImageViewCreateInfo vi = t.viewInfo;
@@ -2889,7 +2892,7 @@ static void SwizzleDirected(const Context& c)
 	for (int v = 0; v < 7; v++)
 	{
 		s_samplerOverride = v >= 4 ? clampers[v - 4] : VK_NULL_HANDLE;
-		s_swizzleClamp = v >= 4 ? (uint32)((v - 4) << 12 | ((v - 3) % 3) << 15) : 0;
+		s_samplerWord0 = v >= 4 ? (uint32)((v - 4) | ((v - 3) % 3) << 3) : 0;
 		for (int r = 0; r < 16; r++)
 		{
 			Case k{};
@@ -2949,7 +2952,7 @@ static void SwizzleDirected(const Context& c)
 		}
 	}
 	s_samplerOverride = VK_NULL_HANDLE;
-	s_swizzleClamp = 0;
+	s_samplerWord0 = 0;
 	for (VkSampler z : clampers)
 		vkDestroySampler(c.device, z, nullptr);
 	std::printf("decompiler: %d directed reads drawn with the swizzle in the shader, %d differing\n", drawn, s_swizzleDiffering - differingBefore);
