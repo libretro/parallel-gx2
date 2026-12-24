@@ -50,6 +50,7 @@ endif
 # The core
 # ----------------------------------------------------------------------------
 CORE_SOURCES_C := \
+	$(CORE_DIR)/src/libretro/nfc_bridge.c \
 	$(CORE_DIR)/src/Cafe/Filesystem/FST/key_cache.c \
 	$(CORE_DIR)/src/util/helpers/rcu_cell.c \
 	$(CORE_DIR)/src/util/helpers/mapped_file.c \

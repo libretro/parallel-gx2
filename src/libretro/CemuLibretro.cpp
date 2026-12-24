@@ -12,6 +12,8 @@
 #include <cstring>
 #include <cstdarg>
 #include "libretro.h"
+#include "nfc_bridge.h"
+#include "Cafe/OS/libs/nn_nfp/nn_nfp.h"
 
 #include "config/CemuConfig.h"
 #include "Cafe/Account/Account.h"
@@ -6161,9 +6163,42 @@ static void libretro_stop_system_services()
 	libretro_stop_service("IOSU modules", &CafeSystem::ShutdownIOSUModules);
 }
 
+// The frontend's NFC reader (nfc_bridge.h): asked for once a content, as
+// version 1 - the tags a Wii U reads are Type 2, which need none of
+// version 2's keys
+static struct retro_nfc_interface s_nfc_interface;
+static bool s_nfc_asked;
+static const nfc_bridge_title_t s_nfc_title = { nnNfp_wantsTag, nnNfp_touchNfcTag, nnNfp_takeWrittenTag };
+
+static void libretro_nfc_run()
+{
+	unsigned events;
+	if (!s_nfc_asked)
+	{
+		s_nfc_asked = true;
+		s_nfc_interface = {};
+		s_nfc_interface.interface_version = 1;
+		if (!environ_cb || !environ_cb(RETRO_ENVIRONMENT_GET_NFC_INTERFACE, &s_nfc_interface))
+			s_nfc_interface = {};
+	}
+	events = nfc_bridge_run(&s_nfc_interface, &s_nfc_title);
+	if (events & NFC_BRIDGE_TOUCHED)
+		libretro_log(RETRO_LOG_INFO, "NFC: the tag on the reader was touched to the title\n");
+	if (events & NFC_BRIDGE_STORED)
+		libretro_log(RETRO_LOG_INFO, "NFC: what the title wrote to the tag went to the frontend\n");
+	if (events & NFC_BRIDGE_REFUSED)
+		libretro_show_message(RETRO_LOG_WARN, 3000, "The NFC tag is not an amiibo.");
+	if (events & NFC_BRIDGE_LOST)
+		libretro_show_message(RETRO_LOG_WARN, 3000, "The amiibo left the reader before it was written.");
+}
+
 RETRO_API void retro_unload_game()
 {
 	libretro_set_motion(false);
+	// The next content asks for the NFC reader afresh, and a tag still on
+	// it is new to its title
+	s_nfc_asked = false;
+	nfc_bridge_reset();
 	// The next content takes the output size afresh from the option.
 	s_out_size_taken = false;
 	// The frontend drops the views map when content unloads; the next content
@@ -7523,6 +7558,8 @@ RETRO_API void retro_run()
 	H264::FrameTick();
 	// the upscaler's request, for the frames drawn from here (upscaler.h)
 	upscaler_poll();
+	// a tag on the frontend's NFC reader, to the title and back
+	libretro_nfc_run();
 	// Cemu's notifications, the error viewer's text among them, from whatever
 	// thread they came from, to the frontend's messages here on its own
 	LatteOverlay_takeNotifications([](const char* text, sint32 durationMs) {

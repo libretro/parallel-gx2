@@ -1659,6 +1659,13 @@ src/Cafe/OS/libs/nn_ec/nn_ec.cpp nnEcExport___ct__Q3_2nn2ec5MoneyFPCcN21
 src/Cafe/OS/libs/nn_ec/nn_ec.cpp GetModule
 src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfpLock
 src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfpUnlock
+src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nfpSetDetecting
+src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfp_wantsTag
+src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfp_touchNfcTag
+src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfp_takeWrittenTag
+src/libretro/nfc_bridge.c nfc_bridge_run
+src/libretro/nfc_bridge.c nfc_bridge_reset
+src/libretro/CemuLibretro.cpp libretro_nfc_run
 src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfpExport_SetActivateEvent
 src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfpExport_SetDeactivateEvent
 src/Cafe/OS/libs/nn_nfp/nn_nfp.cpp nnNfpExport_Initialize

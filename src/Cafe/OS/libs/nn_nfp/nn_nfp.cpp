@@ -199,6 +199,15 @@ struct
 
 bool nnNfp_writeCurrentAmiibo();
 
+// isDetecting as the host's side reads it, with no lock
+static retro_atomic_int_t s_nfpDetecting;
+
+static void nfpSetDetecting(bool detecting)
+{
+	nfp_data.isDetecting = detecting;
+	retro_atomic_store_release_int(&s_nfpDetecting, detecting ? 1 : 0);
+}
+
 #include "AmiiboCrypto.h"
 
 void nnNfpExport_SetActivateEvent(PPCInterpreter_t* hCPU)
@@ -236,7 +245,7 @@ void nnNfpExport_SetDeactivateEvent(PPCInterpreter_t* hCPU)
 void nnNfpExport_Initialize(PPCInterpreter_t* hCPU)
 {
 	nfp_data.nfpIsInitialized = true;
-	nfp_data.isDetecting = false;
+	nfpSetDetecting(false);
 	nfp_data.hasActiveAmiibo = false;
 	nfp_data.hasOpenApplicationArea = false;
 	nfp_data.activateEvent = MPTR_NULL;
@@ -248,7 +257,7 @@ void nnNfpExport_StartDetection(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::NN_NFP, "StartDetection()");
 	nnNfpLock();
-	nfp_data.isDetecting = true;
+	nfpSetDetecting(true);
 	nnNfpUnlock();
 	osLib_returnFromFunction(hCPU, BUILD_NN_RESULT(NN_RESULT_LEVEL_SUCCESS, NN_RESULT_MODULE_NN_NFP, 0));
 }
@@ -257,7 +266,7 @@ void nnNfpExport_StopDetection(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::NN_NFP, "StopDetection()");
 	nnNfpLock();
-	nfp_data.isDetecting = false;
+	nfpSetDetecting(false);
 	nnNfpUnlock();
 	osLib_returnFromFunction(hCPU, BUILD_NN_RESULT(NN_RESULT_LEVEL_SUCCESS, NN_RESULT_MODULE_NN_NFP, 0));
 }
@@ -311,7 +320,7 @@ void nnNfpExport_Mount(PPCInterpreter_t* hCPU)
 	}
 	nfp_data.isMounted = true;
 	nfp_data.isReadOnly = false;
-	nfp_data.isDetecting = false;
+	nfpSetDetecting(false);
 	nnNfpUnlock();
 	osLib_returnFromFunction(hCPU, BUILD_NN_RESULT(NN_RESULT_LEVEL_SUCCESS, NN_RESULT_MODULE_NN_NFP, 0));
 }
@@ -335,7 +344,7 @@ void nnNfpExport_MountRom(PPCInterpreter_t* hCPU)
 	}
 	nfp_data.isMounted = true;
 	nfp_data.isReadOnly = true;
-	nfp_data.isDetecting = false;
+	nfpSetDetecting(false);
 	nnNfpUnlock();
 	osLib_returnFromFunction(hCPU, BUILD_NN_RESULT(NN_RESULT_LEVEL_SUCCESS, NN_RESULT_MODULE_NN_NFP, 0));
 }
@@ -755,6 +764,16 @@ static mailbox_t s_touchMailbox;
 static AmiiboRawNFCData s_touchedRaw;
 static uint8 s_touchedUid[7];
 static fs::path s_touchedPath;
+// the frontend's serial of that tag, 0 for one touched from a file
+static uint32 s_touchedSerial;
+// the same of the tag the title has, under its lock
+static uint32 s_activeSerial;
+
+// A tag of the frontend's the title wrote, waiting for the host's side:
+// only retro_run can reach the frontend's reader
+static mailbox_t s_writeMailbox;
+static AmiiboRawNFCData s_writtenRaw;
+static uint32 s_writtenSerial;
 
 static void nnNfp_takeTouchedTag()
 {
@@ -764,6 +783,7 @@ static void nnNfp_takeTouchedTag()
 	nfp_data.amiiboProcessedData.uidLength = 7;
 	memcpy(nfp_data.amiiboProcessedData.uid, s_touchedUid, 7);
 	nfp_data.amiiboPath = s_touchedPath;
+	s_activeSerial = s_touchedSerial;
 	mailbox_end_take(&s_touchMailbox);
 	amiiboDecrypt();
 }
@@ -784,21 +804,13 @@ bool nnNfp_isInitialized()
 #define NFC_ERROR_NO_ACCESS				(1)
 #define NFC_ERROR_INVALID_FILE_FORMAT	(2)
 
-bool nnNfp_touchNfcTagFromFile(const fs::path& filePath, uint32* nfcError)
+// Touches the tag of sizeof(AmiiboRawNFCData) octets at data to the title:
+// from the file at filePath, or the frontend's tag of that serial where
+// filePath is null
+static bool nnNfp_touchNfcTagData(const void* data, const fs::path* filePath, uint32 serial, uint32* nfcError)
 {
-	AmiiboRawNFCData rawData = { 0 };
-	MappedFile nfcData(filePath);
-	if (!nfcData.opened())
-	{
-		*nfcError = NFC_ERROR_NO_ACCESS;
-		return false;
-	}
-	if (nfcData.size() < sizeof(AmiiboRawNFCData))
-	{
-		*nfcError = NFC_ERROR_INVALID_FILE_FORMAT;
-		return false;
-	}
-	memcpy(&rawData, nfcData.data(), sizeof(AmiiboRawNFCData));
+	AmiiboRawNFCData rawData;
+	memcpy(&rawData, data, sizeof(AmiiboRawNFCData));
 
 	// verify if the file is a valid ntag215/amiibo file
 	if (rawData.dynamicLock[0] != 0x01 || rawData.dynamicLock[1] != 0x00 || rawData.dynamicLock[2] != 0x0F || rawData.dynamicLock[3] != 0xBD)
@@ -862,7 +874,11 @@ bool nnNfp_touchNfcTagFromFile(const fs::path& filePath, uint32* nfcError)
 	}
 	memcpy(&s_touchedRaw, &rawData, sizeof(AmiiboRawNFCData));
 	memcpy(s_touchedUid, serialNumber, 7);
-	s_touchedPath = filePath;
+	if (filePath)
+		s_touchedPath = *filePath;
+	else
+		s_touchedPath.clear();
+	s_touchedSerial = serial;
 	mailbox_end_put(&s_touchMailbox);
 	// signal activation event
 	nnNfp_unloadAmiibo();
@@ -873,7 +889,52 @@ bool nnNfp_touchNfcTagFromFile(const fs::path& filePath, uint32* nfcError)
 		MEMPTR<coreinit::OSEvent> osEvent(ev);
 		coreinit::OSSignalEvent(osEvent);
 	}
-	*nfcError = NFC_ERROR_NO_ACCESS;
+	*nfcError = NFC_ERROR_NONE;
+	return true;
+}
+
+bool nnNfp_touchNfcTagFromFile(const fs::path& filePath, uint32* nfcError)
+{
+	MappedFile nfcData(filePath);
+	if (!nfcData.opened())
+	{
+		*nfcError = NFC_ERROR_NO_ACCESS;
+		return false;
+	}
+	if (nfcData.size() < sizeof(AmiiboRawNFCData))
+	{
+		*nfcError = NFC_ERROR_INVALID_FILE_FORMAT;
+		return false;
+	}
+	return nnNfp_touchNfcTagData(nfcData.data(), &filePath, 0, nfcError);
+}
+
+// The host's side, for the frontend's NFC reader (nfc_bridge.h). None of
+// the three takes a lock.
+
+bool nnNfp_wantsTag()
+{
+	return retro_atomic_load_acquire_int(&s_nfpDetecting)
+		&& !nfp_data.hasActiveAmiibo.load(std::memory_order_acquire);
+}
+
+int nnNfp_touchNfcTag(const uint8* data, uint32 size, uint32 serial)
+{
+	uint32 nfcError = NFC_ERROR_NONE;
+	if (size < sizeof(AmiiboRawNFCData))
+		return -1;
+	if (nnNfp_touchNfcTagData(data, nullptr, serial, &nfcError))
+		return 1;
+	return nfcError == NFC_ERROR_INVALID_FILE_FORMAT ? -1 : 0;
+}
+
+bool nnNfp_takeWrittenTag(uint8* data, uint32* serial)
+{
+	if (!mailbox_begin_take(&s_writeMailbox))
+		return false;
+	memcpy(data, &s_writtenRaw, sizeof(AmiiboRawNFCData));
+	*serial = s_writtenSerial;
+	mailbox_end_take(&s_writeMailbox);
 	return true;
 }
 
@@ -890,6 +951,21 @@ bool nnNfp_writeCurrentAmiibo()
 	writeCounter++;
 	nfp_data.amiiboInternal.writeCounterLow = writeCounter & 0xFF;
 	nfp_data.amiiboInternal.writeCounterHigh = (writeCounter >> 8) & 0xFF;
+
+	// a tag of the frontend's: encrypted where the host's side takes it
+	// from, in the next retro_run. One not taken yet is replaced.
+	if (nfp_data.amiiboPath.empty())
+	{
+		const bool put = mailbox_begin_put(&s_writeMailbox);
+		if (put)
+		{
+			amiiboEncrypt(&s_writtenRaw);
+			s_writtenSerial = s_activeSerial;
+			mailbox_end_put(&s_writeMailbox);
+		}
+		nnNfpUnlock();
+		return put;
+	}
 
 	// open file for writing
 	FileStream* fs = FileStream::openFile2(nfp_data.amiiboPath, true);
@@ -1072,6 +1148,8 @@ namespace nn::nfp
 		{
 			coreinit::OSInitMutex(g_nfpMutex.GetPtr());
 			mailbox_init(&s_touchMailbox);
+			mailbox_init(&s_writeMailbox);
+			retro_atomic_int_init(&s_nfpDetecting, 0);
 			nnNfp_load(); // legacy interface, update these to use cafeExportRegister / cafeExportRegisterFunc
 
 			cafeExportRegisterFunc(nn::nfp::GetErrorCode, "nn_nfp", "GetErrorCode__Q2_2nn3nfpFRCQ2_2nn6Result", LogType::NN_NFP);
