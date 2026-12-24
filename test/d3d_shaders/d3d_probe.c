@@ -22,6 +22,8 @@
 
 #include <gfx/shaders/rslc.h>
 
+#include "Cafe/HW/Latte/Renderer/points_gs.h"
+
 #define MAX_ELEMENTS 40
 
 typedef HRESULT (WINAPI *pfn_create_factory)(REFIID, void **);
@@ -184,9 +186,10 @@ static unsigned char *read_file(const char *path, size_t *len)
 /* The vertex stage in front of every pixel stage                      */
 /* ------------------------------------------------------------------ */
 
-/* Every varying a pixel stage may read, by location as rslc links them:
- * written into @src, its length returned */
-#define VS_ALL_VARYINGS 16
+/* Every varying a pixel stage may read, by location as rslc links them
+ * (to POINTS_GS_LOCATION, the point coordinate's): written into @src, its
+ * length returned */
+#define VS_ALL_VARYINGS (POINTS_GS_LOCATION + 1)
 static size_t vs_all_source(char *src)
 {
    size_t n = 0;

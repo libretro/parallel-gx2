@@ -15,8 +15,8 @@ RSLC_FLAGS := -O1 -I$(LRC)/include -DRSLC_EXTENDED -DRSLC_NO_TEXT
 
 all: d3d_probe.exe
 
-d3d_probe.exe: d3d_probe.c $(RSLC_C)
-	$(CC) $(C89_FLAGS) -O1 -I$(LRC)/include -c -o d3d_probe.o d3d_probe.c
+d3d_probe.exe: d3d_probe.c $(RSLC_C) $(SRC)/Cafe/HW/Latte/Renderer/points_gs.h
+	$(CC) $(C89_FLAGS) -O1 -I$(SRC) -I$(LRC)/include -c -o d3d_probe.o d3d_probe.c
 	for f in $(RSLC_C); do $(CC) $(RSLC_FLAGS) -c -o $$(basename $$f .c).o $$f || exit 1; done
 	$(CC) -static -o $@ d3d_probe.o rslc_front.o rslc_ir.o rslc_dxbc.o rslc_dxil.o -ld3d11 -luuid -lm
 

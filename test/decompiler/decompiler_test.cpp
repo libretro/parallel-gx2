@@ -1224,9 +1224,10 @@ struct Decompiled
 
 // --- Direct3D: the same GLSL as SM 5.0 bytecode and SM 6.0 DXIL -------------
 
-// What rslc does not take for Direct3D yet: Direct3D has no point sprites,
-// and shader model 5 compares at level zero alone. Anything else refused is
-// a failure.
+// What rslc does not take for Direct3D: Direct3D has no point sprites (the
+// Vulkan dialect's; the renderers' draws them by a geometry stage), and
+// shader model 5 compares at level zero alone. Anything else refused is a
+// failure.
 static const char* const kD3DGaps[] = {
 	"only the SPIR-V destination takes gl_PointCoord",
 	"a compared lookup at a level other than a constant zero",
@@ -1237,6 +1238,9 @@ static int s_pointsD3D[2], s_pointsGap[2]; // Direct3D's points (PointsDiffers)
 // upscaler, as DXIL: made of each, or refused for want of locations only
 static int s_motionCompiled, s_motionNoRoom;
 static int s_d3dSwizzleCompiled[2], s_d3dSwizzleGap[2]; // the swizzle-in-shader decompiles
+// every stage decompiled again as the Direct3D renderers decompile it
+// (LatteShader.cpp: the dialect's every option) and compiled for both
+static int s_d3dFull[2], s_d3dFullGap[2];
 
 // Each stage compiled for Vulkan compiled for Direct3D as its renderer
 // would: the rounding mode left out (Direct3D rounds to nearest even), the
@@ -1263,6 +1267,10 @@ static void CompileD3D(const std::string& source, rslc_stage stage, int* compile
 				gap |= std::strstr(err, g) != nullptr;
 			// Vulkan's dialect samples integer textures; Direct3D's fetches them
 			gap |= (compiled == s_d3dCompiled || compiled == s_pointsD3D) && std::strstr(err, "a texture of integers sampled through a sampler") != nullptr;
+			// as the renderers decompile: no point sprites left, no texture
+			// of integers sampled
+			if (compiled == s_d3dFull && std::strstr(err, kD3DGaps[0]))
+				gap = false;
 			if (!gap)
 			{
 				std::printf("FAIL: %s: %s\n", k ? "DXIL" : "DXBC", err);
@@ -1402,6 +1410,13 @@ static int s_varsFirstChecked = 0;
 // Direct3D's points (pointsByGeometry): decompiled so
 static bool s_pointsByGeometry;
 
+struct VSCase;
+// @program decompiled as the Direct3D renderers decompile it (every option
+// of the dialect, LatteShader.cpp) and compiled as Direct3D 11's and 12's
+// bytecode: a pixel stage, or @k's vertex or geometry stage, the registers
+// as they are
+static void CompileAsD3D(const std::vector<uint32>& program, const VSCase* k, bool strictMul);
+
 static Decompiled Decompile(const std::vector<uint32>& program, bool direct, bool strictMul, bool rte, bool swizzleInShader = false,
 	bool ubFromCache = false)
 {
@@ -1478,6 +1493,8 @@ static Decompiled Decompile(const std::vector<uint32>& program, bool direct, boo
 		GiveSource(shader);
 	}
 	delete shader;
+	if (d.ok && !direct && !swizzleInShader && !ubFromCache && !s_pointsByGeometry)
+		CompileAsD3D(program, nullptr, strictMul);
 	return d;
 }
 
@@ -4585,7 +4602,57 @@ static Decompiled DecompileVertex(const std::vector<uint32>& program, bool direc
 		}
 	}
 	delete shader;
+	if (d.ok && !direct && !s_vertexIdsFromDrawStart)
+		CompileAsD3D(program, &k, k.strictMul);
 	return d;
+}
+
+static void CompileAsD3D(const std::vector<uint32>& program, const VSCase* k, bool strictMul)
+{
+	LatteDecompilerOptions options;
+	options.strictMul = strictMul;
+	options.directSPIRV = false;
+	options.spirvInstrinsics.hasRoundingModeRTEFloat32 = false;
+	options.textureSwizzleInShader = true;
+	options.uniformBuffersFromCache = true;
+	options.uniformVarsFirst = true;
+	options.vertexIdsFromDrawStart = true;
+	options.pointsByGeometry = true;
+	LatteDecompilerOutput_t out{};
+	rslc_stage stage = RSLC_STAGE_FRAGMENT;
+	if (!k)
+	{
+		options.usesGeometryShader = s_usesGS;
+		LatteDecompiler_DecompilePixelShader(0x1234, s_regs, (uint8*)program.data(), (uint32)program.size() * 4, options, &out);
+	}
+	else
+	{
+		options.usesGeometryShader = k->usesGS || k->gsCase;
+		options.useTFViaSSBO = true;
+		if (k->gsCase)
+		{
+			stage = RSLC_STAGE_GEOMETRY;
+			LatteDecompiler_DecompileGeometryShader(0x9abc, s_regs, (uint8*)program.data(), (uint32)program.size() * 4,
+				(uint8*)k->copyShader.data(), (uint32)k->copyShader.size() * 4, (uint32)k->gsIn, options, &out);
+		}
+		else
+		{
+			stage = RSLC_STAGE_VERTEX;
+			LatteDecompiler_DecompileVertexShader(0x5678, s_regs, (uint8*)program.data(), (uint32)program.size() * 4, &s_fetchShader, options, &out);
+		}
+	}
+	LatteDecompilerShader* shader = out.shader;
+	if (!shader->hasError)
+	{
+		CompileD3D(shader->shaderSource, stage, s_d3dFull, s_d3dFullGap);
+		GiveSource(shader);
+	}
+	else
+	{
+		std::printf("FAIL: decompiled as Direct3D's, not as Vulkan's: an error\n");
+		s_failures++;
+	}
+	delete shader;
 }
 
 // the vertex shader over the grid, the fragment shader given passing on
@@ -6343,7 +6410,7 @@ int main(int argc, char** argv)
 	}
 	(void)glslFailed;
 	(void)offsetsDiffer;
-	std::printf("decompiler: %d stages as Direct3D bytecode (%d not yet: point sprites, compared levels), %d as DXIL (%d not yet: those)\n",
+	std::printf("decompiler: %d stages of Vulkan's dialect as Direct3D bytecode (%d not: point sprites, compared levels), %d as DXIL (%d not: those, integer textures sampled)\n",
 		s_d3dCompiled[0], s_d3dGap[0], s_d3dCompiled[1], s_d3dGap[1]);
 	// most of what is compiled for Vulkan is compiled for Direct3D (what may
 	// fail is only what kD3DGaps names)
@@ -6371,6 +6438,12 @@ int main(int argc, char** argv)
 		else if (err[0])
 			std::printf("FAIL: the motion pixel stage at %u: %s\n", loc, err);
 	}
+	// as the Direct3D renderers decompile: all but compared lookups at a
+	// level other than zero (Direct3D 11's bytecode has none)
+	std::printf("decompiler: %d stages decompiled as the Direct3D renderers do as Direct3D bytecode (%d not yet: compared levels), %d as DXIL (%d not yet)\n",
+		s_d3dFull[0], s_d3dFullGap[0], s_d3dFull[1], s_d3dFullGap[1]);
+	CHECK(s_d3dFull[0] > 20 * s_d3dFullGap[0]);
+	CHECK(s_d3dFull[1] > 20 * s_d3dFullGap[1]);
 	// the swizzle-in-shader decompiles compile for Direct3D too, but for
 	// the same gaps
 	std::printf("decompiler: %d with the swizzle in the shader as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet)\n",

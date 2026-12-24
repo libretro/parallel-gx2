@@ -21,6 +21,7 @@
  *    Direct3D dialect reads them (D3D_UNIFORM_IDS) with uf_drawBase as the
  *    renderers fill it (d3d_uniform_draw_base): Vulkan's, counted from the
  *    draw's first vertex or base vertex and first instance, indexed or not;
+ *    through a geometry stage, each point's primitive id (vPrim) its own;
  *  - the frontend: frames drawn into a ring of textures, published in the
  *    state asked for with the value of the submit that drew them, handed
  *    over only by the frontend's thread and only where new, also with the
@@ -521,12 +522,28 @@ static const char s_vs_ids[] =
    "   v_colour = vec4(float(gl_VertexID) / 255.0, float(gl_InstanceID) / 255.0, 1.0, 1.0);\n"
    "}\n";
 
+/* Each point passed on, of its primitive's id across */
+static const char s_gs_prim[] =
+   "#version 450\n"
+   "layout(points) in;\n"
+   "layout(points, max_vertices = 1) out;\n"
+   "layout(location = 0) in vec4 v_in[];\n"
+   "layout(location = 0) out vec4 v_out;\n"
+   "void main()\n"
+   "{\n"
+   "   gl_Position = gl_in[0].gl_Position;\n"
+   "   v_out = vec4(float(gl_PrimitiveIDIn) / 255.0, v_in[0].yzw);\n"
+   "   EmitVertex();\n"
+   "   EndPrimitive();\n"
+   "}\n";
+
 /* @instances of the points of @count vertices from @first_vertex (indexed:
  * of @count indices from @index over base vertex @first_vertex) and from
  * @first_instance, uf_drawBase filled for them: every pixel the ids
- * Vulkan's would be put on of their values, none other drawn */
+ * Vulkan's would be put on of their values (@prim: across, its primitive's
+ * id), none other drawn */
 static int ids_drawn(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t slot, const uint16_t *index,
-      uint32_t count, uint32_t instances, uint32_t first_vertex, uint32_t first_instance)
+      uint32_t count, uint32_t instances, uint32_t first_vertex, uint32_t first_instance, int prim)
 {
    static const float black[4] = { 0.f, 0.f, 0.f, 0.f };
    unsigned char px[8 * 8 * 4], want[8 * 8 * 4];
@@ -544,7 +561,7 @@ static int ids_drawn(ID3D12PipelineState *pso, d3d12_texture *rt, uint32_t slot,
       for (v = 0; v < count; v++)
       {
          const uint32_t x = (index ? index[v] : v) + first_vertex, y = i + first_instance;
-         want[y * 32 + x * 4] = (unsigned char)x;
+         want[y * 32 + x * 4] = (unsigned char)(prim ? v : x);
          want[y * 32 + x * 4 + 1] = (unsigned char)y;
          want[y * 32 + x * 4 + 2] = 255;
          want[y * 32 + x * 4 + 3] = 255;
@@ -627,10 +644,34 @@ static void test_draw_base(void)
       CHECK(d3d12_texture_make(s_d, &rt, D3D12_DIM_2D, DXGI_FORMAT_R8G8B8A8_UNORM, 8, 8, 1, 1,
             D3D12_TEXTURE_TARGET | D3D12_TEXTURE_TYPED));
       slot = d3d12_slot_alloc(s_d, D3D12_HEAP_RTV);
-      CHECK(ids_drawn(pso, &rt, slot, NULL, 3, 2, 0, 0));
-      CHECK(ids_drawn(pso, &rt, slot, NULL, 3, 2, 5, 3));
-      CHECK(ids_drawn(pso, &rt, slot, indices, 2, 2, 3, 6));
+      CHECK(ids_drawn(pso, &rt, slot, NULL, 3, 2, 0, 0, 0));
+      CHECK(ids_drawn(pso, &rt, slot, NULL, 3, 2, 5, 3, 0));
+      CHECK(ids_drawn(pso, &rt, slot, indices, 2, 2, 3, 6, 0));
       printf("d3d12: ids drawn from vertex 5 and instance 3, indexed from base vertex 3\n");
+      {
+         d3d12_shader_scratch gsc;
+         d3d12_shader gs;
+         ID3D12PipelineState *with_gs;
+         memset(&gsc, 0, sizeof(gsc));
+         CHECK(d3d12_shader_make(&gs, D3D12_STAGE_GEOMETRY, s_gs_prim, sizeof(s_gs_prim) - 1, &gsc, err, sizeof(err)));
+         d3d12_shader_scratch_free(&gsc);
+         if (!gs.code)
+            printf("d3d12: the primitive id's geometry stage: %s\n", err);
+         else
+         {
+            s_topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT;
+            with_gs = pipeline_gs(&vs, &gs, &s_ps_dxil);
+            s_topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+            CHECK(with_gs != NULL);
+            if (with_gs)
+            {
+               CHECK(ids_drawn(with_gs, &rt, slot, NULL, 5, 1, 2, 1, 1));
+               printf("d3d12: each point's primitive id read in a geometry stage\n");
+               ID3D12PipelineState_Release(with_gs);
+            }
+            d3d12_shader_free(&gs);
+         }
+      }
       d3d12_slot_free(s_d, D3D12_HEAP_RTV, slot);
       d3d12_texture_free(s_d, &rt);
       ID3D12PipelineState_Release(pso);
