@@ -23,7 +23,7 @@ int main(void)
    dk_device *d;
    size_t n = dk_uam_compile(DK_GLSL_FRAGMENT, src, s_module, sizeof(s_module), err, sizeof(err));
    dkDeviceMakerDefaults(&dm);
-   dm.flags = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginLowerLeft;
+   dm.flags = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginUpperLeft;
    memset(&c, 0, sizeof(c));
    c.cmd_bytes = c.data_bytes = c.image_bytes = c.code_bytes = 1 << 20;
    c.images = c.samplers = 64;

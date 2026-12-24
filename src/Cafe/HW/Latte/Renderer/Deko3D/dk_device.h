@@ -61,15 +61,14 @@ typedef struct dk_device_config
    uint32_t samplers;     /* sampler descriptors */
 } dk_device_config;
 
-/* Over the frontend's @device: NULL on failure. @origin_lower_left as the
- * device was made (the Switch's deko3d: true). */
-dk_device *dk_device_new(DkDevice device, const dk_device_config *cfg, bool origin_lower_left);
+/* Over the frontend's @device, whose origin is its upper left on the Switch
+ * and the Switch 2: NULL on failure */
+dk_device *dk_device_new(DkDevice device, const dk_device_config *cfg);
 /* Waits for everything submitted (teardown only), then frees it all */
 void dk_device_free(dk_device *d);
 
 DkDevice dk_device_get(const dk_device *d);
 DkQueue dk_device_queue(const dk_device *d);
-bool dk_device_origin_lower_left(const dk_device *d);
 
 /* ---- the command buffer ---- */
 
@@ -77,7 +76,8 @@ bool dk_device_origin_lower_left(const dk_device *d);
  * the start of each list */
 DkCmdBuf dk_device_cmd(dk_device *d);
 /* Whether the list recorded so far is large enough to be submitted (a
- * quarter of a ring): the renderer submits at the next draw's start */
+ * quarter of a ring, or as many full barriers as deko3d keeps count of in
+ * memory it gets back): the renderer submits at the next draw's start */
 bool dk_device_should_submit(const dk_device *d);
 /* The list recorded so far submitted and flushed, a fence signalled after
  * it: the value it marks (the last one's where nothing was recorded).
@@ -96,10 +96,24 @@ void dk_device_wait(dk_device *d, uint64_t value);
 /* Bindings the renderer keeps (dk_bind.h) set behind its back (a clear's
  * target, a copy's): the epoch moves on as at a submit */
 void dk_device_forget_bindings(dk_device *d);
-/* A transfer (a copy, an upload, a clear, a blit) recorded: the next draw
- * is ordered after it (dk_device_order_draw) */
-void dk_device_transfer(dk_device *d);
-/* Before a draw: the barrier after transfers recorded since the last one,
+/* The GPU's engines, none of which waits for another by itself: the copy
+ * engine (which has its own copies in order) and the 2D engine (blits)
+ * beside the 3D engine's draws and clears */
+enum dk_work
+{
+   DK_WORK_DRAW = 1,
+   DK_WORK_COPY = 2,
+   DK_WORK_BLIT = 4
+};
+/* Before a copy, a blit or a clear is recorded: ordered after what the
+ * other engines were given; the next draw is ordered after it
+ * (dk_device_order_draw) */
+void dk_device_order(dk_device *d, enum dk_work work);
+/* What is drawn next may read what was drawn before: another target, or a
+ * target that is a texture too */
+void dk_device_drawn(dk_device *d);
+/* Before a draw: the barrier after transfers recorded since the last one
+ * (dk_device_order) or drawing it may read (dk_device_drawn),
  * and the GPU's descriptor and shader caches invalidated where descriptors
  * were written or code loaded since; one barrier for all of them */
 void dk_device_order_draw(dk_device *d);

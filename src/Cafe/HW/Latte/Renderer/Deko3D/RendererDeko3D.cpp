@@ -24,10 +24,10 @@ static dk_device_config DeviceConfig()
 static constexpr uint32 kReadbackBytes = 32u << 20;
 static constexpr uint32 kIndexHeapBytes = 32u << 20;
 
-RendererDeko3D::RendererDeko3D(DkDevice device, bool originLowerLeft) : Renderer(RendererAPI::Deko3D)
+RendererDeko3D::RendererDeko3D(DkDevice device) : Renderer(RendererAPI::Deko3D)
 {
 	const dk_device_config config = DeviceConfig();
-	m_d = dk_device_new(device, &config, originLowerLeft);
+	m_d = dk_device_new(device, &config);
 	if (!m_d)
 	{
 		cemuLog_log(LogType::Force, "deko3d: the queue, rings and heaps were not made on the frontend's device");
@@ -119,12 +119,11 @@ void RendererDeko3D::NotifyLatteCommandProcessorIdle()
 
 void RendererDeko3D::renderTarget_setViewport(float x, float y, float width, float height, float nearZ, float farZ, bool halfZ)
 {
-	// as Vulkan's: the decompiler's clip space is y up, the targets' rows
-	// count down from the top, so the viewport is turned over (on a device
-	// whose origin is its lower left, a row is the window's y)
+	// the decompiler's clip space is y up and the targets' rows count down
+	// from the top, as the device has them (its origin is the upper left)
 	// (its members by place: deko3d's names for the depth range are
 	// macros on some compilers)
-	m_viewport = DkViewport{ x, y + height, width, -height, nearZ, farZ };
+	m_viewport = DkViewport{ x, y, width, height, nearZ, farZ };
 }
 
 void RendererDeko3D::renderTarget_setScissor(sint32 scissorX, sint32 scissorY, sint32 scissorWidth, sint32 scissorHeight)

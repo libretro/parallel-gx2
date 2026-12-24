@@ -263,7 +263,7 @@ unsigned dk_bind_flush(dk_binds *b)
       TAKE(depth);
       TAKE(has_depth);
       /* what is drawn next may read what was drawn before */
-      dk_device_transfer(b->d);
+      dk_device_drawn(b->d);
       groups++;
    }
    if (DIFFERS(viewport) || DIFFERS(scissor))

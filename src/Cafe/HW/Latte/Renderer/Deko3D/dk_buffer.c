@@ -81,17 +81,18 @@ void dk_buffers_upload(dk_buffers *b, const void *data, uint32_t size, uint32_t 
       if (!alloc_piece(b, n, &a))
          return;
       memcpy(a.cpu, p, n);
+      dk_device_order(b->d, DK_WORK_COPY);
       dkCmdBufCopyBuffer(dk_device_cmd(b->d), a.gpu, b->cache_gpu + offset, n);
       b->copies++;
       p += n;
       offset += n;
       size -= n;
    }
-   dk_device_transfer(b->d);
 }
 
 /* @size octets from @src to @dst of the GPU's memory, by way of the data
- * ring where they overlap: in pieces from the end where @dst is past @src */
+ * ring where they overlap: in pieces from the end where @dst is past @src.
+ * The copy engine finishes each copy before it begins the next. */
 static void copy_range(dk_buffers *b, DkGpuAddr src, DkGpuAddr dst, uint32_t size)
 {
    const uint32_t piece = piece_size(b);
@@ -99,11 +100,11 @@ static void copy_range(dk_buffers *b, DkGpuAddr src, DkGpuAddr dst, uint32_t siz
    DkCmdBuf cmd;
    if (!size || src == dst)
       return;
+   dk_device_order(b->d, DK_WORK_COPY);
    if (!overlap)
    {
       dkCmdBufCopyBuffer(dk_device_cmd(b->d), src, dst, size);
       b->copies++;
-      dk_device_transfer(b->d);
       return;
    }
    while (size)
@@ -115,9 +116,7 @@ static void copy_range(dk_buffers *b, DkGpuAddr src, DkGpuAddr dst, uint32_t siz
          return;
       cmd = dk_device_cmd(b->d);
       dkCmdBufCopyBuffer(cmd, src + at, a.gpu, n);
-      dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
       dkCmdBufCopyBuffer(cmd, a.gpu, dst + at, n);
-      dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
       b->copies += 2;
       if (dst < src)
       {
@@ -126,7 +125,6 @@ static void copy_range(dk_buffers *b, DkGpuAddr src, DkGpuAddr dst, uint32_t siz
       }
       size -= n;
    }
-   dk_device_transfer(b->d);
 }
 
 void dk_buffers_copy(dk_buffers *b, uint32_t src, uint32_t dst, uint32_t size)
@@ -148,8 +146,6 @@ void dk_buffers_copy_streamout(dk_buffers *b, uint32_t src, uint32_t dst, uint32
       size = b->streamout_size - src;
    if (size > b->cache_size - dst)
       size = b->cache_size - dst;
-   /* what the shaders wrote, done before it is read */
-   dkCmdBufBarrier(dk_device_cmd(b->d), DkBarrier_Full, 0);
    copy_range(b, b->streamout_gpu + src, b->cache_gpu + dst, size);
 }
 

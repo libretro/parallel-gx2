@@ -26,10 +26,9 @@ class CachedFBODeko3D;
 class RendererDeko3D : public Renderer
 {
 public:
-	// On the frontend's @device (made with its origin at its lower left
-	// where @originLowerLeft); IsReady() false where a layer could not be
+	// On the frontend's @device; IsReady() false where a layer could not be
 	// made (logged)
-	RendererDeko3D(DkDevice device, bool originLowerLeft);
+	RendererDeko3D(DkDevice device);
 	~RendererDeko3D() override;
 
 	static RendererDeko3D* GetInstance() { return (RendererDeko3D*)g_renderer.get(); }

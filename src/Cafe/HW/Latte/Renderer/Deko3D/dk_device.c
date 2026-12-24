@@ -9,6 +9,9 @@
 #define RING_DATA 1
 #define RINGS 2
 #define RELEASES 4096
+/* Full barriers in a list: each takes two entries of deko3d's control memory,
+ * of which it loses for good what a list has past its first kilobyte */
+#define LIST_BARRIERS 24
 
 enum release_kind
 {
@@ -51,7 +54,6 @@ struct dk_device
 {
    DkDevice device;
    DkQueue queue;
-   bool lower_left;
    DkCmdBuf cmd;
    bool recording;
    uint32_t epoch;
@@ -76,7 +78,9 @@ struct dk_device
    struct sampler_entry *sampler_table;
    uint32_t sampler_count;
    bool desc_dirty;
-   bool transfer;
+   bool drawn;
+   uint32_t work;                    /* enum dk_work, since the last full barrier */
+   uint32_t barriers;                /* full ones, in this list */
    /* releases waiting for the GPU */
    struct release released[RELEASES];
    unsigned rel_first, rel_count;
@@ -159,7 +163,7 @@ static void add_cmd_memory(void *user, DkCmdBuf cmdbuf, size_t min_size)
    dkCmdBufAddMemory(cmdbuf, r->block, offset, size);
 }
 
-dk_device *dk_device_new(DkDevice device, const dk_device_config *cfg, bool origin_lower_left)
+dk_device *dk_device_new(DkDevice device, const dk_device_config *cfg)
 {
    DkQueueMaker qm;
    DkCmdBufMaker cm;
@@ -174,7 +178,6 @@ dk_device *dk_device_new(DkDevice device, const dk_device_config *cfg, bool orig
    if (!d)
       return NULL;
    d->device = device;
-   d->lower_left = origin_lower_left;
    retro_atomic_int_init(&d->code_head, 0);
    retro_atomic_int_init(&d->code_loads, 0);
    dkQueueMakerDefaults(&qm, device);
@@ -267,17 +270,16 @@ DkQueue dk_device_queue(const dk_device *d)
    return d->queue;
 }
 
-bool dk_device_origin_lower_left(const dk_device *d)
-{
-   return d->lower_left;
-}
-
 DkCmdBuf dk_device_cmd(dk_device *d)
 {
    if (!d->recording)
    {
       d->recording = true;
+      d->barriers = 0;
       d->list_start = d->rings[RING_CMD].head;
+      /* memory of its own from the start: cleared, the buffer goes on in the
+       * chunk it was given last, which the GPU may still be reading */
+      add_cmd_memory(d, d->cmd, 0);
       dkCmdBufBindImageDescriptorSet(d->cmd, d->image_desc_gpu, d->images);
       dkCmdBufBindSamplerDescriptorSet(d->cmd, d->sampler_desc_gpu, d->samplers);
    }
@@ -286,8 +288,16 @@ DkCmdBuf dk_device_cmd(dk_device *d)
 
 bool dk_device_should_submit(const dk_device *d)
 {
-   return d->recording && (d->rings[RING_CMD].head - d->list_start > d->rings[RING_CMD].size / 4
+   return d->recording && (d->barriers >= LIST_BARRIERS || d->rings[RING_CMD].head - d->list_start > d->rings[RING_CMD].size / 4
       || d->rings[RING_DATA].head - d->rings[RING_DATA].tail > d->rings[RING_DATA].size / 2);
+}
+
+static void full_barrier(dk_device *d, uint32_t flags)
+{
+   dkCmdBufBarrier(dk_device_cmd(d), DkBarrier_Full, flags);
+   d->barriers++;
+   d->work = 0;
+   d->drawn = false;
 }
 
 uint64_t dk_device_submit(dk_device *d)
@@ -299,6 +309,10 @@ uint64_t dk_device_submit(dk_device *d)
    /* a mark for the submit: the oldest waited for where all are in use */
    if (d->count == DK_DEVICE_MARKS)
       wait_oldest(d);
+   /* the fence is the 3D engine's to signal: what was copied or blitted is
+    * done before it, for the CPU or the frontend to read */
+   if (d->work & (DK_WORK_COPY | DK_WORK_BLIT))
+      full_barrier(d, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_L2Cache);
    dkQueueSubmitCommands(d->queue, dkCmdBufFinishList(d->cmd));
    m = &d->marks[(d->first + d->count) % DK_DEVICE_MARKS];
    m->value = ++d->submitted;
@@ -310,7 +324,7 @@ uint64_t dk_device_submit(dk_device *d)
    d->recording = false;
    d->epoch++;
    /* the command memory of the list just submitted is the ring's; the
-    * buffer is handed new chunks for the next */
+    * buffer is handed a new chunk for the next (dk_device_cmd) */
    dkCmdBufClear(d->cmd);
    return d->submitted;
 }
@@ -380,25 +394,41 @@ void dk_device_forget_bindings(dk_device *d)
    d->epoch++;
 }
 
-void dk_device_transfer(dk_device *d)
+void dk_device_order(dk_device *d, enum dk_work work)
 {
-   d->transfer = true;
+   const uint32_t others = d->work & ~(uint32_t)work;
+   if (others)
+      full_barrier(d, others & (DK_WORK_COPY | DK_WORK_BLIT) ? DkInvalidateFlags_Image | DkInvalidateFlags_Shader
+         | DkInvalidateFlags_L2Cache : 0);
+   d->work |= (uint32_t)work;
+   if (work == DK_WORK_DRAW)
+      d->drawn = true;
+}
+
+void dk_device_drawn(dk_device *d)
+{
+   d->drawn = true;
 }
 
 void dk_device_order_draw(dk_device *d)
 {
    const int loads = retro_atomic_load_acquire_int(&d->code_loads);
+   const bool transfer = (d->work & (DK_WORK_COPY | DK_WORK_BLIT)) != 0;
    uint32_t flags = 0;
-   if (d->transfer)
+   if (transfer)
       flags |= DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_L2Cache;
+   else if (d->drawn && d->work)
+      flags |= DkInvalidateFlags_Image;
    if (d->desc_dirty)
       flags |= DkInvalidateFlags_Descriptors;
    if (loads != d->code_flushed)
       flags |= DkInvalidateFlags_Shader;
-   if (!flags)
-      return;
-   dkCmdBufBarrier(dk_device_cmd(d), d->transfer ? DkBarrier_Full : DkBarrier_None, flags);
-   d->transfer = false;
+   if (transfer)
+      full_barrier(d, flags);
+   else if (flags)
+      dkCmdBufBarrier(dk_device_cmd(d), flags & DkInvalidateFlags_Image ? DkBarrier_Primitives : DkBarrier_None, flags);
+   d->work |= DK_WORK_DRAW;
+   d->drawn = false;
    d->desc_dirty = false;
    d->code_flushed = loads;
 }

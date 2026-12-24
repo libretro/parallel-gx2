@@ -141,8 +141,6 @@ bool dk_texture_upload(dk_device *d, dk_texture *t, uint32_t mip, uint32_t layer
    DkImageRect rect;
    DkCopyBuf src;
    dk_alloc a;
-   const unsigned side = dk_format_block_side(t->format);
-   const unsigned bytes = dk_format_block_bytes(t->format);
    if (!t->made || mip >= t->mips || layer >= mip_depth(t, mip) || !size)
       return false;
    if (size > dk_data_capacity(d) / 4)
@@ -154,11 +152,11 @@ bool dk_texture_upload(dk_device *d, dk_texture *t, uint32_t mip, uint32_t layer
    one_view(t, &view, mip, layer, DkImageFormat_None);
    mip_rect(t, &rect, mip, layer);
    src.addr = a.gpu;
-   /* in texels a row, as deko3d counts them */
-   src.rowLength = pitch ? pitch / bytes * side : 0;
+   /* in octets, of a row of blocks */
+   src.rowLength = pitch;
    src.imageHeight = 0;
+   dk_device_order(d, DK_WORK_COPY);
    dkCmdBufCopyBufferToImage(dk_device_cmd(d), &src, &view, &rect, 0);
-   dk_device_transfer(d);
    return true;
 }
 
@@ -196,8 +194,8 @@ void dk_texture_clear_color(dk_device *d, dk_texture *t, uint32_t mip, uint32_t 
       return;
    one_view(t, &view, mip, layer, DkImageFormat_None);
    bind_target(d, t, &view, mip);
+   dk_device_order(d, DK_WORK_DRAW);
    dkCmdBufClearColor(dk_device_cmd(d), 0, DkColorMask_RGBA, rgba);
-   dk_device_transfer(d);
 }
 
 void dk_texture_clear_depth(dk_device *d, dk_texture *t, uint32_t mip, uint32_t layer, bool depth, bool stencil,
@@ -210,9 +208,9 @@ void dk_texture_clear_depth(dk_device *d, dk_texture *t, uint32_t mip, uint32_t 
    bind_target(d, t, &view, mip);
    /* the depth test's state is what writes the depth: the renderer's, set
     * again at its next draw */
+   dk_device_order(d, DK_WORK_DRAW);
    dkCmdBufClearDepthStencil(dk_device_cmd(d), depth, depth_value,
          (uint8_t)(stencil && dk_format_has_stencil(t->format) ? 0xFF : 0), stencil_value);
-   dk_device_transfer(d);
 }
 
 bool dk_texture_copy(dk_device *d, dk_texture *dst, uint32_t dst_mip, uint32_t dst_layer, uint32_t dst_x, uint32_t dst_y,
@@ -247,8 +245,8 @@ bool dk_texture_copy(dk_device *d, dk_texture *dst, uint32_t dst_mip, uint32_t d
    dr.width = width;
    dr.height = height;
    dr.depth = 1;
+   dk_device_order(d, DK_WORK_COPY);
    dkCmdBufCopyImage(dk_device_cmd(d), &sv, &sr, &dv, &dr, 0);
-   dk_device_transfer(d);
    return true;
 }
 
@@ -273,9 +271,9 @@ void dk_texture_blit(dk_device *d, dk_texture *dst, uint32_t dst_x, uint32_t dst
    dr.width = dst_w;
    dr.height = dst_h;
    dr.depth = 1;
+   dk_device_order(d, DK_WORK_BLIT);
    dkCmdBufBlitImage(dk_device_cmd(d), &sv, &sr, &dv, &dr,
          (linear ? DkBlitFlag_FilterLinear : DkBlitFlag_FilterNearest) | DkBlitFlag_ModeBlit, 0);
-   dk_device_transfer(d);
 }
 
 bool dk_readbacks_init(dk_device *d, dk_readbacks *r, uint32_t size)
@@ -324,8 +322,7 @@ bool dk_readback_start(dk_device *d, dk_readbacks *r, dk_readback *rb, dk_textur
    dst.addr = r->gpu + rb->offset;
    dst.rowLength = 0;
    dst.imageHeight = 0;
-   /* after what was drawn into it */
-   dkCmdBufBarrier(dk_device_cmd(d), DkBarrier_Full, 0);
+   dk_device_order(d, DK_WORK_COPY);
    dkCmdBufCopyImageToBuffer(dk_device_cmd(d), &view, &rect, &dst, 0);
    rb->value = dk_device_retire(d);
    rb->started = true;

@@ -8,7 +8,7 @@
  * within it go through the data ring a piece at a time, in the order that
  * keeps overlapping ranges right; streamout is written by the shaders into
  * a storage buffer of its own (the decompiler's TF-via-SSBO) and copied in.
- * After a copy the next draw orders itself after it (dk_device_transfer).
+ * After a copy the next draw orders itself after it (dk_device_order).
  *
  * Index data: a heap in one CPU-visible block, the core writing indices
  * where the GPU reads them: nothing is copied. An allocation lives until it

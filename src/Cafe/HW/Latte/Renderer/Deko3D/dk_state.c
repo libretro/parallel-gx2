@@ -117,13 +117,11 @@ void dk_state_depth(DkDepthStencilState *out, const dk_vk_depth *ds)
    out->stencilBackCompareOp = dk_compare(ds->back_op);
 }
 
-void dk_state_raster(DkRasterizerState *out, const dk_vk_depth *ds, bool flipped, bool depth_bias, bool depth_clip)
+void dk_state_raster(DkRasterizerState *out, const dk_vk_depth *ds, bool depth_bias, bool depth_clip)
 {
-   bool ccw = ds->front == VK_FRONT_FACE_COUNTER_CLOCKWISE;
+   const bool ccw = ds->front == VK_FRONT_FACE_COUNTER_CLOCKWISE;
    memset(out, 0, sizeof(*out));
    dkRasterizerStateDefaults(out);
-   if (flipped)
-      ccw = !ccw;
    switch (ds->cull & VK_CULL_MODE_FRONT_AND_BACK)
    {
       case VK_CULL_MODE_FRONT_BIT:      out->cullMode = DkFace_Front; break;

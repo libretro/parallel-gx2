@@ -488,7 +488,7 @@ void RendererDeko3D::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32
 		const VulkanRasterizerEnables re = VulkanPipelineKey_Rasterizer(lcr);
 		const bool zClip = !lcr.PA_CL_CLIP_CNTL.get_ZCLIP_FAR_DISABLE();
 		DkRasterizerState raster;
-		dk_state_raster(&raster, &ds, dk_device_origin_lower_left(m_d), re.depthBiasEnable != VK_FALSE, zClip);
+		dk_state_raster(&raster, &ds, re.depthBiasEnable != VK_FALSE, zClip);
 		if (m_rasterKill)
 			raster.rasterizerEnable = 0;
 		dk_bind_states(&m_binds, &raster, &color, &write, blend, &depth);
@@ -502,6 +502,9 @@ void RendererDeko3D::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32
 		dk_bind_point_size(&m_binds, pointWidth == 0.0f ? 1.0f / 8.0f : pointWidth);
 	}
 
+	// a target of the draw's own, or of the one before, that it samples
+	if (LatteGPUState.requiresTextureBarrier)
+		dk_device_drawn(m_d);
 	dk_bind_flush(&m_binds);
 	DkCmdBuf cmd = dk_device_cmd(m_d);
 	const DkPrimitive prim = dk_state_primitive(ia.topology);

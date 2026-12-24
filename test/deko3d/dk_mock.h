@@ -51,6 +51,10 @@ typedef struct mock_state
    uint32_t last_storage_count;
    uint32_t last_barrier_flags;
    int last_barrier_mode;
+   uint32_t last_row_length;
+   unsigned overwrites;      /* command memory written that a list not done is in */
+   unsigned unordered;       /* one engine's work with no barrier after another's */
+   unsigned most_barriers;   /* full ones in a list */
 } mock_state;
 
 extern mock_state g_mock;

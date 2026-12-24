@@ -20,15 +20,28 @@ struct tag_DkCmdBuf
 {
    DkCmdBufMaker maker;
    uint32_t room;
+   uint32_t chunk;             /* the size of the memory added last, */
+   uint64_t reused;            /* cleared and not added to since: what was signalled then */
+   unsigned barriers;
 };
 
 static struct tag_DkDevice s_device;
 static struct tag_DkQueue s_queue;
 static DkGpuAddr s_next_gpu = 0x100000000ull;
+/* the engines given work since the last barrier that has the others wait */
+static unsigned s_draws, s_copies, s_blits;
+
+static void work(unsigned *engine)
+{
+   if ((engine != &s_draws && s_draws) || (engine != &s_copies && s_copies) || (engine != &s_blits && s_blits))
+      g_mock.unordered++;
+   *engine = 1;
+}
 
 void mock_reset(void)
 {
    memset(&g_mock, 0, sizeof(g_mock));
+   s_draws = s_copies = s_blits = 0;
 }
 
 DkDevice mock_device(void)
@@ -97,6 +110,8 @@ void dkQueueSubmitCommands(DkQueue q, DkCmdList l) { (void)q; (void)l; g_mock.op
 void dkQueueSignalFence(DkQueue q, DkFence *f, bool flush)
 {
    uint64_t v = ++g_mock.signalled;
+   if (s_copies || s_blits)
+      g_mock.unordered++;
    (void)q;
    (void)flush;
    memset(f, 0, sizeof(*f));
@@ -116,6 +131,8 @@ void dkCmdBufDestroy(DkCmdBuf c) { free(c); }
  * through the maker's callback as the real one does */
 static void use(DkCmdBuf c)
 {
+   if (c->reused > g_mock.gpu_done)
+      g_mock.overwrites++;
    if (c->room < 64 && c->maker.cbAddMem)
       c->maker.cbAddMem(c->maker.userData, c, 64);
    if (c->room >= 64)
@@ -125,14 +142,21 @@ void dkCmdBufAddMemory(DkCmdBuf c, DkMemBlock m, uint32_t offset, uint32_t size)
 {
    (void)m;
    (void)offset;
-   c->room += size;
+   c->room = size;
+   c->chunk = size;
+   c->reused = 0;
    g_mock.cmd_memory++;
 }
 DkCmdList dkCmdBufFinishList(DkCmdBuf c) { (void)c; return 1; }
-void dkCmdBufClear(DkCmdBuf c) { c->room = 0; }
+/* back to the start of the memory added last */
+void dkCmdBufClear(DkCmdBuf c) { c->room = c->chunk; c->reused = g_mock.signalled; c->barriers = 0; }
 void dkCmdBufBarrier(DkCmdBuf c, DkBarrier mode, uint32_t flags)
 {
    use(c);
+   if (mode == DkBarrier_Full)
+      s_draws = s_copies = s_blits = 0;
+   if (mode == DkBarrier_Full && ++c->barriers > g_mock.most_barriers)
+      g_mock.most_barriers = c->barriers;
    g_mock.ops[OP_BARRIER]++;
    g_mock.last_barrier_mode = (int)mode;
    g_mock.last_barrier_flags = flags;
@@ -168,11 +192,12 @@ void dkCmdBufSetPointSize(DkCmdBuf c, float s) { (void)s; use(c); }
 void dkCmdBufSetBlendConst(DkCmdBuf c, float r, float g, float b, float a) { (void)r; (void)g; (void)b; (void)a; use(c); }
 void dkCmdBufSetStencil(DkCmdBuf c, DkFace f, uint8_t m, uint8_t r, uint8_t fm) { (void)f; (void)m; (void)r; (void)fm; use(c); }
 void dkCmdBufSetPrimitiveRestart(DkCmdBuf c, bool e, uint32_t i) { (void)e; (void)i; use(c); }
-void dkCmdBufClearColor(DkCmdBuf c, uint32_t t, uint32_t m, const void *d) { (void)t; (void)m; (void)d; use(c); g_mock.ops[OP_CLEAR_COLOR]++; }
-void dkCmdBufClearDepthStencil(DkCmdBuf c, bool cd, float dv, uint8_t sm, uint8_t sv) { (void)cd; (void)dv; (void)sm; (void)sv; use(c); g_mock.ops[OP_CLEAR_DEPTH]++; }
+void dkCmdBufClearColor(DkCmdBuf c, uint32_t t, uint32_t m, const void *d) { (void)t; (void)m; (void)d; use(c); work(&s_draws); g_mock.ops[OP_CLEAR_COLOR]++; }
+void dkCmdBufClearDepthStencil(DkCmdBuf c, bool cd, float dv, uint8_t sm, uint8_t sv) { (void)cd; (void)dv; (void)sm; (void)sv; use(c); work(&s_draws); g_mock.ops[OP_CLEAR_DEPTH]++; }
 void dkCmdBufCopyBuffer(DkCmdBuf c, DkGpuAddr s, DkGpuAddr d, uint32_t n)
 {
    use(c);
+   work(&s_copies);
    g_mock.ops[OP_COPY_BUFFER]++;
    if (g_mock.copy_count < 64)
    {
@@ -185,10 +210,10 @@ void dkCmdBufCopyBuffer(DkCmdBuf c, DkGpuAddr s, DkGpuAddr d, uint32_t n)
    g_mock.last_copy_dst = d;
    g_mock.last_copy_size = n;
 }
-void dkCmdBufCopyImage(DkCmdBuf c, DkImageView const *sv, DkImageRect const *sr, DkImageView const *dv, DkImageRect const *dr, uint32_t f) { (void)sv; (void)sr; (void)dv; (void)dr; (void)f; use(c); g_mock.ops[OP_COPY_IMAGE]++; }
-void dkCmdBufBlitImage(DkCmdBuf c, DkImageView const *sv, DkImageRect const *sr, DkImageView const *dv, DkImageRect const *dr, uint32_t f, uint32_t k) { (void)sv; (void)sr; (void)dv; (void)dr; (void)f; (void)k; use(c); g_mock.ops[OP_BLIT]++; }
-void dkCmdBufCopyBufferToImage(DkCmdBuf c, DkCopyBuf const *s, DkImageView const *v, DkImageRect const *r, uint32_t f) { (void)s; (void)v; (void)r; (void)f; use(c); g_mock.ops[OP_COPY_BUFFER_TO_IMAGE]++; }
-void dkCmdBufCopyImageToBuffer(DkCmdBuf c, DkImageView const *v, DkImageRect const *r, DkCopyBuf const *d, uint32_t f) { (void)v; (void)r; (void)d; (void)f; use(c); g_mock.ops[OP_COPY_IMAGE_TO_BUFFER]++; }
+void dkCmdBufCopyImage(DkCmdBuf c, DkImageView const *sv, DkImageRect const *sr, DkImageView const *dv, DkImageRect const *dr, uint32_t f) { (void)sv; (void)sr; (void)dv; (void)dr; (void)f; use(c); work(&s_copies); g_mock.ops[OP_COPY_IMAGE]++; }
+void dkCmdBufBlitImage(DkCmdBuf c, DkImageView const *sv, DkImageRect const *sr, DkImageView const *dv, DkImageRect const *dr, uint32_t f, uint32_t k) { (void)sv; (void)sr; (void)dv; (void)dr; (void)f; (void)k; use(c); work(&s_blits); g_mock.ops[OP_BLIT]++; }
+void dkCmdBufCopyBufferToImage(DkCmdBuf c, DkCopyBuf const *s, DkImageView const *v, DkImageRect const *r, uint32_t f) { (void)v; (void)r; (void)f; use(c); work(&s_copies); g_mock.last_row_length = s->rowLength; g_mock.ops[OP_COPY_BUFFER_TO_IMAGE]++; }
+void dkCmdBufCopyImageToBuffer(DkCmdBuf c, DkImageView const *v, DkImageRect const *r, DkCopyBuf const *d, uint32_t f) { (void)v; (void)r; (void)d; (void)f; use(c); work(&s_copies); g_mock.ops[OP_COPY_IMAGE_TO_BUFFER]++; }
 void dkCmdBufReportCounter(DkCmdBuf c, DkCounter t, DkGpuAddr a) { (void)t; (void)a; use(c); g_mock.ops[OP_REPORT]++; }
 
 /* an image's layout: its texels' octets, all mips, aligned to 512 */

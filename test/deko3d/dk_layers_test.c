@@ -224,12 +224,11 @@ static void test_state(void)
    dk_state_depth(&depth, &ds);
    CHECK(!depth.depthWriteEnable);
 
-   /* the winding turned on a device whose origin is its lower left */
-   dk_state_raster(&raster, &ds, false, true, true);
+   dk_state_raster(&raster, &ds, true, true);
    CHECK(raster.cullMode == DkFace_Back && raster.frontFace == DkFrontFace_CCW && raster.depthBiasEnableMask == DkPolygonFlag_All);
    CHECK(raster.provokingVertex == DkProvokingVertex_First && !raster.depthClampEnable);
-   dk_state_raster(&raster, &ds, true, false, false);
-   CHECK(raster.frontFace == DkFrontFace_CW && !raster.depthBiasEnableMask && raster.depthClampEnable);
+   dk_state_raster(&raster, &ds, false, false);
+   CHECK(!raster.depthBiasEnableMask && raster.depthClampEnable);
 
    memset(&info, 0, sizeof(info));
    info.minFilter = VK_FILTER_LINEAR;
@@ -269,7 +268,7 @@ static dk_device *make_device(void)
    c.code_bytes = 64 * 1024;
    c.images = 8;
    c.samplers = 4;
-   return dk_device_new(mock_device(), &c, true);
+   return dk_device_new(mock_device(), &c);
 }
 
 static void test_device(void)
@@ -291,7 +290,6 @@ static void test_device(void)
    CHECK(d != NULL);
    if (!d)
       return;
-   CHECK(dk_device_origin_lower_left(d));
    CHECK(dk_data_capacity(d) == 64 * 1024);
    /* the ring's room comes back only as the GPU passes the submits */
    CHECK(dk_data_alloc(d, 40000, 256, &a));
@@ -358,7 +356,7 @@ static void test_device(void)
    /* the draw's barrier: after transfers, with the caches invalidated */
    dk_device_order_draw(d);
    CHECK(g_mock.last_barrier_flags & DkInvalidateFlags_Descriptors);
-   dk_device_transfer(d);
+   dk_device_order(d, DK_WORK_COPY);
    dk_device_order_draw(d);
    CHECK(g_mock.last_barrier_mode == DkBarrier_Full && (g_mock.last_barrier_flags & DkInvalidateFlags_Image));
    g_mock.ops[OP_BARRIER] = 0;
@@ -688,6 +686,65 @@ static void test_present(void)
    dk_device_free(d);
 }
 
+/* Drawing, uploads, copies and blits by turns, over many lists with the GPU
+ * behind: each ordered after the others, and nothing written that it reads */
+static void test_order(void)
+{
+   static const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+   static unsigned char texels[16 * 4 * 16];
+   dk_device *d;
+   dk_buffers b;
+   dk_texture t, u, bc;
+   dk_readbacks rbs;
+   dk_readback rb;
+   uint32_t pitch;
+   unsigned i;
+
+   mock_reset();
+   d = make_device();
+   if (!d)
+      return;
+   CHECK(dk_buffers_init(&b, d, 1 << 16, 4096, 4 * DK_INDEX_GRANULE));
+   CHECK(dk_readbacks_init(d, &rbs, 1 << 16));
+   CHECK(dk_texture_make(d, &t, DK_DIM_2D, DkImageFormat_RGBA8_Unorm, 16, 16, 1, 1));
+   CHECK(dk_texture_make(d, &u, DK_DIM_2D, DkImageFormat_RGBA8_Unorm, 16, 16, 1, 1));
+   CHECK(dk_texture_make(d, &bc, DK_DIM_2D, DkImageFormat_RGBA_BC1, 16, 16, 1, 1));
+   for (i = 0; i < 200; i++)
+   {
+      if (dk_device_should_submit(d))
+         dk_device_submit(d);
+      dk_texture_clear_color(d, &t, 0, 0, black);
+      dk_texture_upload(d, &u, 0, 0, texels, 16 * 4, sizeof(texels));
+      CHECK(g_mock.last_row_length == 16 * 4);
+      if (i % 3 == 0)
+         dk_buffers_upload(&b, texels, 256, 0);
+      if (i % 5 == 0)
+         dk_texture_blit(d, &u, 0, 0, 16, 16, &t, 0, 0, 16, 16, true);
+      if (i % 7 == 0)
+         dk_texture_copy(d, &t, 0, 0, 0, 0, &u, 0, 0, 0, 0, 16, 16);
+      dk_device_order_draw(d);
+   }
+   /* a row of blocks, four texels high, in octets */
+   CHECK(dk_texture_upload(d, &bc, 0, 0, texels, 4 * 8, 4 * 4 * 8) && g_mock.last_row_length == 4 * 8);
+   dk_texture_clear_color(d, &t, 0, 0, black);
+   CHECK(dk_readback_start(d, &rbs, &rb, &t, 0, 0));
+   CHECK(dk_readback_data(d, &rbs, &rb, &pitch, true) != NULL);
+   dk_readback_release(d, &rbs, &rb);
+   CHECK(g_mock.ops[OP_SUBMIT] > 4);
+   CHECK(!g_mock.unordered);
+   CHECK(!g_mock.overwrites);
+   /* deko3d loses what a list's barriers take past a kilobyte, 16 octets an
+    * entry and two entries a barrier */
+   CHECK(g_mock.most_barriers <= 30);
+   dk_texture_free(d, &t);
+   dk_texture_free(d, &u);
+   dk_texture_free(d, &bc);
+   dk_readbacks_free(&rbs);
+   dk_buffers_free(&b);
+   dk_device_free(d);
+   CHECK(!g_mock.blocks);
+}
+
 static void test_dksh(void)
 {
    unsigned char m[1024];
@@ -724,6 +781,7 @@ int main(void)
    test_bind();
    test_buffers();
    test_present();
+   test_order();
    test_dksh();
    printf(s_fails ? "dk_layers_test: %d failure(s)\n" : "dk_layers_test: all passed\n", s_fails);
    return s_fails ? 1 : 0;

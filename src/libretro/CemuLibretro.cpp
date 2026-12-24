@@ -5398,13 +5398,7 @@ static void libretro_create_renderer()
 				libretro_log(RETRO_LOG_ERROR, "deko3d: the frontend has no deko3d interface of this version\n");
 			else
 			{
-				// the Switch's deko3d device has its origin at its lower left,
-				// the Switch 2's drako3d at its upper left
-#ifdef __SWITCH2__
-				auto* dk = new RendererDeko3D(iface->device, false);
-#else
-				auto* dk = new RendererDeko3D(iface->device, true);
-#endif
+				auto* dk = new RendererDeko3D(iface->device);
 				if (!dk->IsReady())
 				{
 					delete dk;

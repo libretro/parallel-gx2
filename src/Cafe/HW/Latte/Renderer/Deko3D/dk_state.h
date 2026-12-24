@@ -46,11 +46,10 @@ void dk_state_blend(const VkPipelineColorBlendAttachmentState att[8], DkColorSta
 /* Depth and stencil tests (the reference and masks are dkCmdBufSetStencil's) */
 void dk_state_depth(DkDepthStencilState *out, const dk_vk_depth *ds);
 
-/* The rasterizer: cull and front face as Vulkan has them, the winding
- * turned where @flipped (a device whose origin is its lower left, where the
- * rows Vulkan counts down are counted up); depth bias on or off, the depth
- * clamped where it is not clipped, the first vertex provoking as Vulkan's */
-void dk_state_raster(DkRasterizerState *out, const dk_vk_depth *ds, bool flipped, bool depth_bias, bool depth_clip);
+/* The rasterizer state of @ds's culling: the winding as Vulkan's with its
+ * viewport turned over, the device's rows counting down from the top; the depth
+ * clamped where @depth_clip is not set */
+void dk_state_raster(DkRasterizerState *out, const dk_vk_depth *ds, bool depth_bias, bool depth_clip);
 
 /* A sampler from Vulkan's create info (as VulkanPipelineKey_Sampler fills
  * it), its border from @border where it is custom */
