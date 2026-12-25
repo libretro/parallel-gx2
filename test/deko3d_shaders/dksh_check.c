@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dk_device.h"
 #include "dk_dksh.h"
 
 static unsigned char s_buf[1 << 22];
@@ -13,6 +14,7 @@ static unsigned char s_buf[1 << 22];
 int main(int argc, char **argv)
 {
    int i, bad = 0, read = 0;
+   uint32_t most = 0;
    for (i = 1; i < argc; i++)
    {
       const char *name = strrchr(argv[i], '/');
@@ -43,6 +45,15 @@ int main(int argc, char **argv)
          bad++;
          continue;
       }
+      if (m.scratch > DK_DEVICE_WARP_SCRATCH)
+      {
+         printf("FAIL: %s: %u octets of scratch a warp, the renderer's queue has %u\n", argv[i],
+               (unsigned)m.scratch, (unsigned)DK_DEVICE_WARP_SCRATCH);
+         bad++;
+         continue;
+      }
+      if (m.scratch > most)
+         most = m.scratch;
       read++;
    }
    /* a module cut short is refused */
@@ -59,6 +70,6 @@ int main(int argc, char **argv)
          bad++;
       }
    }
-   printf("dksh_check: %d modules read as the renderer reads them, %d refused\n", read, bad);
+   printf("dksh_check: %d modules read as the renderer reads them, %d refused; %u octets of scratch a warp at most\n", read, bad, (unsigned)most);
    return bad ? 1 : 0;
 }

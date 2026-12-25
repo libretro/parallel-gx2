@@ -6,7 +6,9 @@
 # renderer reads it (dksh_check). Every stage must compile. UAM names uam
 # (from devkitPro's uam, built as the workflow builds it); without it the
 # test fails where DEKO3D_REQUIRE_UAM is set and is skipped otherwise.
-# DEKO3D_COUNT sets how many random shaders.
+# DEKO3D_COUNT sets how many random shaders. Where UAM2_SRC and UAM2RT name
+# uam2 and its runtime library, every stage goes the Switch 2's way too
+# (dk_uam2_check). DEKO3D_INCLUDE names where deko3d.h is.
 set -e
 cd "$(dirname "$0")"
 UAM=${UAM:-uam}
@@ -56,5 +58,9 @@ if [ -n "$UAM_SRC" ]; then
 elif [ -n "$DEKO3D_REQUIRE_UAM" ]; then
 	echo "FAIL: DEKO3D_REQUIRE_UAM is set but UAM_SRC is not"
 	exit 1
+fi
+if [ -n "$UAM2RT" ]; then
+	make -s dk_uam2_check${EXE:-}
+	./dk_uam2_check${EXE:-} "$OUT"/*.vk
 fi
 rm -rf "$OUT" modules decompiler.log

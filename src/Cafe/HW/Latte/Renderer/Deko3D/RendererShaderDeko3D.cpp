@@ -1,6 +1,10 @@
 #include "Cafe/HW/Latte/Renderer/Deko3D/RendererShaderDeko3D.h"
 #include "Cafe/HW/Latte/Renderer/Deko3D/dk_glsl.h"
+#ifdef __SWITCH2__
+#include "Cafe/HW/Latte/Renderer/Deko3D/dk_uam2.h"
+#else
 #include "Cafe/HW/Latte/Renderer/Deko3D/dk_uam.h"
+#endif
 #include "Cafe/HW/Latte/Renderer/Deko3D/dk_dksh.h"
 #include "Cafe/HW/Latte/LegacyShaderDecompiler/LatteDecompiler.h"
 #include "util/helpers/MpmcQueue.h"
@@ -106,6 +110,9 @@ void RendererShaderDeko3D::Init()
 void RendererShaderDeko3D::Shutdown()
 {
 	s_shaderDeko3DThread.Stop();
+#ifdef __SWITCH2__
+	dk_uam2_done();
+#endif
 }
 
 static enum dk_glsl_stage StageOf(RendererShader::ShaderType type)
@@ -125,24 +132,31 @@ void RendererShaderDeko3D::Compile()
 {
 	const enum dk_glsl_stage stage = StageOf(m_type);
 	char err[256];
+#ifdef __SWITCH2__
+	// the source as it is: rslc takes it
+	const size_t n = m_glsl.size();
+	const auto compile = [&] { return dk_uam2_compile(stage, m_glsl.data(), n, s_module.data(), s_module.size(), err, sizeof(err)); };
+#else
 	s_rewritten.resize(DK_GLSL_ROOM(m_glsl.size()));
+	const auto compile = [&] { return dk_uam_compile(stage, s_rewritten.data(), s_module.data(), s_module.size(), err, sizeof(err)); };
 	const size_t n = dk_glsl_rewrite(m_glsl.data(), m_glsl.size(), stage, s_rewritten.data(), s_rewritten.size(), err, sizeof(err));
+#endif
 	if (!n)
 		cemuLog_log(LogType::Force, "deko3d: shader {:016x}_{:016x} not rewritten: {}", m_baseHash, m_auxHash, err);
 	else
 	{
-		size_t len = dk_uam_compile(stage, s_rewritten.data(), s_module.data(), s_module.size(), err, sizeof(err));
+		size_t len = compile();
 		if (!len && std::strstr(err, "no room"))
 		{
 			// a module past the room so far: grown once, compiled again
 			s_module.resize(s_module.size() * 4);
-			len = dk_uam_compile(stage, s_rewritten.data(), s_module.data(), s_module.size(), err, sizeof(err));
+			len = compile();
 		}
 		dk_dksh module;
 		if (!len)
 			cemuLog_log(LogType::Force, "deko3d: shader {:016x}_{:016x} not compiled: {}", m_baseHash, m_auxHash, err);
 		else if (!dk_dksh_read(s_module.data(), len, &module) || !dk_shader_load(m_device, &m_shader, &module))
-			cemuLog_log(LogType::Force, "deko3d: shader {:016x}_{:016x} not loaded (the code arena is full)", m_baseHash, m_auxHash);
+			cemuLog_log(LogType::Force, "deko3d: shader {:016x}_{:016x} not loaded (the code arena is full, or it needs more scratch memory than there is)", m_baseHash, m_auxHash);
 		else
 		{
 			m_valid = true;

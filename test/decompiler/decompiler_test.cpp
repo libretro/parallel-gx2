@@ -1447,6 +1447,13 @@ static void DekoWrite(LatteDecompilerShader* shader, const char* stage)
 		std::fwrite(out.data(), 1, n, f);
 		std::fclose(f);
 	}
+	// and as it was, for uam2's way (Deko3D/dk_uam2.h)
+	std::snprintf(name, sizeof(name), "%s/%s%05d.vk", dir, stage, s_dekoWritten - 1);
+	if (FILE* f = std::fopen(name, "wb"))
+	{
+		std::fwrite(shader->shaderSource.data(), 1, shader->shaderSource.size(), f);
+		std::fclose(f);
+	}
 }
 
 static void DekoOptions(LatteDecompilerOptions& options)

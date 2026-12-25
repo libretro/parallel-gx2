@@ -490,7 +490,9 @@ endif
 # reads the registers through Vulkan's VulkanPipelineKey, and fills the
 # Direct3D dialect's uniforms through d3d_uniforms); uam, deko3d's
 # GLSL compiler, from UAM_DIR's sources and UAM_LIB, the library
-# tools/build_uam.sh builds of them for the target
+# tools/build_uam.sh builds of them for the target. DEKO3D_SWITCH2=1 is for
+# the Switch 2's build, where uam2's runtime library makes the shaders
+# (github.com/ouncebrew/uam2)
 ifeq ($(HAVE_DEKO3D),1)
    CORE_SOURCES_C += \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_device.c \
@@ -502,6 +504,10 @@ ifeq ($(HAVE_DEKO3D),1)
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_glsl.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_dksh.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_present.c
+   ifeq ($(DEKO3D_SWITCH2),1)
+      CORE_SOURCES_C += $(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_uam2.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/spv_drako3d.c
+   endif
    ifneq ($(HAVE_D3D11),1)
       CORE_SOURCES_C += $(CORE_DIR)/src/Cafe/HW/Latte/Renderer/granule_heap.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/d3d_uniforms.c
@@ -731,8 +737,12 @@ UAM_CXXFLAGS := -std=gnu++17
 
 LIB_GROUPS := CORE LRC FMT
 ifeq ($(HAVE_DEKO3D),1)
+ifeq ($(DEKO3D_SWITCH2),1)
+   LIBS += -luam2rt -lstdc++
+else
    LIB_GROUPS += UAM
    LIBS += $(UAM_LIB)
+endif
 endif
 ifeq ($(HAVE_LIBUSB),1)
    LIB_GROUPS += LIBUSB

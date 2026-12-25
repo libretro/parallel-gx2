@@ -35,6 +35,12 @@
 extern "C" {
 #endif
 
+/* The scratch memory a warp has: a stage that indexes its registers keeps
+ * all 128 of them there, four words each for 32 threads, which is 64 KB,
+ * and a little beside. In steps of 2 KB, as drako3d rounds what is between
+ * down. */
+#define DK_DEVICE_WARP_SCRATCH (80u * 1024)
+
 /* fences marking submits: a ring's room is handed out again as the GPU
  * passes them */
 #define DK_DEVICE_MARKS 64

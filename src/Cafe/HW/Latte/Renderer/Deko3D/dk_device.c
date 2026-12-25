@@ -183,6 +183,7 @@ dk_device *dk_device_new(DkDevice device, const dk_device_config *cfg)
    dkQueueMakerDefaults(&qm, device);
    qm.flags = DkQueueFlags_Graphics | DkQueueFlags_MediumPrio;
    qm.commandMemorySize = 4u * DK_QUEUE_MIN_CMDMEM_SIZE;
+   qm.perWarpScratchMemorySize = DK_DEVICE_WARP_SCRATCH;
    if (!(d->queue = dkQueueCreate(&qm)))
       goto fail;
    if (!ring_make(d, &d->rings[RING_CMD], cfg->cmd_bytes) || !ring_make(d, &d->rings[RING_DATA], cfg->data_bytes))
@@ -577,8 +578,12 @@ bool dk_shader_load(dk_device *d, DkShader *shader, const dk_dksh *module)
 {
    DkShaderMaker m;
    const int size = (int)align_up(module->code_size, DK_SHADER_CODE_ALIGNMENT);
-   const int at = retro_atomic_fetch_add_int(&d->code_head, size);
+   int at;
    unsigned char *code;
+   /* one that needs more would write over other threads' */
+   if (module->scratch > DK_DEVICE_WARP_SCRATCH)
+      return false;
+   at = retro_atomic_fetch_add_int(&d->code_head, size);
    /* the arena's last DK_SHADER_CODE_UNUSABLE_SIZE octets are not run from */
    if (at < 0 || (uint32_t)at + (uint32_t)size + DK_SHADER_CODE_UNUSABLE_SIZE > d->code_size)
       return false;

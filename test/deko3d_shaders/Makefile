@@ -9,6 +9,9 @@ CC ?= cc
 include ../file_io.mk
 DK := $(SRC)/Cafe/HW/Latte/Renderer/Deko3D
 
+# where deko3d.h is, as ../deko3d has it
+DEKO3D_INCLUDE ?= /opt/devkitpro/libnx/include
+
 all: dksh_check$(EXE)
 
 # the bridge (dk_uam.cpp) against uam's objects from its meson build in
@@ -24,10 +27,18 @@ dk_uam_check$(EXE): dk_uam_check.c $(DK)/dk_uam.cpp $(DK)/dk_uam.h $(DK)/dk_dksh
 	$(CXX) -o $@ dk_uam_check.o dk_dksh.o dk_uam.o $(UAM_OBJS) -lm
 	rm -f dk_uam_check.o dk_dksh.o dk_uam.o
 
-dksh_check$(EXE): dksh_check.c $(DK)/dk_dksh.c $(DK)/dk_dksh.h
-	$(CC) $(C89_FLAGS) -O1 -I$(DK) -o $@ dksh_check.c $(DK)/dk_dksh.c
+# the Switch 2's compile (dk_uam2.c): UAM2_SRC is a checkout of
+# github.com/ouncebrew/uam2, UAM2RT where its libuam2rt is, built for this
+# machine with -Druntime=true
+dk_uam2_check$(EXE): dk_uam2_check.c $(DK)/dk_uam2.c $(DK)/dk_uam2.h $(DK)/spv_drako3d.c $(DK)/spv_drako3d.h $(DK)/dk_glsl.c $(DK)/dk_dksh.c
+	$(CC) -std=gnu89 -Wall -Wdeclaration-after-statement -O1 -DHAVE_THREADS -DRSLC_EXTENDED -DRSLC_NO_TEXT -I$(DK) -I$(LRC)/include \
+		-I$(UAM2_SRC)/include -isystem $(DEKO3D_INCLUDE) -o $@ dk_uam2_check.c $(DK)/dk_uam2.c $(DK)/spv_drako3d.c $(DK)/dk_glsl.c \
+		$(DK)/dk_dksh.c $(LRC)/gfx/shaders/rslc_*.c $(LRC)/rthreads/rthreads.c -L$(UAM2RT) -Wl,-rpath,$(UAM2RT) -luam2rt -lpthread -lm
+
+dksh_check$(EXE): dksh_check.c $(DK)/dk_dksh.c $(DK)/dk_dksh.h $(DK)/dk_device.h
+	$(CC) $(C89_FLAGS) -O1 -I$(DK) -I$(LRC)/include -isystem $(DEKO3D_INCLUDE) -o $@ dksh_check.c $(DK)/dk_dksh.c
 
 clean:
-	rm -f dksh_check dksh_check.exe dk_uam_check dk_uam_check.exe *.o
+	rm -f dksh_check dksh_check.exe dk_uam_check dk_uam_check.exe dk_uam2_check dk_uam2_check.exe *.o
 
 .PHONY: all clean
