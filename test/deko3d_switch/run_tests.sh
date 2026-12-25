@@ -21,11 +21,14 @@ mkdir -p "$OUT"
 DK=src/Cafe/HW/Latte/Renderer/Deko3D
 C89="-std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement -Wno-long-long -Wno-variadic-macros -Wall -Wextra -Werror"
 INC="-Idependencies/libretro-common/include -isystem dependencies/Vulkan-Headers/include -isystem $DEVKITPRO/libnx/include"
-for f in $DK/*.c src/Cafe/HW/Latte/Renderer/granule_heap.c src/Cafe/HW/Latte/Renderer/latte_format.c \
+# (the Switch 2's dk_uam2.c and spv_drako3d.c, DEKO3D_SWITCH2=1, want uam2's
+# runtime library, which is not here)
+LAYERS=$(ls $DK/*.c | grep -v '/dk_uam2\.c$\|/spv_drako3d\.c$')
+for f in $LAYERS src/Cafe/HW/Latte/Renderer/granule_heap.c src/Cafe/HW/Latte/Renderer/latte_format.c \
 	src/Cafe/HW/Latte/Renderer/d3d_uniforms.c; do
 	$A-gcc $C89 $ARCH -O2 $INC -c "$f" -o "$OUT/$(basename "$f" .c).o"
 done
-echo "deko3d: $(ls $DK/*.c | wc -l) C89 layers compiled for the Switch"
+echo "deko3d: $(echo "$LAYERS" | wc -l) C89 layers compiled for the Switch"
 CORE="-std=gnu++20 $ARCH -fsyntax-only -DENABLE_LIBRETRO -DRETRO_CORE -DVK_NO_PROTOTYPES -DENABLE_VULKAN -DENABLE_DEKO3D \
 	-DEMULATOR_VERSION_MAJOR=0 -DEMULATOR_VERSION_MINOR=0 -DEMULATOR_VERSION_PATCH=0 -DEMULATOR_HASH=0 \
 	-Isrc -Isrc/Cafe -Isrc/Common -Isrc/util -Isrc/Cemu -Isrc/input -Isrc/config -Isrc/audio -Isrc/gui -Isrc/gui/interface \

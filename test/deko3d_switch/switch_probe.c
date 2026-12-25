@@ -27,7 +27,7 @@ int main(void)
    memset(&c, 0, sizeof(c));
    c.cmd_bytes = c.data_bytes = c.image_bytes = c.code_bytes = 1 << 20;
    c.images = c.samplers = 64;
-   d = dk_device_new(dkDeviceCreate(&dm), &c, true);
+   d = dk_device_new(dkDeviceCreate(&dm), &c);
    if (!n || !dk_dksh_read(s_module, n, &m) || !d)
       return 1;
    dk_present_free(dk_present_new(NULL, d));

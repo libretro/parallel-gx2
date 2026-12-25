@@ -4,6 +4,8 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## Unreleased
 
+- The Switch job builds the deko3d renderer again: it leaves out the Switch 2's units, which want uam2's runtime library, and its program calls `dk_device_new` as it is now.
+
 - Direct3D 11, Direct3D 12 and deko3d mark the targets a draw sequence wrote, as the other renderers do: the texture cache now copies a target the scissor made shorter into the whole surface it overlaps, and reads a target back where the title reads it. A title drawing its top half under a scissor showed nothing there on Direct3D.
 - Direct3D 11 presents the frame: the blit into the picture handed to the frontend bound its target before its source, so the runtime no longer unbinds the source still bound as the title's target (the frontend was handed a black picture).
 - A Wii U program of the tests' own (`test/title_frames/title`, made with devkitPPC, wut and CafeGLSL, committed with its source) is run in the core by a frontend of the tests' (`test/title_frames`), its frame checked where it draws a triangle, a texture, the depth test, blending and instances: on Linux through Vulkan, on Windows through Direct3D 11 and 12. A job makes the program again from its source and compares it with the one committed.
