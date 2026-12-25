@@ -164,12 +164,10 @@ void CemuCommonInit()
 
 void ppcAsmTest();
 void gx2CopySurfaceTest();
-void ExpressionParser_test();
 void FSTVolumeTest();
 
 void UnitTests()
 {
-	ExpressionParser_test();
 	gx2CopySurfaceTest();
 	ppcAsmTest();
 	FSTVolumeTest();

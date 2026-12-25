@@ -990,6 +990,15 @@ jobs:
           make -C test/base64 clean
           SANITIZER=address,undefined ./test/base64/run_tests.sh
 
+      - name: "Expressions"
+        # the C (C89) graphic packs', patches' and the PPC assembler's
+        # expressions are evaluated in, against Cemu's parser as it was on
+        # random expressions; plain and under ASan + UBSan
+        run: |
+          ./test/expression/run_tests.sh
+          make -C test/expression clean
+          SANITIZER=address,undefined ./test/expression/run_tests.sh
+
       - name: "eTickets"
         # the C (C89) a DLC's title.tik is read in for the contents it grants,
         # every offset in it checked; plain and under ASan + UBSan
@@ -1329,6 +1338,10 @@ jobs:
         # on Windows' own threads, where MinGW frees a thread_local's
         # storage before its destructor runs (thread_end.h)
         run: CC=gcc CXX=g++ EXE=.exe ./test/thread_end/run_tests.sh
+
+      - name: "Expressions"
+        # the C evaluator against Cemu's parser as it was, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/expression/run_tests.sh
 
       - name: "log.txt"
         # written in place through Windows' own file calls, from eight

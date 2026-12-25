@@ -1,73 +1,50 @@
 #pragma once
 #include "Common/precompiled.h"
 
-#include <string>
-#include <queue>
-#include <stack>
-#include <unordered_map>
-#include <memory>
-#include <charconv>
+#include <new>
+#include <stdexcept>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 
-#include "boost/functional/hash_fwd.hpp"
-#include <fmt/format.h>
+#include "Cemu/ExpressionParser/expr_eval.h"
 
-#include <charconv>
-
-// See helpers.h: no floating-point std::from_chars on libc++ or on MinGW's libstdc++.
-#if !defined(__cpp_lib_to_chars)
-#include "Common/unix/fast_float.h"
- #define _EP_FROM_CHARS_DBL(...) _convFastFloatResult(fast_float::from_chars(__VA_ARGS__))
-
-inline std::from_chars_result _convFastFloatResult(fast_float::from_chars_result r)
-{
-	std::from_chars_result nr;
-	nr.ptr = r.ptr;
-	nr.ec = r.ec;
-	return nr;
-}
-#else
- #define _EP_FROM_CHARS_DBL(...) std::from_chars(__VA_ARGS__)
-#endif
-
+// Cemu's expression parser over the C evaluator (expr_eval.c): doubles, or
+// 32- or 64-bit integers by TType. An expression that does not evaluate
+// throws std::runtime_error with what was wrong.
 template<class TType = double>
 class TExpressionParser
 {
-	// starting with Cemu 2.7 reloc modifiers (like @ha or @l) have been changed to match LLVM/GAS behavior
-	// they may only be used once in an expression and get applied to the final result of the expression, regardless of their location
-	// E.g. "var@ha + 0x20" was intepreted as ha(var) + 0x20 before, now it's interpreted as ha(var+0x20)
-	enum class RelocModifier
-	{
-		None = 0,
-		High, // @hi @h
-		HighArithmetic, // @ha
-		Low, // @lo @l
-	};
+	static_assert(std::is_arithmetic_v<TType> && std::is_signed_v<TType>);
+	static constexpr expr_mode kMode = std::is_floating_point_v<TType> ? EXPR_F64 : sizeof(TType) <= 4 ? EXPR_I32 : EXPR_I64;
 
 public:
-	static_assert(std::is_arithmetic_v<TType>);
 	using ConstantCallback_t = TType(*)(std::string_view var_name);
 	using FunctionCallback_t = TType(*)(std::string_view var_name, TType parameter);
 
-	static TType ExpressionFuncHA(TType input)
+	TExpressionParser() { expr_init(&m_p, kMode); }
+	TExpressionParser(const TExpressionParser& o) : m_constant_callback(o.m_constant_callback), m_function_callback(o.m_function_callback)
 	{
-		uint32 addr = (uint32)input;
-		addr = (((addr >> 16) + ((addr & 0x8000) ? 1 : 0)) & 0xffff);
-		return (TType)addr;
+		expr_init(&m_p, kMode);
+		if (!expr_copy(&m_p, &o.m_p))
+			throw std::bad_alloc();
 	}
+	TExpressionParser(TExpressionParser&& o) noexcept : m_p(o.m_p), m_constant_callback(o.m_constant_callback), m_function_callback(o.m_function_callback)
+	{
+		expr_init(&o.m_p, kMode);
+	}
+	TExpressionParser& operator=(TExpressionParser o) noexcept
+	{
+		std::swap(m_p, o.m_p);
+		m_constant_callback = o.m_constant_callback;
+		m_function_callback = o.m_function_callback;
+		return *this;
+	}
+	~TExpressionParser() { expr_free(&m_p); }
 
-	static TType ExpressionFuncHI(TType input)
-	{
-		uint32 addr = (uint32)input;
-		addr = (addr >> 16) & 0xffff;
-		return (TType)addr;
-	}
-
-	static TType ExpressionFuncLO(TType input)
-	{
-		uint32 addr = (uint32)input;
-		addr &= 0xffff;
-		return (TType)addr;
-	}
+	static TType ExpressionFuncHA(TType input) { return FromAddr(expr_ha(ToAddr(input))); }
+	static TType ExpressionFuncHI(TType input) { return FromAddr(expr_hi(ToAddr(input))); }
+	static TType ExpressionFuncLO(TType input) { return FromAddr(expr_lo(ToAddr(input))); }
 
 	template<typename T>
 	T Evaluate(std::string_view expression) const
@@ -78,355 +55,20 @@ public:
 
 	[[nodiscard]] TType Evaluate(std::string_view expression) const
 	{
-		std::queue<std::shared_ptr<TokenBase>> output;
-		std::stack<std::shared_ptr<TokenBase>> operators;
-		RelocModifier relocModifier = RelocModifier::None;
-
-		if (expression.empty())
-		{
-			throw std::runtime_error(fmt::format("empty expression is not allowed"));
-		}
-
-		bool last_operator_token = true;
-
-		// tokenize and apply shunting-yard
-		for (size_t i = 0; i < expression.size(); )
-		{
-			const char c = expression[i];
-
-			// skip whitespaces
-			if (isblank(c))
-			{
-				++i;
-				continue;
-			}
-
-			// extract numbers
-			if (isdigit(c) || (last_operator_token && (c == '-' || c == '+')))
-			{
-				const std::string_view view(expression.data() + i, expression.size() - i);
-				size_t offset = 0;
-				auto converted = (TType)ConvertString(view, &offset);
-				output.emplace(std::make_shared<TokenNumber>(converted));
-				i += offset;
-				last_operator_token = false;
-				// check for relocation modifier suffix (e.g. 74@ha)
-				i += ParseRelocModifier(expression.substr(i), relocModifier, false); // can throw
-				continue;
-			}
-			// check for variables
-			if (isalpha(c) || c == '_' || c == '$')
-			{
-				size_t j;
-				for (j = i + 1; j < expression.size(); ++j)
-				{
-					const char v = expression[j];
-					if (!isalpha(v) && !isdigit(v) && v != '_' && v != '@' && v != '.')
-					{
-						break;
-					}
-				}
-
-				const size_t len = j - i;
-				std::string_view view = expression.substr(i, len);
-
-				// check for relocation modifier
-				if (auto suffixPos = view.find_last_of('@'); suffixPos != std::string::npos)
-				{
-					sint32 modifierLength = ParseRelocModifier(view.substr(suffixPos), relocModifier, true);
-					view.remove_suffix(modifierLength);
-				}
-				// check for function
-				if (m_function_callback)
-				{
-					// todo skip whitespaces
-					if (j < expression.size() && expression[j] == '(')
-					{
-						operators.emplace(std::make_shared<TokenUnaryOperator>(TokenUnaryOperator::kFunction, view));
-						operators.emplace(std::make_shared<TokenParenthese>());
-						i += len + 1;
-
-						last_operator_token = true;
-						continue;
-					}
-				}
-
-				TType value;
-				const auto it = m_constants.find(std::string{ view });
-				if (it == m_constants.cend())
-				{
-					if (m_constant_callback == nullptr)
-						throw std::runtime_error(fmt::format("unknown constant found \"{}\" in expression: {}", view, expression));
-
-					value = m_constant_callback(view);
-				}
-				else
-					value = it->second;
-
-				output.emplace(std::make_shared<TokenNumber>(value));
-				i += len;
-
-				last_operator_token = false;
-				continue;
-			}
-
-			// parenthese
-			if (c == '(')
-			{
-				operators.emplace(std::make_shared<TokenParenthese>());
-				++i;
-
-				last_operator_token = true;
-				continue;
-			}
-
-			if (c == ')')
-			{
-				bool match = false;
-				while (!operators.empty())
-				{
-					const auto op = std::dynamic_pointer_cast<TokenParenthese>(operators.top());
-					if (!op)
-					{
-						output.emplace(operators.top());
-						operators.pop();
-						continue;
-					}
-
-					operators.pop();
-					match = true;
-					break;
-				}
-
-				if (!match && operators.empty())
-				{
-					throw std::runtime_error(fmt::format("parentheses mismatch: {}", expression));
-				}
-
-				++i;
-				continue;
-			}
-
-			// supported operations
-			std::shared_ptr<TokenOperator> operator_token;
-			switch (c)
-			{
-			case '+':
-				operator_token = std::make_shared<TokenOperator>(TokenOperator::kAddition, 2);
-				break;
-			case '-':
-				operator_token = std::make_shared<TokenOperator>(TokenOperator::kSubtraction, 2);
-				break;
-			case '*':
-				operator_token = std::make_shared<TokenOperator>(TokenOperator::kMultiplication, 3);
-				break;
-			case '/':
-				operator_token = std::make_shared<TokenOperator>(TokenOperator::kDivision, 3);
-				break;
-			case '^':
-				operator_token = std::make_shared<TokenOperator>(TokenOperator::kPow, 4, true);
-				break;
-			case '%':
-				operator_token = std::make_shared<TokenOperator>(TokenOperator::kModulo, 3);
-				break;
-			case '=':
-				if ((i + 1) < expression.size() && expression[i + 1] == '=')
-				{
-					operator_token = std::make_shared<TokenOperator>(TokenOperator::kEqual, 1);
-					++i;
-				}
-				break;
-			case '!':
-				if ((i + 1) < expression.size() && expression[i + 1] == '=')
-				{
-					operator_token = std::make_shared<TokenOperator>(TokenOperator::kNotEqual, 1);
-					++i;
-				}
-				break;
-			case '<':
-				if ((i + 1) < expression.size() && expression[i + 1] == '=')
-				{
-					operator_token = std::make_shared<TokenOperator>(TokenOperator::kLessOrEqual, 1);
-					++i;
-				}
-				else
-				{
-					operator_token = std::make_shared<TokenOperator>(TokenOperator::kLessThan, 1);
-				}
-				break;
-			case '>':
-				if ((i + 1) < expression.size() && expression[i + 1] == '=')
-				{
-					operator_token = std::make_shared<TokenOperator>(TokenOperator::kGreaterOrEqual, 1);
-					++i;
-				}
-				else
-				{
-					operator_token = std::make_shared<TokenOperator>(TokenOperator::kGreaterThan, 1);
-				}
-				break;
-			}
-
-			if (!operator_token)
-				throw std::runtime_error(fmt::format("invalid operator found in expression: {}", expression));
-
-			while (!operators.empty())
-			{
-				const auto op = std::dynamic_pointer_cast<TokenOperator>(operators.top());
-				if (op && ((!operator_token->right_ass && operator_token->prec <= op->prec) || (operator_token->right_ass && operator_token->prec < op->prec)))
-				{
-					output.emplace(operators.top());
-					operators.pop();
-					continue;
-				}
-
-				break;
-			}
-
-			operators.emplace(operator_token);
-			++i;
-			last_operator_token = true;
-		}
-
-		while (!operators.empty())
-		{
-			const auto parenthese = std::dynamic_pointer_cast<TokenParenthese>(operators.top());
-			if (parenthese)
-			{
-				throw std::runtime_error(fmt::format("parentheses mismatch in expression: {}", expression));
-			}
-
-			output.push(operators.top());
-			operators.pop();
-		}
-
-		// evaluate tokens in output queue
-		std::stack<TType> evaluation;
-		while (!output.empty())
-		{
-			const auto number = std::dynamic_pointer_cast<TokenNumber>(output.front());
-			if (number)
-			{
-				evaluation.emplace(number->number);
-				output.pop();
-				continue;
-			}
-
-			if (const auto unop = std::dynamic_pointer_cast<TokenUnaryOperator>(output.front()))
-			{
-				if (evaluation.size() < 1)
-					throw std::runtime_error("not enough parameters for equation");
-
-				const auto parameter = evaluation.top();
-				evaluation.pop();
-
-				switch (unop->op)
-				{
-				case TokenUnaryOperator::kFunction:
-					evaluation.emplace(m_function_callback(unop->symbol, parameter));
-					break;
-				default:
-					throw std::runtime_error("unsupported operation constant");
-				}
-
-				output.pop();
-				continue;
-			}
-			else if (const auto op = std::dynamic_pointer_cast<TokenOperator>(output.front()))
-			{
-				if (evaluation.size() < 2)
-					throw std::runtime_error("not enough parameters for equation");
-
-				const auto rhs = evaluation.top();
-				evaluation.pop();
-
-				const auto lhs = evaluation.top();
-				evaluation.pop();
-
-				switch (op->op)
-				{
-				case TokenOperator::kAddition:
-					evaluation.emplace(lhs + rhs);
-					break;
-				case TokenOperator::kSubtraction:
-					evaluation.emplace(lhs - rhs);
-					break;
-				case TokenOperator::kMultiplication:
-					evaluation.emplace(lhs * rhs);
-					break;
-				case TokenOperator::kDivision:
-					if (rhs == 0.0) evaluation.emplace((TType)0.0);
-					else evaluation.emplace(lhs / rhs);
-					break;
-				case TokenOperator::kPow:
-					evaluation.emplace((TType)std::pow(lhs, rhs));
-					break;
-				case TokenOperator::kModulo:
-					if (std::round(rhs) == 0.0)
-						evaluation.emplace((TType)0.0);
-					else
-						evaluation.emplace((TType)((sint64)std::round(lhs) % (sint64)std::round(rhs)));
-					break;
-				case TokenOperator::kEqual:
-					if constexpr (std::is_floating_point_v<TType>)
-						evaluation.emplace((TType)(std::abs(lhs - rhs) <= 0.0000000001 ? 1 : 0));
-					else
-						evaluation.emplace(lhs == rhs ? 1 : 0);
-					break;
-				case TokenOperator::kNotEqual:
-					if constexpr (std::is_floating_point_v<TType>)
-						evaluation.emplace((TType)(std::abs(lhs - rhs) > 0.0000000001 ? 1 : 0));
-					else
-						evaluation.emplace(lhs != rhs ? 1 : 0);
-					break;
-				case TokenOperator::kLessThan:
-					evaluation.emplace((TType)(lhs < rhs ? 1 : 0));
-					break;
-				case TokenOperator::kLessOrEqual:
-					evaluation.emplace((TType)(lhs <= rhs ? 1 : 0));
-					break;
-				case TokenOperator::kGreaterThan:
-					evaluation.emplace((TType)(lhs > rhs ? 1 : 0));
-					break;
-				case TokenOperator::kGreaterOrEqual:
-					evaluation.emplace((TType)(lhs >= rhs ? 1 : 0));
-					break;
-				default:
-					throw std::runtime_error("unsupported operation constant");
-				}
-
-				output.pop();
-				continue;
-			}
-		}
-
-		if (relocModifier == RelocModifier::High)
-			evaluation.top() = ExpressionFuncHI(evaluation.top());
-		else if (relocModifier == RelocModifier::HighArithmetic)
-			evaluation.top() = ExpressionFuncHA(evaluation.top());
-		else if (relocModifier == RelocModifier::Low)
-			evaluation.top() = ExpressionFuncLO(evaluation.top());
-
-		return evaluation.top();
+		expr_parser p = m_p; // the table shared, the callbacks this one's
+		expr_num out;
+		char err[512];
+		p.constant_fn = m_constant_callback ? ConstantTrampoline : nullptr;
+		p.function_fn = m_function_callback ? FunctionTrampoline : nullptr;
+		p.user = const_cast<TExpressionParser*>(this);
+		if (!expr_eval(&p, expression.data(), expression.size(), &out, err, sizeof(err)))
+			throw std::runtime_error(err);
+		return ToT(out);
 	}
 
 	[[nodiscard]] bool IsValidExpression(std::string_view expression) const
 	{
-		try
-		{
-			TExpressionParser<TType> ep;
-			ep.AddConstantCallback(
-				[](std::string_view sv) -> TType
-				{
-					return (TType)1;
-				});
-			static_cast<void>(ep.Evaluate(expression));
-			return true;
-		}
-		catch (...)
-		{
-			return false;
-		}
+		return expr_valid(kMode, expression.data(), expression.size());
 	}
 
 	[[nodiscard]] bool IsConstantExpression(std::string_view expression) const
@@ -444,18 +86,24 @@ public:
 
 	void AddConstant(std::string_view name, TType value)
 	{
-		m_constants[std::string(name)] = value;
+		if (!expr_set_constant(&m_p, name.data(), name.size(), FromT(value), true))
+			throw std::bad_alloc();
 	}
 
 	// only adds constant if not added yet
 	void TryAddConstant(std::string_view name, TType value)
 	{
-		m_constants.try_emplace(std::string{ name }, value);
+		if (!expr_set_constant(&m_p, name.data(), name.size(), FromT(value), false))
+			throw std::bad_alloc();
 	}
 
 	void AddConstant(std::string_view name, std::string_view value)
 	{
-		AddConstant(name, ConvertString(value));
+		double d;
+		char err[256];
+		if (!expr_number(value.data(), value.size(), &d, nullptr, err, sizeof(err)))
+			throw std::runtime_error(err);
+		AddConstant(name, (TType)d);
 	}
 
 	void AddConstantCallback(ConstantCallback_t callback)
@@ -467,205 +115,70 @@ public:
 	{
 		m_function_callback = callback;
 	}
+
 private:
-	std::unordered_map<std::string, TType> m_constants;
+	expr_parser m_p;
 	ConstantCallback_t m_constant_callback = nullptr;
 	FunctionCallback_t m_function_callback = nullptr;
 
-	static bool _isNumberWithDecimalPoint(std::string_view str)
+	static expr_num FromT(TType v)
 	{
-		return str.find('.') != std::string_view::npos;
-	}
-
-	// update current relocation modifier for the expression
-	void SetRelocationModifier(RelocModifier& relocModifier, RelocModifier newModifier) const
-	{
-		if (relocModifier == newModifier)
-			return;
-		// catch mismatching relocation modifiers (e.g. sym@ha + sym2@lo)
-		if (relocModifier != RelocModifier::None)
-			throw std::runtime_error(fmt::format("Mismatching relocation modifiers (suffix @..) in expression"));
-		relocModifier = newModifier;
-	}
-
-	// parse modifiers like @ha, @l. Throws on parse error (unless ignored). Returns length of parsed suffix including @ symbol
-	sint32 ParseRelocModifier(std::string_view str, RelocModifier& relocModifier, bool ignoreParseError) const
-	{
-		auto origStr = str;
-		if (str.empty() || str[0] != '@')
-			return 0;
-		// skip the @
-		str.remove_prefix(1);
-		if (str.empty())
-			return 0;
-		char c0 = std::tolower(str[0]);
-		// check for two character modifiers: lo, ha, hi
-		if (str.size() >= 2)
-		{
-			char c1 = std::tolower(str[1]);
-			if (c0 == 'h' && c1 == 'a')
-			{
-				SetRelocationModifier(relocModifier, RelocModifier::HighArithmetic);
-				return 3;
-			}
-			else if (c0 == 'h' && c1 == 'i')
-			{
-				SetRelocationModifier(relocModifier, RelocModifier::High);
-				return 3;
-			}
-			else if (c0 == 'l' && c1 == 'o')
-			{
-				SetRelocationModifier(relocModifier, RelocModifier::Low);
-				return 3;
-			}
-		}
-		// check for single character modifiers
-		if (c0 == 'h')
-		{
-			SetRelocationModifier(relocModifier, RelocModifier::High);
-			return 2;
-		}
-		else if (c0 == 'l')
-		{
-			SetRelocationModifier(relocModifier, RelocModifier::Low);
-			return 2;
-		}
-		if (!ignoreParseError)
-			throw std::runtime_error(fmt::format("Unknown relocation modifier (only @lo, @hi, @ha, @l, @h are supported) at: {}", origStr));
-		return 0;
-	}
-
-	double ConvertString(std::string_view str, size_t* index_after = nullptr) const
-	{
-		const char* strInitial = str.data();
-		if (str.empty())
-			throw std::runtime_error("can't parse empty number");
-
-		double result;
-		std::from_chars_result chars_result;
-
-		const bool is_negative = str[0] == '-';
-		if (is_negative || str[0] == '+')
-			str = str.substr(1);
-
-		if (str.size() >= 3 && str[0] == '0' && tolower(str[1]) == 'x')
-		{
-			str = str.substr(2);
-			// find end of number
-			const auto end = std::find_if_not(str.cbegin(), str.cend(), isxdigit);
-
-			int64_t tmp;
-			chars_result = std::from_chars(str.data(), str.data() + std::distance(str.cbegin(), end), tmp, 16);
-			result = (double)tmp;
-		}
-		// a number prefixed with 0 and no decimal point is considered a hex number
-		else if (str.size() >= 2 && str[0] == '0' && isxdigit(str[1]) && !_isNumberWithDecimalPoint(str))
-		{
-			str = str.substr(1);
-			// find end of number
-			const auto end = std::find_if_not(str.cbegin(), str.cend(), isxdigit);
-
-			int64_t tmp;
-			chars_result = std::from_chars(str.data(), str.data() + std::distance(str.cbegin(), end), tmp, 16);
-			result = (double)tmp;
-		}
+		expr_num n;
+		if constexpr (kMode == EXPR_F64)
+			n.f = (double)v;
 		else
-		{
-			if (str[0] == '+')
-				str = str.substr(1);
-
-			bool has_point = false;
-			bool has_exponent = false;
-			const auto end = std::find_if_not(str.cbegin(), str.cend(),
-				[&has_point, &has_exponent](char c) -> bool
-				{
-					if (isdigit(c))
-						return true;
-
-					if (c == '.' && !has_point)
-					{
-						has_point = true;
-						return true;
-					}
-
-					if (tolower(c) == 'e' && !has_exponent)
-					{
-						has_exponent = true;
-						// TODO: after exponent might be + and - allowed?
-						return true;
-					}
-					return false;
-				});
-			chars_result = _EP_FROM_CHARS_DBL(str.data(), str.data() + std::distance(str.cbegin(), end), result);
-		}
-
-		if (chars_result.ec == std::errc())
-		{
-			if (index_after)
-				*index_after = chars_result.ptr - strInitial;
-
-			if (is_negative)
-				result *= -1.0;
-
-			return result;
-		}
-		else
-			throw std::runtime_error(fmt::format("can't parse number: {}", str));
+			n.i = (int64_t)v;
+		return n;
 	}
 
-	struct TokenBase
+	static TType ToT(expr_num n)
 	{
-		virtual ~TokenBase() = default;
-	};
+		if constexpr (kMode == EXPR_F64)
+			return (TType)n.f;
+		else
+			return (TType)n.i;
+	}
 
-	struct TokenUnaryOperator : TokenBase
+	static uint32 ToAddr(TType v)
 	{
-		enum Operator
+		if constexpr (kMode == EXPR_F64)
+			return (uint32)(uint64)(sint64)v;
+		else
+			return (uint32)v;
+	}
+
+	static TType FromAddr(uint32 a)
+	{
+		return (TType)a;
+	}
+
+	static expr_num ConstantTrampoline(void* user, const char* name, size_t len, bool* error)
+	{
+		const TExpressionParser* self = (const TExpressionParser*)user;
+		try
 		{
-			kFunction,
-		};
-
-		TokenUnaryOperator(Operator op) : op(op) {}
-		TokenUnaryOperator(Operator op, std::string_view symbol) : op(op), symbol(symbol) {}
-
-		Operator op;
-		std::string_view symbol;
-	};
-
-	struct TokenOperator : TokenBase
-	{
-		enum Operator
+			return FromT(self->m_constant_callback(std::string_view(name, len)));
+		}
+		catch (...)
 		{
-			kAddition,
-			kSubtraction,
-			kMultiplication,
-			kDivision,
-			kPow,
-			kModulo,
-			kEqual,
-			kNotEqual,
-			kLessThan,
-			kLessOrEqual,
-			kGreaterThan,
-			kGreaterOrEqual,
-		};
+			*error = true;
+			return FromT((TType)0);
+		}
+	}
 
-		TokenOperator(Operator op, int prec, bool right_ass = false) : op(op), prec(prec), right_ass(right_ass) {}
-		Operator op;
-		int prec;
-		bool right_ass;
-	};
-
-	struct TokenParenthese : TokenBase {};
-
-	struct TokenNumber : TokenBase
+	static expr_num FunctionTrampoline(void* user, const char* name, size_t len, expr_num arg, bool* error)
 	{
-		TokenNumber(TType number) : number(number) {}
-		TType number;
-	};
+		const TExpressionParser* self = (const TExpressionParser*)user;
+		try
+		{
+			return FromT(self->m_function_callback(std::string_view(name, len), ToT(arg)));
+		}
+		catch (...)
+		{
+			*error = true;
+			return FromT((TType)0);
+		}
+	}
 };
 
 class ExpressionParser : public TExpressionParser<double> {};
-
-void ExpressionParser_test();
-

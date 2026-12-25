@@ -77,6 +77,7 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/upscaler.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/points_gs.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/d3d_uniforms.c \
+	$(CORE_DIR)/src/Cemu/ExpressionParser/expr_eval.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/latte_format.c \
 	$(CORE_DIR)/src/Cafe/IOSU/PDM/pdm_store.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_olv/olv_offline.c \
@@ -356,7 +357,6 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/TitleList/TitleConverter.cpp \
 	$(CORE_DIR)/src/Cafe/TitleList/TitleInfo.cpp \
 	$(CORE_DIR)/src/Cafe/TitleList/TitleList.cpp \
-	$(CORE_DIR)/src/Cemu/ExpressionParser/ExpressionParser.cpp \
 	$(CORE_DIR)/src/Cemu/Logging/CemuLogging.cpp \
 	$(CORE_DIR)/src/Cemu/PPCAssembler/ppcAssembler.cpp \
 	$(CORE_DIR)/src/Cemu/napi/napi.cpp \
