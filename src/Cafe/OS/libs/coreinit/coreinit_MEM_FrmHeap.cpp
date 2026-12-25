@@ -1,10 +1,23 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM_FrmHeap.h"
+#include "Cafe/OS/libs/coreinit/guest_heap.h"
+
+// The frame heap's exports over guest_heap.c, under the heap's lock
 
 namespace coreinit
 {
-	bool __FrmHeapDebug_IsValid(MEMFrmHeap* frmHeap, const char* funcName)
+	static uint32 _guestAddr(const void* p)
+	{
+		return MEMPTR<void>((void*)p).GetMPTR();
+	}
+
+	static void* _hostPtr(uint32 a)
+	{
+		return MEMPTR<void>(a).GetPtr();
+	}
+
+	static bool __FrmHeapDebug_IsValid(MEMHeapHandle frmHeap, const char* funcName)
 	{
 		if (!frmHeap)
 		{
@@ -19,33 +32,20 @@ namespace coreinit
 		return true;
 	}
 
-	MEMFrmHeap* MEMCreateFrmHeapEx(void* memStart, uint32 size, uint32 createFlags)
+	MEMHeapHandle MEMCreateFrmHeapEx(void* memStart, uint32 size, uint32 createFlags)
 	{
 		cemu_assert_debug(memStart);
-
-		uintptr_t startAddr = (uintptr_t)memStart;
-		uintptr_t endAddr = startAddr + size;
-
-		// align and pad address
-		startAddr = (startAddr + 3) & ~3;
-		endAddr &= ~3;
-
-		if (startAddr == 0)
+		uint32 end = 0;
+		const uint32 header = frmh_create(memory_base, _guestAddr(memStart), size, &end);
+		if (!header)
 			return nullptr;
-		if (startAddr > endAddr || (endAddr - startAddr) < sizeof(MEMFrmHeap))
-			return nullptr;
-
-		MEMFrmHeap* frmHeap = (MEMFrmHeap*)startAddr;
-		MEMInitHeapBase(frmHeap, MEMHeapMagic::FRAME_HEAP, (void*)((uintptr_t)startAddr + sizeof(MEMFrmHeap)), (void*)endAddr, createFlags);
-		frmHeap->allocationHead = frmHeap->heapStart;
-		frmHeap->allocationTail = frmHeap->heapEnd;
-		frmHeap->recordedStates = nullptr;
-
+		MEMHeapHandle frmHeap = (MEMHeapHandle)_hostPtr(header);
+		MEMInitHeapBase(frmHeap, MEMHeapMagic::FRAME_HEAP, _hostPtr(header + FRMH_HEADER_SIZE), _hostPtr(end), createFlags);
 		MEMHeapTable_Add(frmHeap);
 		return frmHeap;
 	}
 
-	void* MEMDestroyFrmHeap(MEMFrmHeap* frmHeap)
+	void* MEMDestroyFrmHeap(MEMHeapHandle frmHeap)
 	{
 		if (!__FrmHeapDebug_IsValid(frmHeap, "MEMDestroyFrmHeap"))
 			return nullptr;
@@ -54,181 +54,67 @@ namespace coreinit
 		return frmHeap;
 	}
 
-	uint32 MEMGetAllocatableSizeForFrmHeapEx(MEMFrmHeap* frmHeap, sint32 alignment)
+	uint32 MEMGetAllocatableSizeForFrmHeapEx(MEMHeapHandle frmHeap, sint32 alignment)
 	{
 		if (!__FrmHeapDebug_IsValid(frmHeap, "MEMGetAllocatableSizeForFrmHeapEx"))
 			return 0;
 		frmHeap->AcquireLock();
-		uint32 allocatableSize = 0;
-		bool negativeAlignment = alignment < 0;
-		if (negativeAlignment)
-			alignment = -alignment;
-		uint32 bits = (uint32)alignment;
-		if (bits == 0 || (bits & (bits - 1)) != 0)
-		{
-			cemuLog_log(LogType::APIErrors, "MEMGetAllocatableSizeForFrmHeapEx(): Invalid alignment");
-			return 0;
-		}
-		if (negativeAlignment)
-		{
-			cemu_assert_unimplemented();
-		}
-		else
-		{
-			uint32 headAllocator = frmHeap->allocationHead.GetMPTR();
-			uint32 tailAllocator = frmHeap->allocationTail.GetMPTR();
-			uint32 allocStart = (headAllocator + alignment - 1) & ~(alignment - 1);
-			if (allocStart <= tailAllocator)
-			{
-				allocatableSize = tailAllocator - allocStart;
-			}
-		}
+		const uint32 size = frmh_allocatable(memory_base, _guestAddr(frmHeap), alignment);
 		frmHeap->ReleaseLock();
-		return allocatableSize;
+		return size;
 	}
 
-	void* MEMiGetFreeStartForFrmHeap(MEMFrmHeap* heap)
+	void* MEMiGetFreeStartForFrmHeap(MEMHeapHandle heap)
 	{
 		if (!__FrmHeapDebug_IsValid(heap, "MEMiGetFreeStartForFrmHeap"))
 			return nullptr;
-		return heap->allocationHead;
+		return _hostPtr(frmh_free_start(memory_base, _guestAddr(heap)));
 	}
 
-	void* MEMiGetFreeEndForFrmHeap(MEMFrmHeap* heap)
+	void* MEMiGetFreeEndForFrmHeap(MEMHeapHandle heap)
 	{
 		if (!__FrmHeapDebug_IsValid(heap, "MEMiGetFreeEndForFrmHeap"))
 			return nullptr;
-		return heap->allocationTail;
+		return _hostPtr(frmh_free_end(memory_base, _guestAddr(heap)));
 	}
 
-	void* __FrmHeap_AllocFromHead(MEMFrmHeap* frmHeap, uint32 size, sint32 alignment)
-	{
-		uint32 head = frmHeap->allocationHead.GetMPTR();
-		uint32 tail = frmHeap->allocationTail.GetMPTR();
-		uint32 allocStart = (head + alignment - 1) & ~(alignment - 1);
-		if ((allocStart + size) <= tail)
-		{
-			auto prevHead = frmHeap->allocationHead;
-			frmHeap->allocationHead = allocStart + size;
-			if (frmHeap->HasOptionClear())
-				memset(prevHead.GetPtr(), 0, frmHeap->allocationHead.GetMPTR() - prevHead.GetMPTR());
-			return MEMPTR<void>(allocStart).GetPtr();
-		}
-		return nullptr;
-	}
-
-	void* __FrmHeap_AllocFromTail(MEMFrmHeap* frmHeap, uint32 size, sint32 alignment)
-	{
-		uint32 head = frmHeap->allocationHead.GetMPTR();
-		uint32 tail = frmHeap->allocationTail.GetMPTR();
-		uint32 allocStart = (tail - size) & ~(alignment - 1);
-		if (allocStart >= head)
-		{
-			auto prevTail = frmHeap->allocationTail;
-			frmHeap->allocationTail = allocStart;
-			if (frmHeap->HasOptionClear())
-				memset(frmHeap->allocationTail.GetPtr(), 0, prevTail.GetMPTR() - frmHeap->allocationTail.GetMPTR());
-			return MEMPTR<void>(allocStart).GetPtr();
-		}
-		return nullptr;
-	}
-
-	void* MEMAllocFromFrmHeapEx(MEMFrmHeap* frmHeap, uint32 size, sint32 alignment)
+	void* MEMAllocFromFrmHeapEx(MEMHeapHandle frmHeap, uint32 size, sint32 alignment)
 	{
 		if (!__FrmHeapDebug_IsValid(frmHeap, "MEMAllocFromFrmHeapEx"))
 			return nullptr;
-		if (size == 0)
-			size = 4;
-		size = (size + 3) & ~3; // pad to 4 byte alignment
 		frmHeap->AcquireLock();
-		void* mem;
-		if (alignment >= 0)
-			mem = __FrmHeap_AllocFromHead(frmHeap, size, alignment);
-		else
-			mem = __FrmHeap_AllocFromTail(frmHeap, size, -alignment);
+		const uint32 mem = frmh_alloc(memory_base, _guestAddr(frmHeap), size, alignment);
 		frmHeap->ReleaseLock();
-		return mem;
+		return _hostPtr(mem);
 	}
 
-	void __FrmHeap_FreeFromHead(MEMFrmHeap* frmHeap)
-	{
-		cemu_assert_debug(frmHeap->recordedStates.IsNull());
-		frmHeap->recordedStates = nullptr;
-		frmHeap->allocationHead = frmHeap->heapStart;
-	}
-
-	void __FrmHeap_FreeFromTail(MEMFrmHeap* frmHeap)
-	{
-		cemu_assert_debug(frmHeap->recordedStates.IsNull());
-		frmHeap->recordedStates = nullptr;
-		void* heapEnd = frmHeap->heapEnd.GetPtr();
-		frmHeap->allocationTail = heapEnd;
-	}
-
-	void MEMFreeToFrmHeap(MEMFrmHeap* frmHeap, FrmHeapMode mode)
+	void MEMFreeToFrmHeap(MEMHeapHandle frmHeap, uint32 mode)
 	{
 		if (!__FrmHeapDebug_IsValid(frmHeap, "MEMFreeToFrmHeap"))
 			return;
 		frmHeap->AcquireLock();
-
-		if ((mode & FrmHeapMode::Head) != 0)
-			__FrmHeap_FreeFromHead(frmHeap);
-
-		if ((mode & FrmHeapMode::Tail) != 0)
-			__FrmHeap_FreeFromTail(frmHeap);
-
+		frmh_free(memory_base, _guestAddr(frmHeap), mode);
 		frmHeap->ReleaseLock();
 	}
 
-	bool MEMRecordStateForFrmHeap(MEMFrmHeap* frmHeap, uint32 id)
+	bool MEMRecordStateForFrmHeap(MEMHeapHandle frmHeap, uint32 id)
 	{
 		if (!__FrmHeapDebug_IsValid(frmHeap, "MEMRecordStateForFrmHeap"))
 			return false;
 		frmHeap->AcquireLock();
-		auto allocationHead = frmHeap->allocationHead;
-		auto allocationTail = frmHeap->allocationTail;
-		MEMFrmHeapRecordedState* rState = (MEMFrmHeapRecordedState*)__FrmHeap_AllocFromHead(frmHeap, sizeof(MEMFrmHeapRecordedState), 4); // modifies memHeap->allocationHead
-		cemu_assert_debug(rState);
-		if (!rState)
-		{
-			frmHeap->ReleaseLock();
-			return false;
-		}
-		rState->id = id;
-		rState->allocationHead = allocationHead;
-		rState->allocationTail = allocationTail;
-		rState->prevRecordedState = frmHeap->recordedStates;
-		frmHeap->recordedStates = rState;
+		const bool r = frmh_record(memory_base, _guestAddr(frmHeap), id);
 		frmHeap->ReleaseLock();
-		return true;
+		return r;
 	}
 
-	bool MEMFreeByStateToFrmHeap(MEMFrmHeap* frmHeap, uint32 id)
+	bool MEMFreeByStateToFrmHeap(MEMHeapHandle frmHeap, uint32 id)
 	{
 		if (!__FrmHeapDebug_IsValid(frmHeap, "MEMFreeByStateToFrmHeap"))
 			return false;
 		frmHeap->AcquireLock();
-		// find matching state
-		MEMFrmHeapRecordedState* rState = frmHeap->recordedStates.GetPtr();
-		while (rState)
-		{
-			if (id == 0)
-				break;
-			if (rState->id == id)
-				break;
-			rState = rState->prevRecordedState.GetPtr();
-		}
-		if (!rState)
-		{
-			frmHeap->ReleaseLock();
-			return false;
-		}
-		// apply state
-		frmHeap->allocationHead = rState->allocationHead;
-		frmHeap->allocationTail = rState->allocationTail;
-		frmHeap->recordedStates = rState->prevRecordedState;
+		const bool r = frmh_free_by_state(memory_base, _guestAddr(frmHeap), id);
 		frmHeap->ReleaseLock();
-		return true;
+		return r;
 	}
 
 	void InitializeMEMFrmHeap()
@@ -239,7 +125,6 @@ namespace coreinit
 		cafeExportRegister("coreinit", MEMiGetFreeStartForFrmHeap, LogType::CoreinitMem);
 		cafeExportRegister("coreinit", MEMiGetFreeEndForFrmHeap, LogType::CoreinitMem);
 		cafeExportRegister("coreinit", MEMAllocFromFrmHeapEx, LogType::CoreinitMem);
-		cafeExportRegister("coreinit", MEMFreeToFrmHeap, LogType::CoreinitMem);
 		cafeExportRegister("coreinit", MEMFreeToFrmHeap, LogType::CoreinitMem);
 		cafeExportRegister("coreinit", MEMRecordStateForFrmHeap, LogType::CoreinitMem);
 		cafeExportRegister("coreinit", MEMFreeByStateToFrmHeap, LogType::CoreinitMem);

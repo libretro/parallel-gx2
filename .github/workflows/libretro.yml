@@ -998,6 +998,14 @@ jobs:
           make -C test/h264_nal clean
           SANITIZER=address,undefined ./test/h264_nal/run_tests.sh
 
+      - name: "Guest heaps"
+        # the guest's expanded, frame and unit heaps in C (C89) against the
+        # C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/guest_heap/run_tests.sh
+          make -C test/guest_heap clean
+          SANITIZER=address,undefined ./test/guest_heap/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1387,6 +1395,10 @@ jobs:
       - name: "H.264 bitstream reading"
         # the C reader against the C++ it replaces, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/h264_nal/run_tests.sh
+
+      - name: "Guest heaps"
+        # the C heaps against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/guest_heap/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
