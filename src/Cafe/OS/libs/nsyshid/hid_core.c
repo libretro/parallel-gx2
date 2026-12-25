@@ -412,3 +412,20 @@ bool hid_core_submit(const hid_core_req_t *req)
    retro_eventcount_notify(&s_wake);
    return true;
 }
+
+bool hid_core_passed_through(uint16_t vendor, uint16_t product)
+{
+   static const uint32_t ids[] = {
+      HID_CORE_ID(0x0e6f, 0x0241), /* LEGO Dimensions portal */
+      HID_CORE_ID(0x1430, 0x0150), /* Skylanders portal */
+      HID_CORE_ID(0x1430, 0x1F17), /* Skylanders Xbox 360 portal */
+      HID_CORE_ID(0x0e6f, 0x0129), /* Disney Infinity base */
+      HID_CORE_ID(0x0e6f, 0x200A)  /* Kamen Rider ride gate */
+   };
+   const uint32_t id = HID_CORE_ID(vendor, product);
+   unsigned i;
+   for (i = 0; i < sizeof(ids) / sizeof(ids[0]); i++)
+      if (ids[i] == id)
+         return true;
+   return false;
+}

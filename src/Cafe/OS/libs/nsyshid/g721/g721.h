@@ -27,7 +27,7 @@
 /*
  * g72x.h
  *
- * Header file for CCITT conversion routines.
+ * Header file for CCITT conversion routines (g721.c, C89).
  *
  */
 #ifndef _G72X_H
@@ -70,27 +70,16 @@ struct g72x_state {
 
 /* External function definitions. */
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void g72x_init_state(struct g72x_state*);
 int g721_encoder(int sample, struct g72x_state* state_ptr);
 int g721_decoder(int code, struct g72x_state* state_ptr);
 
+#ifdef __cplusplus
+}
+#endif
 
-int quantize(int d, int y, short* table, int size);
-int reconstruct(int, int, int);
-void
-
-    update(int code_size,
-                  int y,
-                  int wi,
-                  int fi,
-                  int dq,
-                  int sr,
-                  int dqsez,
-                  struct g72x_state* state_ptr);
-
-int predictor_zero(struct g72x_state* state_ptr);
-
-int predictor_pole(struct g72x_state* state_ptr);
-int step_size(struct g72x_state* state_ptr);
 #endif /* !_G72X_H */
-

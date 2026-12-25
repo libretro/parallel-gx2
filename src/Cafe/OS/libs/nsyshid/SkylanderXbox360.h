@@ -4,6 +4,7 @@
 #ifdef HAS_LIBUSB
 #include "BackendLibusb.h"
 #include "g721/g721.h"
+#include "sky_x360.h"
 #endif
 
 namespace nsyshid
@@ -37,14 +38,11 @@ namespace nsyshid
 		bool SetProtocol(uint8 ifIndex, uint8 protocol) override;
 
 		bool SetReport(ReportMessage* message) override;
-		
+
 	  private:
 		std::shared_ptr<backend::libusb::DeviceLibusb> m_usbPortal;
 		bool m_IsOpened;
 		struct g72x_state m_state;
 	};
 	#endif
-
-	constexpr uint8 XBOX_DATA_HEADER[] = { 0x0B, 0x14 };
-	constexpr uint8 XBOX_AUDIO_DATA_HEADER[] = { 0x0B, 0x17 };
 } // namespace nsyshid

@@ -25,16 +25,25 @@ namespace nsyshid
 		return m_usbPortal->IsOpened();
 	}
 
+	// Each transfer goes through the portal behind its header (sky_x360.c), in
+	// a buffer of the call's own: nothing allocated as the title talks to it
+
 	Device::ReadResult SkylanderXbox360PortalLibusb::Read(ReadMessage* message)
 	{
-		std::vector<uint8> xboxData(std::min<uint32>(32, message->length + sizeof(XBOX_DATA_HEADER)));
-		memcpy(xboxData.data(), XBOX_DATA_HEADER, sizeof(XBOX_DATA_HEADER));
-		memcpy(xboxData.data() + sizeof(XBOX_DATA_HEADER), message->data, message->length - sizeof(XBOX_DATA_HEADER));
+		// a read of at most 32 bytes, the header's two included
+		uint8 xboxData[32];
+		const uint32 length = std::min<uint32>(sizeof(xboxData), message->length + SKY_X360_HEADER);
+		const uint32 payload = length - SKY_X360_HEADER;
+		std::memset(xboxData, 0, sizeof(xboxData));
+		sky_x360_frame_data(message->data, std::min<uint32>(payload, message->length), xboxData, sizeof(xboxData));
 
-		ReadMessage xboxMessage(xboxData.data(), xboxData.size(), 0);
+		ReadMessage xboxMessage(xboxData, length, 0);
 		auto result = m_usbPortal->Read(&xboxMessage);
 
-		memcpy(message->data, xboxData.data() + sizeof(XBOX_DATA_HEADER), message->length);
+		// what is past the read's own bytes zero, never read beyond them
+		std::memcpy(message->data, xboxData + SKY_X360_HEADER, std::min<uint32>(payload, message->length));
+		if (message->length > payload)
+			std::memset(message->data + payload, 0, message->length - payload);
 		message->bytesRead = xboxMessage.bytesRead;
 
 		return result;
@@ -43,46 +52,42 @@ namespace nsyshid
 	// Use InterruptTransfer instead of ControlTransfer
 	bool SkylanderXbox360PortalLibusb::SetReport(ReportMessage* message)
 	{
-		if (message->data[0] == 'M' && message->data[1] == 0x01) // Enables Speaker
+		if (message->length >= 2 && message->data[0] == 'M' && message->data[1] == 0x01) // Enables Speaker
 			g72x_init_state(&m_state);
 
-		std::vector<uint8> xboxData(message->length + sizeof(XBOX_DATA_HEADER));
-		memcpy(xboxData.data(), XBOX_DATA_HEADER, sizeof(XBOX_DATA_HEADER));
-		memcpy(xboxData.data() + sizeof(XBOX_DATA_HEADER), message->data, message->length);
+		uint8 xboxData[SKY_X360_HEADER + 256];
+		const size_t length = sky_x360_frame_data(message->data, message->length, xboxData, sizeof(xboxData));
+		if (!length)
+			return false;
 
-		WriteMessage xboxMessage(xboxData.data(), xboxData.size(), 0);
+		WriteMessage xboxMessage(xboxData, (uint32)length, 0);
 		auto result = m_usbPortal->Write(&xboxMessage);
 
-		memcpy(message->data, xboxData.data() + sizeof(XBOX_DATA_HEADER), message->length);
+		std::memcpy(message->data, xboxData + SKY_X360_HEADER, message->length);
 
 		return result == WriteResult::Success;
 	}
 
 	Device::WriteResult SkylanderXbox360PortalLibusb::Write(WriteMessage* message)
 	{
-		std::vector<uint8> audioData(message->data, message->data + message->length);
-
-		std::vector<uint8_t> xboxAudioData(audioData.size() / 4);
-		for (size_t i = 0; i < audioData.size(); i += 4)
+		// the speaker's PCM, as G.721 a quarter of its size, a transfer for
+		// each SKY_X360_AUDIO_PCM of it; the codes back where the PCM was
+		uint8 xboxData[SKY_X360_HEADER + SKY_X360_AUDIO_PCM / 4];
+		const uint32 pcmLength = message->length & ~3u;
+		WriteResult result = WriteResult::Success;
+		sint32 written = 0;
+		for (uint32 at = 0; at < pcmLength; at += SKY_X360_AUDIO_PCM)
 		{
-			int16_t sample1 = (static_cast<int16_t>(audioData[i + 1]) << 8) | audioData[i];
-			int16_t sample2 = (static_cast<int16_t>(audioData[i + 3]) << 8) | audioData[i + 2];
-
-			uint8_t encoded1 = g721_encoder(sample1, &m_state) & 0x0F;
-			uint8_t encoded2 = g721_encoder(sample2, &m_state) & 0x0F;
-
-			xboxAudioData[i / 4] = ((encoded2 << 4) | encoded1);
+			const uint32 chunk = std::min<uint32>(SKY_X360_AUDIO_PCM, pcmLength - at);
+			const size_t length = sky_x360_frame_audio(&m_state, message->data + at, chunk, xboxData, sizeof(xboxData));
+			WriteMessage xboxMessage(xboxData, (uint32)length, 0);
+			result = m_usbPortal->Write(&xboxMessage);
+			std::memcpy(message->data + at / 4, xboxData + SKY_X360_HEADER, chunk / 4);
+			written += xboxMessage.bytesWritten - SKY_X360_HEADER;
+			if (result != WriteResult::Success)
+				break;
 		}
-
-		std::vector<uint8> xboxData(xboxAudioData.size() + sizeof(XBOX_AUDIO_DATA_HEADER));
-		memcpy(xboxData.data(), XBOX_AUDIO_DATA_HEADER, sizeof(XBOX_AUDIO_DATA_HEADER));
-		memcpy(xboxData.data() + sizeof(XBOX_AUDIO_DATA_HEADER), xboxAudioData.data(), xboxAudioData.size());
-
-		WriteMessage xboxMessage(xboxData.data(), xboxData.size(), 0);
-		auto result = m_usbPortal->Write(&xboxMessage);
-
-		memcpy(message->data, xboxData.data() + sizeof(XBOX_AUDIO_DATA_HEADER), xboxAudioData.size());
-		message->bytesWritten = xboxMessage.bytesWritten - sizeof(XBOX_AUDIO_DATA_HEADER);
+		message->bytesWritten = written;
 		return result;
 	}
 

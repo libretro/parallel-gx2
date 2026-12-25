@@ -89,6 +89,8 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/OS/libs/camera/cam_state.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/hid_core.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/hid_portal.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/sky_x360.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/g721/g721.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/async_cb.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nlibcurl/curl_jobs.c \
 	$(CORE_DIR)/src/util/helpers/lf_ring.c \
@@ -333,8 +335,6 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/Infinity.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/Skylander.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/SkylanderXbox360.cpp \
-	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/Whitelist.cpp \
-	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/g721/g721.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/nsyshid.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyskbd/nsyskbd.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsysnet/nsysnet.cpp \

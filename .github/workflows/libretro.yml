@@ -990,6 +990,15 @@ jobs:
           make -C test/base64 clean
           SANITIZER=address,undefined ./test/base64/run_tests.sh
 
+      - name: "G.721 and the Xbox 360 portal"
+        # the C (C89) the Xbox 360 Skylander portal's speaker is encoded
+        # in, against the codec as it was, and the portal's framing; plain
+        # and under ASan + UBSan
+        run: |
+          ./test/g721/run_tests.sh
+          make -C test/g721 clean
+          SANITIZER=address,undefined ./test/g721/run_tests.sh
+
       - name: "Expressions"
         # the C (C89) graphic packs', patches' and the PPC assembler's
         # expressions are evaluated in, against Cemu's parser as it was on
@@ -1338,6 +1347,10 @@ jobs:
         # on Windows' own threads, where MinGW frees a thread_local's
         # storage before its destructor runs (thread_end.h)
         run: CC=gcc CXX=g++ EXE=.exe ./test/thread_end/run_tests.sh
+
+      - name: "G.721 and the Xbox 360 portal"
+        # the C codec against the codec as it was, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/g721/run_tests.sh
 
       - name: "Expressions"
         # the C evaluator against Cemu's parser as it was, built by MinGW

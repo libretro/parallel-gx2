@@ -30,6 +30,11 @@ RETRO_BEGIN_DECLS
 /* a device's vendor and product in one word */
 #define HID_CORE_ID(vid, pid) (((uint32_t)(vid) << 16) | (uint32_t)(pid))
 
+/* Whether a USB device of the host may be passed through to the title: the
+ * toy portals' (LEGO Dimensions, Skylanders and its Xbox 360 portal, Disney
+ * Infinity, Kamen Rider) */
+bool hid_core_passed_through(uint16_t vendor, uint16_t product);
+
 /* what is called with a slot's object once nothing holds it */
 void hid_core_set_release(void (*release)(void *obj));
 

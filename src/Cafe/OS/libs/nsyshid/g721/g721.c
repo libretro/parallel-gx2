@@ -48,8 +48,16 @@
  * the name of the module which it is implementing.
  *
  */
-#include "g721.h"
 #include <stdlib.h>
+
+#include "g721.h"
+
+static int quantize(int d, int y, short *table, int size);
+static int reconstruct(int sign, int dqln, int y);
+static void update(int code_size, int y, int wi, int fi, int dq, int sr, int dqsez, struct g72x_state *state_ptr);
+static int predictor_zero(struct g72x_state *state_ptr);
+static int predictor_pole(struct g72x_state *state_ptr);
+static int step_size(struct g72x_state *state_ptr);
 
 static short qtab_721[7] = { -124, 80, 178, 246, 300, 349, 400 };
 /*
@@ -74,7 +82,7 @@ static short _fitab[16] = { 0,     0,     0,     0x200, 0x200, 0x200, 0x600, 0xE
  * g721_encoder()
  *
  * Encodes the input value of linear PCM from sl and returns
- * the resulting code. 
+ * the resulting code.
  */
 int g721_encoder(int sl, struct g72x_state* state_ptr)
 {
@@ -103,7 +111,7 @@ int g721_encoder(int sl, struct g72x_state* state_ptr)
 
     dqsez = sr + sez - se; /* pole prediction diff. */
 
-    update(4, y, _witab[i] << 5, _fitab[i], dq, sr, dqsez, state_ptr);
+    update(4, y, _witab[i] * 32, _fitab[i], dq, sr, dqsez, state_ptr);
 
     return (i);
 }
@@ -138,9 +146,9 @@ int g721_decoder(int i, struct g72x_state* state_ptr)
 
     dqsez = sr - se + sez; /* pole prediction diff. */
 
-    update(4, y, _witab[i] << 5, _fitab[i], dq, sr, dqsez, state_ptr);
+    update(4, y, _witab[i] * 32, _fitab[i], dq, sr, dqsez, state_ptr);
 
-    return (sr << 2);
+    return (sr * 4);
 }
 
 
@@ -195,7 +203,7 @@ static int fmult(int an, int srn)
  *
  * updates the state variables for each output code
  */
-void update(int code_size,                /* distinguish 723_40 with others */
+static void update(int code_size,                /* distinguish 723_40 with others */
             int y,                        /* quantizer step size */
             int wi,                       /* scale factor multiplier */
             int fi,                       /* for long/short term energies */
@@ -205,7 +213,7 @@ void update(int code_size,                /* distinguish 723_40 with others */
             struct g72x_state* state_ptr) /* coder state pointer */
 {
     int cnt;
-    short mag, exp; /* Adaptive predictor, FLOAT A */
+    short mag, expo; /* Adaptive predictor, FLOAT A */
     short a2p = 0;  /* LIMC */
     short a1ul;     /* UPA1 */
     short pks1;     /* UPA2 */
@@ -328,28 +336,28 @@ void update(int code_size,                /* distinguish 723_40 with others */
 
     for (cnt = 5; cnt > 0; cnt--)
         state_ptr->dq[cnt] = state_ptr->dq[cnt - 1];
-    /* FLOAT A : convert dq[0] to 4-bit exp, 6-bit mantissa f.p. */
+    /* FLOAT A : convert dq[0] to 4-bit expo, 6-bit mantissa f.p. */
     if (mag == 0) {
-        state_ptr->dq[0] = (dq >= 0) ? 0x20 : 0xFC20;
+        state_ptr->dq[0] = (dq >= 0) ? 0x20 : (short)-992;
     } else {
-        exp = quan(mag, power2, 15);
-        state_ptr->dq[0] = (dq >= 0) ? (exp << 6) + ((mag << 6) >> exp)
-                                     : (exp << 6) + ((mag << 6) >> exp) - 0x400;
+        expo = quan(mag, power2, 15);
+        state_ptr->dq[0] = (dq >= 0) ? (expo << 6) + ((mag << 6) >> expo)
+                                     : (expo << 6) + ((mag << 6) >> expo) - 0x400;
     }
 
     state_ptr->sr[1] = state_ptr->sr[0];
-    /* FLOAT B : convert sr to 4-bit exp., 6-bit mantissa f.p. */
+    /* FLOAT B : convert sr to 4-bit expo., 6-bit mantissa f.p. */
     if (sr == 0) {
         state_ptr->sr[0] = 0x20;
     } else if (sr > 0) {
-        exp = quan(sr, power2, 15);
-        state_ptr->sr[0] = (exp << 6) + ((sr << 6) >> exp);
+        expo = quan(sr, power2, 15);
+        state_ptr->sr[0] = (expo << 6) + ((sr << 6) >> expo);
     } else if (sr > -32768) {
         mag = -sr;
-        exp = quan(mag, power2, 15);
-        state_ptr->sr[0] = (exp << 6) + ((mag << 6) >> exp) - 0x400;
+        expo = quan(mag, power2, 15);
+        state_ptr->sr[0] = (expo << 6) + ((mag << 6) >> expo) - 0x400;
     } else
-        state_ptr->sr[0] = 0xFC20;
+        state_ptr->sr[0] = (short)-992;
 
     /* DELAY A */
     state_ptr->pk[1] = state_ptr->pk[0];
@@ -416,7 +424,7 @@ void g72x_init_state(struct g72x_state* state_ptr)
  * computes the estimated signal from 6-zero predictor.
  *
  */
-int predictor_zero(struct g72x_state* state_ptr)
+static int predictor_zero(struct g72x_state* state_ptr)
 {
     int i;
     int sezi;
@@ -432,7 +440,7 @@ int predictor_zero(struct g72x_state* state_ptr)
  * computes the estimated signal from 2-pole predictor.
  *
  */
-int predictor_pole(struct g72x_state* state_ptr)
+static int predictor_pole(struct g72x_state* state_ptr)
 {
     return (fmult(state_ptr->a[1] >> 2, state_ptr->sr[1]) +
             fmult(state_ptr->a[0] >> 2, state_ptr->sr[0]));
@@ -443,7 +451,7 @@ int predictor_pole(struct g72x_state* state_ptr)
  * computes the quantization step size of the adaptive quantizer.
  *
  */
-int step_size(struct g72x_state* state_ptr)
+static int step_size(struct g72x_state* state_ptr)
 {
     int y;
     int dif;
@@ -472,13 +480,13 @@ int step_size(struct g72x_state* state_ptr)
  * size scale factor division operation is done in the log base 2 domain
  * as a subtraction.
  */
-int quantize(int d,        /* Raw difference signal sample */
+static int quantize(int d,        /* Raw difference signal sample */
              int y,        /* Step size multiplier */
              short* table, /* quantization table */
              int size)     /* table size of short integers */
 {
     short dqm;  /* Magnitude of 'd' */
-    short exp;  /* Integer part of base 2 log of 'd' */
+    short expo;  /* Integer part of base 2 log of 'd' */
     short mant; /* Fractional part of base 2 log */
     short dl;   /* Log of magnitude of 'd' */
     short dln;  /* Step size scale factor normalized log */
@@ -490,9 +498,9 @@ int quantize(int d,        /* Raw difference signal sample */
      * Compute base 2 log of 'd', and store in 'dl'.
      */
     dqm = abs(d);
-    exp = quan(dqm >> 1, power2, 15);
-    mant = ((dqm << 7) >> exp) & 0x7F; /* Fractional portion. */
-    dl = (exp << 7) + mant;
+    expo = quan(dqm >> 1, power2, 15);
+    mant = ((dqm << 7) >> expo) & 0x7F; /* Fractional portion. */
+    dl = (expo << 7) + mant;
 
     /*
      * SUBTB
@@ -521,7 +529,7 @@ int quantize(int d,        /* Raw difference signal sample */
  * codeword 'i' and quantization step size scale factor 'y'.
  * Multiplication is performed in log base 2 domain as addition.
  */
-int reconstruct(int sign, /* 0 for non-negative value */
+static int reconstruct(int sign, /* 0 for non-negative value */
                 int dqln, /* G.72x codeword */
                 int y)    /* Step size multiplier */
 {

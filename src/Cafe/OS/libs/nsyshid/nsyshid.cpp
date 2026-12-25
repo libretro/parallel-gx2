@@ -3,7 +3,6 @@
 #include "nsyshid.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Backend.h"
-#include "Whitelist.h"
 #include "hid_core.h"
 #include "Skylander.h"
 #include "Infinity.h"
@@ -749,7 +748,7 @@ namespace nsyshid
 
 	bool Backend::IsDeviceWhitelisted(uint16 vendorId, uint16 productId)
 	{
-		return Whitelist::GetInstance().IsDeviceWhitelisted(vendorId, productId);
+		return hid_core_passed_through(vendorId, productId);
 	}
 
 	Backend::Backend()
@@ -834,8 +833,6 @@ namespace nsyshid
 		{
 			if (reason == coreinit::RplEntryReason::Loaded)
 			{
-				// initialise whitelist
-				Whitelist::GetInstance();
 				hid_core_set_release(ReleaseDeviceHolder);
 				hid_core_clients_reset();
 				CancelDelayedCompletions();

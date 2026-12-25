@@ -459,8 +459,18 @@ static void test_stress(void)
    CHECK(retro_atomic_load_acquire_int(&s_ran) > 0);
 }
 
+/* the host's devices passed through: the portals', none other */
+static void test_passed_through(void)
+{
+   CHECK(hid_core_passed_through(0x0e6f, 0x0241) && hid_core_passed_through(0x1430, 0x0150));
+   CHECK(hid_core_passed_through(0x1430, 0x1F17) && hid_core_passed_through(0x0e6f, 0x0129));
+   CHECK(hid_core_passed_through(0x0e6f, 0x200A));
+   CHECK(!hid_core_passed_through(0x0e6f, 0x0242) && !hid_core_passed_through(0x1430, 0x0151) && !hid_core_passed_through(0, 0));
+}
+
 int main(void)
 {
+   test_passed_through();
    test_devices();
    test_clients();
    test_lookup_race();
