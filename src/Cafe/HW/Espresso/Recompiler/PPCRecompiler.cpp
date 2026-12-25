@@ -456,6 +456,9 @@ bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFun
 	// its possible that the range has been invalidated during the time it took to translate the function
 	if (PPCRecompiler_jumpLoad(initialEntryPoint) != PPCRecompiler_leaveRecompilerCode_visited)
 	{
+#if defined(__aarch64__)
+		PPCRecompiler_cleanupAArch64Code(ppcRecFunc->x86Code, ppcRecFunc->x86Size);
+#endif
 		delete ppcRecFunc;
 		return false;
 	}
@@ -735,12 +738,25 @@ void PPCRecompiler_init()
 	}
 	cemuLog_logDebug(LogType::Force, "Reserving {}MB for recompiler instance data", (sint32)(sizeof(PPCRecompilerInstanceData_t) / 1024 / 1024));
 	ppcRecompilerInstanceData = (PPCRecompilerInstanceData_t*)MemMapper::ReserveMemory(nullptr, sizeof(PPCRecompilerInstanceData_t), MemMapper::PAGE_PERMISSION::P_RW);
+	if (!ppcRecompilerInstanceData)
+	{
+		cemuLog_log(LogType::Force, "Recompiler disabled: no address space for its tables");
+		return;
+	}
 	MemMapper::AllocateMemory(&(ppcRecompilerInstanceData->_x64XMM_xorNegateMaskBottom), sizeof(PPCRecompilerInstanceData_t) - offsetof(PPCRecompilerInstanceData_t, _x64XMM_xorNegateMaskBottom), MemMapper::PAGE_PERMISSION::P_RW, true);
 #ifdef ARCH_X86_64
 	PPCRecompilerX64Gen_generateRecompilerInterfaceFunctions();
 #elif defined(__aarch64__)
 	PPCRecompilerAArch64Gen_generateRecompilerInterfaceFunctions();
 #endif
+	if (!PPCRecompiler_enterRecompilerCode || !PPCRecompiler_leaveRecompilerCode_visited || !PPCRecompiler_leaveRecompilerCode_unvisited)
+	{
+		// a console whose loader gives no code memory
+		cemuLog_log(LogType::Force, "Recompiler disabled: no code memory");
+		MemMapper::FreeReservation(ppcRecompilerInstanceData, sizeof(PPCRecompilerInstanceData_t));
+		ppcRecompilerInstanceData = nullptr;
+		return;
+	}
     PPCRecompiler_allocateRange(0, 0x1000); // the first entry is used for fallback to interpreter
     PPCRecompiler_allocateRange(mmuRange_TRAMPOLINE_AREA.getBase(), mmuRange_TRAMPOLINE_AREA.getSize());
     PPCRecompiler_allocateRange(mmuRange_CODECAVE.getBase(), mmuRange_CODECAVE.getSize());
@@ -781,7 +797,7 @@ void PPCRecompiler_Shutdown()
     s_ppcRecompilerState.targetQueue.Free();
     // the store emptied and every function freed: nothing looks at them with
     // the cores stopped and the thread gone. Their code memory is kept, for
-    // the next title's functions.
+    // the next title's functions, but arm64's, which is each function's own.
     {
         PPCRecFunction_t* func;
         while (lf_ring_pop(&s_ppcRecompilerState.dead, &func))
@@ -793,6 +809,10 @@ void PPCRecompiler_Shutdown()
         for (func = s_ppcRecompilerState.allFunctions; func;)
         {
             PPCRecFunction_t* next = func->nextFunction;
+#if defined(__aarch64__)
+            if (func->x86Code)
+                PPCRecompiler_cleanupAArch64Code(func->x86Code, func->x86Size);
+#endif
             delete func;
             func = next;
         }
@@ -800,6 +820,8 @@ void PPCRecompiler_Shutdown()
     }
 #if defined(ARCH_X86_64)
     PPCRecompilerX64Gen_rewindCodeMemory();
+#elif defined(__aarch64__)
+    PPCRecompilerAArch64Gen_rewindCodeMemory();
 #endif
     // clean up memory
     uint32 numBlocks = PPCRecompiler_GetNumAddressSpaceBlocks();

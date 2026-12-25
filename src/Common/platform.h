@@ -12,6 +12,8 @@
 #include <endian.h>
 #endif
 #include "Common/unix/platform.h"
+#elif BOOST_OS_SWITCH
+#include "Common/unix/platform.h"
 #elif defined(__APPLE__)
 // Every Apple platform, not only the desktop one. BOOST_OS_MACOS is macOS
 // alone, and BOOST_OS_IOS does not answer for tvOS either (boost.predef keys it

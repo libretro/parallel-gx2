@@ -163,6 +163,13 @@ static void add_cmd_memory(void *user, DkCmdBuf cmdbuf, size_t min_size)
    dkCmdBufAddMemory(cmdbuf, r->block, offset, size);
 }
 
+bool dk_library_present(void)
+{
+#define DK_HAVE(name) && name
+   return true DK_LIBRARY_FUNCTIONS(DK_HAVE);
+#undef DK_HAVE
+}
+
 dk_device *dk_device_new(DkDevice device, const dk_device_config *cfg)
 {
    DkQueueMaker qm;

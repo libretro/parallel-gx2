@@ -67,6 +67,9 @@ typedef struct dk_device_config
    uint32_t samplers;     /* sampler descriptors */
 } dk_device_config;
 
+/* Whether the frontend has the library, all of what is called of it */
+bool dk_library_present(void);
+
 /* Over the frontend's @device, whose origin is its upper left on the Switch
  * and the Switch 2: NULL on failure */
 dk_device *dk_device_new(DkDevice device, const dk_device_config *cfg);

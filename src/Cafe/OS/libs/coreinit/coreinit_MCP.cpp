@@ -476,7 +476,7 @@ typedef struct
 
 static_assert(sizeof(UCParamStruct_t) == 0x54); // unsure
 
-#if BOOST_OS_LINUX || defined(__APPLE__) || BOOST_OS_BSD
+#if BOOST_OS_LINUX || defined(__APPLE__) || BOOST_OS_BSD || BOOST_OS_SWITCH
 #define _strcmpi strcasecmp
 #endif
 

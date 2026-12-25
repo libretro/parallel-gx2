@@ -29,7 +29,16 @@
 #define BOOST_OS_BSD 0
 #endif
 
-#if defined(unix) || defined(__unix) || defined(_XOPEN_SOURCE) || defined(_POSIX_SOURCE)
+// The Nintendo Switch (newlib and libnx): not Boost.Predef's. Its own, and a
+// Unix as far as sockets and file calls go - said here, as newlib only defines
+// _POSIX_SOURCE once one of its headers has been read.
+#if defined(__SWITCH__)
+#define BOOST_OS_SWITCH 1
+#else
+#define BOOST_OS_SWITCH 0
+#endif
+
+#if BOOST_OS_SWITCH || defined(unix) || defined(__unix) || defined(_XOPEN_SOURCE) || defined(_POSIX_SOURCE)
 #define BOOST_OS_UNIX 1
 #else
 #define BOOST_OS_UNIX 0

@@ -22,6 +22,8 @@
 #include <windows.h>
 #include <dbghelp.h>
 #include <encodings/utf.h>
+#elif defined(__SWITCH__)
+#include <unistd.h>
 #else
 #include <fcntl.h>
 #include <signal.h>
@@ -398,7 +400,25 @@ void crash_format_frame(const char *line, char *out, size_t size)
       append(out, size, &at, plus + 1, strlen(plus + 1));
 }
 
-#ifndef _WIN32
+#if defined(__SWITCH__)
+/* ---- the Switch -------------------------------------------------------- */
+
+/* A fault goes to the exception handler of the program, the frontend: a
+ * module has none, and newlib's signals are only raise()'s. */
+void crash_handler_init(void)
+{
+   (void)s_hooks;
+   (void)s_dump_dir;
+   (void)s_build_name;
+   (void)s_hand_to_previous;
+   (void)s_installed;
+}
+
+void crash_handler_shutdown(void)
+{
+}
+
+#elif !defined(_WIN32)
 /* ---- POSIX signals ----------------------------------------------------- */
 
 static const int s_signals[] = { SIGINT, SIGTERM, SIGABRT, SIGBUS, SIGFPE,

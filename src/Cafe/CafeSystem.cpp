@@ -72,7 +72,10 @@
 
 #include <time.h>
 
-#if BOOST_OS_LINUX
+#if BOOST_OS_SWITCH
+#include <switch/result.h>
+#include <switch/kernel/svc.h>
+#elif BOOST_OS_LINUX
 #include <sys/sysinfo.h>
 #elif defined(__APPLE__) || BOOST_OS_BSD
 #include <sys/types.h>
@@ -385,6 +388,11 @@ void cemu_initForGame()
 		tm* lt = localtime(&theTime);
 #if BOOST_OS_WINDOWS
 		theTime = _mkgmtime(lt);
+#elif BOOST_OS_SWITCH
+		// newlib has no timegm: the days before the date, by the calendar
+		const sint64 y = lt->tm_year + 1899; // whole years before this one
+		const sint64 days = y * 365 + y / 4 - y / 100 + y / 400 + lt->tm_yday - 719162;
+		theTime = days * 86400 + lt->tm_hour * 3600 + lt->tm_min * 60 + lt->tm_sec;
 #else
 		theTime = timegm(lt);
 #endif
@@ -515,6 +523,10 @@ namespace CafeSystem
 		GlobalMemoryStatusEx(&statex);
 		uint32 memoryInMB = (uint32)(statex.ullTotalPhys / 1024LL / 1024LL);
 		cemuLog_log(LogType::Force, "RAM: {}MB", memoryInMB);
+		#elif BOOST_OS_SWITCH
+		u64 total = 0; // what the process is given
+		if (R_SUCCEEDED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)))
+			cemuLog_log(LogType::Force, "RAM: {}MB", total / 1024 / 1024);
 		#elif BOOST_OS_LINUX
 		struct sysinfo info {};
 		sysinfo(&info);
@@ -587,6 +599,12 @@ namespace CafeSystem
 		std::string windowsVersionName = GetWindowsNamedVersion(buildNumber);
 		buffer = fmt::format("{} (Build {})", windowsVersionName, buildNumber);
 		platform = buffer.c_str();
+		#elif BOOST_OS_SWITCH
+		#ifdef __SWITCH2__
+		platform = "Nintendo Switch 2";
+		#else
+		platform = "Nintendo Switch";
+		#endif
 		#elif BOOST_OS_LINUX
 		if (getenv ("APPIMAGE"))
 			platform = "Linux (AppImage)";

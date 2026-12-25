@@ -12,10 +12,15 @@ typedef int socklen_t;
 
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <arpa/inet.h>
 #include <netdb.h>
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
+
+#ifndef ESHUTDOWN // newlib
+#define ESHUTDOWN EPIPE
+#endif
 
 #define WSAEWOULDBLOCK EWOULDBLOCK
 #define WSAEINPROGRESS EINPROGRESS

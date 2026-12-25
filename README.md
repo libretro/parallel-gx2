@@ -47,9 +47,14 @@ draw states a title used recorded to FILE for `test/pso/pso_gate --replay`
 The deko3d renderer for the Nintendo Switch (`src/Cafe/HW/Latte/Renderer/Deko3D`)
 is built with `HAVE_DEKO3D=1`, `UAM_DIR` naming a checkout of devkitPro's uam
 and `UAM_LIB` the library `tools/build_uam.sh` builds of it for the target.
-There is no Switch platform in the Makefile yet, so the rest of the core is not
-built for the Switch (`test/deko3d_switch` compiles the renderer and links its
-layers and uam into a Switch program).
+`test/deko3d_switch` compiles the renderer and links its layers and uam into a
+Switch program; the rest of the core has no build for that console yet.
+
+`platform=libounce` builds the core for the Nintendo Switch 2, with devkitA64,
+[libounce](https://github.com/ouncebrew/libounce) and
+[uam2](https://github.com/ouncebrew/uam2)'s runtime library installed under
+`DEVKITPRO`: `parallel_gx2_libretro_libounce.nro`, a module RetroArch loads. It
+renders with drako3d, the frontend's.
 
 ## Install
 

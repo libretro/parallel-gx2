@@ -81,7 +81,7 @@ ifeq ($(platform), osx)
    ifeq ($(arch),)
       arch := $(shell uname -m)
    endif
-else ifneq (,$(filter ios-arm64 tvos-arm64 android-arm64,$(platform)))
+else ifneq (,$(filter ios-arm64 tvos-arm64 android-arm64 libounce,$(platform)))
    arch := arm64
 else ifeq ($(platform), android-x86_64)
    arch := x86_64
@@ -213,6 +213,31 @@ else ifneq (,$(filter android-arm64 android-x86_64,$(platform)))
    LDFLAGS += -static-libstdc++
    LIBS += -landroid -llog -lm -ldl
 
+# Nintendo Switch 2 homebrew (devkitA64 and libounce): a module RetroArch
+# loads. Its renderer is the deko3d one, on drako3d, with its shaders by
+# uam2's runtime library, of the Switch 2 portlibs
+# (github.com/ouncebrew/uam2).
+else ifeq ($(platform), libounce)
+   include $(DEVKITPRO)/libounce/switch2_rules
+   OS_SWITCH2 := 1
+   TARGET := $(TARGET_NAME)_libretro_libounce.elf
+   CC     := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
+   CXX    := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-g++
+   AR     := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-ar
+   fpic   := $(SWITCH2_SHARED_ARCH)
+   SHARED := -shared -Wl,-soname,$(TARGET:.elf=.nro) -Wl,--version-script=$(CORE_DIR)/src/libretro/link.T
+   FLAGS  += -D__SWITCH__=1 -D__SWITCH2__=1 -DSWITCH=1 -DHAVE_LIBNX=1 -D_GNU_SOURCE \
+	-I$(DEVKITPRO)/portlibs/switch2/include -I$(DEVKITPRO)/portlibs/switch/include \
+	-I$(DEVKITPRO)/libounce/include
+   HAVE_LIBUSB    := 0
+   HAVE_VULKAN    := 0
+   HAVE_DEKO3D    := 1
+   DEKO3D_SWITCH2 := 1
+   # threads with a stack of their size (Common/switch/thread_stack.c)
+   LDFLAGS += -Wl,--wrap=pthread_create \
+	-Wl,--wrap=_ZNSt6thread15_M_start_threadESt10unique_ptrINS_6_StateESt14default_deleteIS1_EEPFvvE
+   LIBS += -L$(DEVKITPRO)/portlibs/switch2/lib -lnx
+
 # Windows (MinGW-w64, native MSYS2 or cross)
 else
    OS_WIN := 1
@@ -246,7 +271,7 @@ FLAGS += -fno-strict-aliasing
 # files read through their mapping (filestream_get_mapped_ptr, _view): mmap
 # where there is one, Windows through its own path without it. In every
 # translation unit, C and C++: libretro-common's vfs.h lays its file out by it
-ifneq ($(OS_WIN),1)
+ifeq (,$(filter 1,$(OS_WIN) $(OS_SWITCH2)))
    FLAGS += -DHAVE_MMAP
 endif
 
@@ -349,6 +374,13 @@ ifeq ($(OS_WIN),1)
 endif
 	$(CXX) -o $@ $(LINK_OBJECTS) $(LDFLAGS) $(LIBS)
 
+ifeq ($(platform), libounce)
+all: $(TARGET:.elf=.nro)
+
+$(TARGET:.elf=.nro): $(TARGET)
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@
+endif
+
 $(OBJ_DIR)/%.c.o: %.c
 	@mkdir -p $(@D)
 	@$(if $(E),echo CC $<,)
@@ -382,6 +414,6 @@ $(OBJ_DIR)/%.s.o: %.s
 
 clean:
 	rm -rf $(CORE_DIR)/obj
-	rm -f $(TARGET)
+	rm -f $(TARGET) $(TARGET:.elf=.nro)
 
 .PHONY: all clean

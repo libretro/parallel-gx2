@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__ANDROID__) && !defined(HOST_FIBER_LIBCO)
+#if (defined(__ANDROID__) || defined(__SWITCH__)) && !defined(HOST_FIBER_LIBCO)
 #define HOST_FIBER_LIBCO
 #endif
 

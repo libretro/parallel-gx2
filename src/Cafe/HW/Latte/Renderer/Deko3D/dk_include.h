@@ -19,6 +19,7 @@
 #else
 #include <deko3d.h>
 #endif
+#include "dk_library.h"
 
 #ifdef CEMU_DK_INLINE_SPELLED
 #undef inline

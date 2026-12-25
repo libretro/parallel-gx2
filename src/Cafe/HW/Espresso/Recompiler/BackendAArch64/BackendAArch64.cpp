@@ -4,7 +4,11 @@
 #undef CSIZE
 #include <xbyak_aarch64.h>
 #pragma pop_macro("CSIZE")
+#ifdef __SWITCH__
+#include "switch_code.h"
+#else
 #include <xbyak_aarch64_util.h>
+#endif
 
 #include <cstddef>
 
@@ -62,7 +66,21 @@ static const GPReg LR{TEMP_GPR_2_ID};
 
 static const FPReg TEMP_FPR{TEMP_FPR_ID};
 
+#ifndef __SWITCH__
 static const util::Cpu s_cpu;
+#endif
+
+// the atomics of ARMv8.1
+static bool HasLSE()
+{
+#if defined(__SWITCH2__)
+	return true;
+#elif defined(__SWITCH__)
+	return false;
+#else
+	return s_cpu.isAtomicSupported();
+#endif
+}
 
 class AArch64Allocator : public Allocator
 {
@@ -1140,7 +1158,7 @@ void AArch64GenContext_t::atomic_cmp_store(IMLInstruction* imlInstruction)
 	WReg valReg = gpReg<WReg>(imlInstruction->op_atomic_compare_store.regWriteValue);
 	WReg cmpValReg = gpReg<WReg>(imlInstruction->op_atomic_compare_store.regCompareValue);
 
-	if (s_cpu.isAtomicSupported())
+	if (HasLSE())
 	{
 		mov(TEMP_GPR2.WReg, cmpValReg);
 		add(TEMP_GPR1.XReg, MEM_BASE_REG, eaReg, ExtMod::UXTW);
@@ -1670,20 +1688,42 @@ bool PPCRecompiler_generateAArch64Code(struct PPCRecFunction_t* PPCRecFunction, 
 
 	aarch64GenContext.readyRE();
 
+#ifdef __SWITCH__
+	// what runs is a copy, and this buffer goes with the context
+	void* code = switch_code_place(aarch64GenContext.getCode<void*>(), codeSize);
+	if (!code)
+	{
+		cemuLog_logOnce(LogType::Force, "PPCRecompiler_generateAArch64Code(): no code memory left.");
+		return false;
+	}
+	PPCRecFunction->x86Code = code;
+	PPCRecFunction->x86Size = codeSize;
+	return true;
+#else
 	// set code
 	PPCRecFunction->x86Code = aarch64GenContext.getCode<void*>();
 	PPCRecFunction->x86Size = aarch64GenContext.getMaxSize();
 	// set free disabled to skip freeing the code from the CodeGenerator destructor
 	allocator.setFreeDisabled(true);
 	return true;
+#endif
 }
 
 void PPCRecompiler_cleanupAArch64Code(void* code, size_t size)
 {
+#ifndef __SWITCH__ // all of it at once, PPCRecompilerAArch64Gen_rewindCodeMemory
 	AArch64Allocator allocator;
 	if (allocator.useProtect())
 		CodeArray::protect(code, size, CodeArray::PROTECT_RW);
 	allocator.free(static_cast<uint32*>(code));
+#endif
+}
+
+void PPCRecompilerAArch64Gen_rewindCodeMemory()
+{
+#ifdef __SWITCH__
+	switch_code_rewind();
+#endif
 }
 
 void AArch64GenContext_t::enterRecompilerCode()
@@ -1744,6 +1784,17 @@ AArch64GenContext_t enterRecompilerCode_ctx{};
 
 AArch64GenContext_t leaveRecompilerCode_unvisited_ctx{};
 AArch64GenContext_t leaveRecompilerCode_visited_ctx{};
+template<typename TFunc>
+static void PlaceInterfaceFunction(AArch64GenContext_t& ctx, TFunc& func)
+{
+	ctx.readyRE();
+#ifdef __SWITCH__
+	func = (TFunc)switch_code_place(ctx.getCode<void*>(), ctx.getSize());
+#else
+	func = ctx.getCode<TFunc>();
+#endif
+}
+
 void PPCRecompilerAArch64Gen_generateRecompilerInterfaceFunctions()
 {
 	if (initializedInterfaceFunctions)
@@ -1751,14 +1802,14 @@ void PPCRecompilerAArch64Gen_generateRecompilerInterfaceFunctions()
 	initializedInterfaceFunctions = true;
 
 	enterRecompilerCode_ctx.enterRecompilerCode();
-	enterRecompilerCode_ctx.readyRE();
-	PPCRecompiler_enterRecompilerCode = enterRecompilerCode_ctx.getCode<decltype(PPCRecompiler_enterRecompilerCode)>();
+	PlaceInterfaceFunction(enterRecompilerCode_ctx, PPCRecompiler_enterRecompilerCode);
 
 	leaveRecompilerCode_unvisited_ctx.leaveRecompilerCode();
-	leaveRecompilerCode_unvisited_ctx.readyRE();
-	PPCRecompiler_leaveRecompilerCode_unvisited = leaveRecompilerCode_unvisited_ctx.getCode<decltype(PPCRecompiler_leaveRecompilerCode_unvisited)>();
+	PlaceInterfaceFunction(leaveRecompilerCode_unvisited_ctx, PPCRecompiler_leaveRecompilerCode_unvisited);
 
 	leaveRecompilerCode_visited_ctx.leaveRecompilerCode();
-	leaveRecompilerCode_visited_ctx.readyRE();
-	PPCRecompiler_leaveRecompilerCode_visited = leaveRecompilerCode_visited_ctx.getCode<decltype(PPCRecompiler_leaveRecompilerCode_visited)>();
+	PlaceInterfaceFunction(leaveRecompilerCode_visited_ctx, PPCRecompiler_leaveRecompilerCode_visited);
+#ifdef __SWITCH__
+	switch_code_keep();
+#endif
 }

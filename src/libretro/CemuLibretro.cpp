@@ -72,10 +72,10 @@
 #ifdef ENABLE_D3D12
 #include "Cafe/HW/Latte/Renderer/D3D12/RendererD3D12.h"
 #endif
+#include "libretro/LibretroVkDevice.h"
+#endif
 #ifdef ENABLE_DEKO3D
 #include "Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3D.h"
-#endif
-#include "libretro/LibretroVkDevice.h"
 #endif
 
 #include "audio/IAudioAPI.h"
@@ -5559,6 +5559,8 @@ static void libretro_create_renderer()
 			s_gl_callbacks = std::make_unique<LibretroGLCanvasCallbacks>();
 			g_renderer = std::make_unique<OpenGLRenderer>();
 		}
+#elif !defined(ENABLE_VULKAN)
+			libretro_log(RETRO_LOG_ERROR, "no renderer for the context the frontend made\n");
 #endif
 	}
 	// A GPU thread parked at the gate for a renderer sleeps until told
@@ -5911,6 +5913,11 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 #ifdef ENABLE_DEKO3D
 	if (s_graphics_api == SelectedGraphicsAPI::Deko3D)
 	{
+		if (!dk_library_present())
+		{
+			libretro_log(RETRO_LOG_ERROR, "deko3d: the frontend has no deko3d library for its cores\n");
+			return false;
+		}
 		s_hw_render.context_type = RETRO_HW_CONTEXT_DEKO3D;
 		s_hw_render.version_major = RETRO_HW_RENDER_INTERFACE_DEKO3D_VERSION;
 		s_hw_render.version_minor = 0;

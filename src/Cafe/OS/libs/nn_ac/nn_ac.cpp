@@ -5,6 +5,8 @@
 
 #if BOOST_OS_WINDOWS
 #include <iphlpapi.h>
+#elif BOOST_OS_SWITCH
+#include <switch/services/nifm.h>
 #elif BOOST_OS_LINUX
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -83,6 +85,26 @@ void _GetLocalIPAndSubnetMask(uint32& localIp, uint32& subnetMask)
 	}
 	cemuLog_logDebug(LogType::Force, "_GetLocalIPAndSubnetMask(): Failed to find network IP and subnet mask");
 	_GetLocalIPAndSubnetMaskFallback(localIp, subnetMask);
+}
+#elif BOOST_OS_SWITCH
+void _GetLocalIPAndSubnetMask(uint32& localIp, uint32& subnetMask)
+{
+	u32 ip = 0, mask = 0, gateway, dns1, dns2;
+	if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User)))
+	{
+		// in network order
+		if (R_FAILED(nifmGetCurrentIpConfigInfo(&ip, &mask, &gateway, &dns1, &dns2)))
+			ip = 0;
+		nifmExit();
+	}
+	if (!ip)
+	{
+		cemuLog_logDebug(LogType::Force, "_GetLocalIPAndSubnetMask(): Failed to find network IP and subnet mask");
+		_GetLocalIPAndSubnetMaskFallback(localIp, subnetMask);
+		return;
+	}
+	localIp = ntohl(ip);
+	subnetMask = ntohl(mask);
 }
 #elif BOOST_OS_LINUX
 void _GetLocalIPAndSubnetMask(uint32& localIp, uint32& subnetMask)

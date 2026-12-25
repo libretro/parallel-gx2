@@ -5,6 +5,8 @@
 *.gch
 *.pch
 *.so
+*.elf
+*.nro
 *.dylib
 *.dll
 *.a
