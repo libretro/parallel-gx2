@@ -64,6 +64,15 @@ jobs:
         # points, none kept alive only by work at load time
         run: ./tools/check_unused_units.sh obj/unix-*
 
+      - name: "A title's frame through Vulkan"
+        # a Wii U program (test/title_frames/title) run in the core built
+        # above by a frontend of the test's on lavapipe: its frame's
+        # triangle, texture, depth test, blending and instances where it
+        # draws them, and the core unloaded within a minute
+        run: |
+          sudo apt install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          VN_REQUIRE_DEVICE=1 CC=gcc-12 ./test/title_frames/run_tests.sh
+
       - name: "Upload artifact"
         uses: actions/upload-artifact@v6
         with:
@@ -1210,6 +1219,25 @@ jobs:
       - name: "deko3d renderer for the Switch"
         run: UAM_SRC=$HOME/uam ./test/deko3d_switch/run_tests.sh
 
+  wiiu-title:
+    # the Wii U program test/title_frames runs, made again from its source
+    # with devkitPPC and wut in devkitPro's image (pinned: the program is
+    # committed) and compared with the one committed
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'linux')
+    name: wiiu-title
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    container: devkitpro/devkitppc@sha256:f97cca81c09ce3a24ebb34cc3e0eb515a9d0490ae3c8be6f1d8e7f4960f17170
+    steps:
+      - name: "Checkout repo"
+        uses: actions/checkout@v6
+
+      - name: "The title, made again"
+        run: |
+          mv test/title_frames/title/title_frames.rpx /tmp/committed.rpx
+          make -C test/title_frames/title DEVKITPRO=/opt/devkitpro
+          cmp /tmp/committed.rpx test/title_frames/title/title_frames.rpx
+
   recompiler:
     # its own job: it builds the recompiler and interpreter three times over
     if: github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || contains(inputs.platforms, 'linux')
@@ -1361,6 +1389,14 @@ jobs:
         # by Direct3D 11 and 12 on WARP: the runtimes check the bytecode, the
         # DXIL against its validator and the container's hash
         run: CC=gcc CXX=g++ EXE=.exe ./test/d3d_shaders/run_tests.sh
+
+      - name: "A title's frame through Direct3D 11 and 12"
+        # a Wii U program (test/title_frames/title) run in the core built
+        # above by a frontend of the test's on WARP: its frame as Vulkan
+        # draws it (the targets a scissor made shorter copied into the
+        # surface, the frame presented from a target still bound); the
+        # teardown is checked on Linux
+        run: TITLE_FRAMES_SKIP_TEARDOWN=1 CC=gcc ./test/title_frames/run_tests.sh
 
       - name: "Upload artifact"
         uses: actions/upload-artifact@v6

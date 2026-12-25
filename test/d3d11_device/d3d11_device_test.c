@@ -1192,7 +1192,22 @@ static void test_copy_blit(void)
          wrong += out[y * 16 + x] != in[y * 8 + x];
    CHECK(wrong == 0);
    CHECK(!d3d11_copy_blit(s_copy, &dst, 0, 0, 0, 4, &src, 4, 4, true));
-   printf("d3d11: a region blitted scaled into place, point and linear\n");
+   /* from a source still bound as the render target, as the frame the
+    * title drew is when it is presented: its texels, not the zeros of a view
+    * the runtime unbound */
+   {
+      ID3D11RenderTargetView *rtv = d3d11_texture_rtv(s_d, &src, 0, 0, 1);
+      ID3D11DeviceContext1_OMSetRenderTargets(d3d11_device_context(s_d), 1, &rtv, NULL);
+      d3d11_device_forget_bindings(s_d);
+   }
+   d3d11_texture_clear_color(s_d, &dst, 0, 0, black);
+   CHECK(d3d11_copy_blit(s_copy, &dst, 0, 0, 4, 4, &src, 4, 4, false));
+   CHECK(read_rows(&dst, 0, (unsigned char *)out, 16 * 4, 16));
+   for (y = 0, wrong = 0; y < 4; y++)
+      for (x = 0; x < 4; x++)
+         wrong += out[y * 16 + x] != in[y * 8 + x];
+   CHECK(wrong == 0);
+   printf("d3d11: a region blitted scaled into place, point and linear, from a bound target too\n");
    d3d11_texture_free(&src);
    d3d11_texture_free(&dst);
 }

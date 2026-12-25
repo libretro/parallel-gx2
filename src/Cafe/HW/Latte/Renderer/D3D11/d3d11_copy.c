@@ -178,6 +178,9 @@ static bool copy_draw(d3d11_copy *c, enum dxgi_copy_stage ps, const dxgi_copy_co
    ID3D11DeviceContext1_GSSetShader(ctx, NULL, NULL, 0);
    ID3D11DeviceContext1_PSSetShader(ctx, (ID3D11PixelShader *)c->ps[ps].shader, NULL, 0);
    ID3D11DeviceContext1_PSSetConstantBuffers1(ctx, 0, 1, &cb, &first, &num);
+   /* the targets first: a source still bound as one (the frame the title
+    * drew, its depth) would have its view unbound by the runtime */
+   ID3D11DeviceContext1_OMSetRenderTargets(ctx, rtv ? 1 : 0, rtv ? &rtv : &no_rtv, dsv);
    ID3D11DeviceContext1_PSSetShaderResources(ctx, 0, 5, srvs);
    ID3D11DeviceContext1_PSSetSamplers(ctx, 0, 5, samplers);
    ID3D11DeviceContext1_RSSetState(ctx, d3d11_raster(c->d, &rd));
@@ -185,7 +188,6 @@ static bool copy_draw(d3d11_copy *c, enum dxgi_copy_stage ps, const dxgi_copy_co
    ID3D11DeviceContext1_RSSetScissorRects(ctx, 1, &sc);
    ID3D11DeviceContext1_OMSetDepthStencilState(ctx, d3d11_depth(c->d, &dd), 0);
    ID3D11DeviceContext1_OMSetBlendState(ctx, d3d11_blend(c->d, &bd), NULL, 0xFFFFFFFFu);
-   ID3D11DeviceContext1_OMSetRenderTargets(ctx, rtv ? 1 : 0, rtv ? &rtv : &no_rtv, dsv);
    ID3D11DeviceContext1_Draw(ctx, 3, 0);
    /* nothing left bound that a later write to the source would meet */
    srvs[slot] = NULL;

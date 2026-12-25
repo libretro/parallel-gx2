@@ -95,6 +95,16 @@ static const DkShader* CompiledStage(LatteDecompilerShader* shader)
 	return s->GetShader();
 }
 
+// the targets the sequence drew into marked written, as the other
+// renderers mark them: the texture cache then copies them into what
+// overlaps them (a target the scissor made shorter into the whole surface)
+// and reads them back where the title reads them
+void RendererDeko3D::draw_endSequence()
+{
+	if (LatteSHRC_GetActivePixelShader())
+		LatteRenderTarget_trackUpdates();
+}
+
 void RendererDeko3D::draw_beginSequence()
 {
 	m_skipSequence = false;

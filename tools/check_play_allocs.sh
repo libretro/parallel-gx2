@@ -2746,6 +2746,7 @@ src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::Upscaler_P
 src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12.cpp RendererD3D12::texture_createReadback
 src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3DDraw.cpp RectGS
 src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3DDraw.cpp RendererDeko3D::draw_beginSequence
+src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3DDraw.cpp RendererDeko3D::draw_endSequence
 src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3DDraw.cpp RendererDeko3D::AllocData
 src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3DDraw.cpp RendererDeko3D::draw_fillUniformVars
 src/Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3DDraw.cpp RendererDeko3D::draw_bindResources
@@ -2966,6 +2967,8 @@ src/Cafe/HW/Latte/Renderer/Vulkan/VulkanRendererCore.cpp VulkanRenderer::draw_ex
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanRendererCore.cpp VulkanRenderer::draw_updateVertexBuffersDirectAccess
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanRendererCore.cpp VulkanRenderer::draw_updateUniformBuffersDirectAccess
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanRendererCore.cpp VulkanRenderer::draw_endSequence
+src/Cafe/HW/Latte/Renderer/D3D11/RendererD3D11Draw.cpp RendererD3D11::draw_endSequence
+src/Cafe/HW/Latte/Renderer/D3D12/RendererD3D12Draw.cpp RendererD3D12::draw_endSequence
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanRendererCore.cpp VulkanRenderer::debug_genericBarrier
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanSurfaceCopy.cpp VulkanRenderer::copySurface_getPipelineStateHash
 src/Cafe/HW/Latte/Renderer/Vulkan/VulkanSurfaceCopy.cpp VulkanRenderer::copySurface_createRenderpass
