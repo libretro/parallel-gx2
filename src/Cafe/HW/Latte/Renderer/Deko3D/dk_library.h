@@ -20,15 +20,16 @@
    F(dkCmdBufClear) F(dkCmdBufClearColor) F(dkCmdBufClearDepthStencil) \
    F(dkCmdBufCopyBuffer) F(dkCmdBufCopyBufferToImage) F(dkCmdBufCopyImage) \
    F(dkCmdBufCopyImageToBuffer) F(dkCmdBufCreate) F(dkCmdBufDestroy) F(dkCmdBufDraw) \
-   F(dkCmdBufDrawIndexed) F(dkCmdBufFinishList) F(dkCmdBufReportCounter) \
-   F(dkCmdBufSetBlendConst) F(dkCmdBufSetDepthBias) F(dkCmdBufSetPointSize) \
-   F(dkCmdBufSetPrimitiveRestart) F(dkCmdBufSetScissors) F(dkCmdBufSetStencil) \
-   F(dkCmdBufSetViewports) F(dkFenceWait) F(dkImageDescriptorInitialize) \
-   F(dkImageInitialize) F(dkImageLayoutGetAlignment) F(dkImageLayoutGetSize) \
-   F(dkImageLayoutInitialize) F(dkMemBlockCreate) F(dkMemBlockDestroy) \
-   F(dkMemBlockGetCpuAddr) F(dkMemBlockGetGpuAddr) F(dkQueueCreate) F(dkQueueDestroy) \
-   F(dkQueueFlush) F(dkQueueSignalFence) F(dkQueueSubmitCommands) F(dkQueueWaitIdle) \
-   F(dkSamplerDescriptorInitialize) F(dkShaderInitialize) F(dkShaderIsValid)
+   F(dkCmdBufDrawIndexed) F(dkCmdBufFinishList) F(dkCmdBufReplayCmds) \
+   F(dkCmdBufReportCounter) F(dkCmdBufSetBlendConst) F(dkCmdBufSetDepthBias) \
+   F(dkCmdBufSetPointSize) F(dkCmdBufSetPrimitiveRestart) F(dkCmdBufSetScissors) \
+   F(dkCmdBufSetStencil) F(dkCmdBufSetViewports) F(dkFenceWait) \
+   F(dkImageDescriptorInitialize) F(dkImageInitialize) F(dkImageLayoutGetAlignment) \
+   F(dkImageLayoutGetSize) F(dkImageLayoutInitialize) F(dkMemBlockCreate) \
+   F(dkMemBlockDestroy) F(dkMemBlockGetCpuAddr) F(dkMemBlockGetGpuAddr) F(dkQueueCreate) \
+   F(dkQueueDestroy) F(dkQueueFlush) F(dkQueueSignalFence) F(dkQueueSubmitCommands) \
+   F(dkQueueWaitIdle) F(dkSamplerDescriptorInitialize) F(dkShaderInitialize) \
+   F(dkShaderIsValid)
 
 #pragma weak dkCmdBufAddMemory
 #pragma weak dkCmdBufBarrier
@@ -61,6 +62,7 @@
 #pragma weak dkCmdBufDraw
 #pragma weak dkCmdBufDrawIndexed
 #pragma weak dkCmdBufFinishList
+#pragma weak dkCmdBufReplayCmds
 #pragma weak dkCmdBufReportCounter
 #pragma weak dkCmdBufSetBlendConst
 #pragma weak dkCmdBufSetDepthBias

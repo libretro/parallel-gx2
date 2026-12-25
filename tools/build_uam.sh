@@ -22,7 +22,8 @@ AR=${AR:-ar}
 command -v meson >/dev/null 2>&1 || { echo "meson is needed"; exit 1; }
 command -v ninja >/dev/null 2>&1 || { echo "ninja is needed"; exit 1; }
 if [ ! -f "$UAM/build/build.ninja" ]; then
-	meson setup "$UAM/build" "$UAM" >/dev/null
+	# (for this machine: CC and CXX are the target's)
+	env -u CC -u CXX -u AR meson setup "$UAM/build" "$UAM" >/dev/null
 fi
 ninja -C "$UAM/build" >/dev/null
 OBJ=$UAM/build/target-objects

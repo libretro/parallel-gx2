@@ -77,6 +77,10 @@
 #ifdef ENABLE_DEKO3D
 #include "Cafe/HW/Latte/Renderer/Deko3D/RendererDeko3D.h"
 #endif
+#ifdef __SWITCH__
+#include <switch/result.h>
+#include <switch/kernel/svc.h>
+#endif
 
 #include "audio/IAudioAPI.h"
 #include "input/InputManager.h"
@@ -5913,6 +5917,19 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 #ifdef ENABLE_DEKO3D
 	if (s_graphics_api == SelectedGraphicsAPI::Deko3D)
 	{
+#ifdef __SWITCH__
+		// The guest's memory, the renderer's and the recompiler's come to
+		// about two and a half gigabytes. An applet gets far less, and running
+		// out later ends the frontend (MMURange::mapMem).
+		u64 total = 0;
+		if (R_SUCCEEDED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)) && total < (2816ull << 20))
+		{
+			struct retro_message msg = { "Not enough memory for Wii U games: start RetroArch in place of a game, not from the album", 600 };
+			libretro_log(RETRO_LOG_ERROR, "%u MB of memory for the process, too little\n", (unsigned)(total >> 20));
+			environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+			return false;
+		}
+#endif
 		if (!dk_library_present())
 		{
 			libretro_log(RETRO_LOG_ERROR, "deko3d: the frontend has no deko3d library for its cores\n");

@@ -81,7 +81,7 @@ ifeq ($(platform), osx)
    ifeq ($(arch),)
       arch := $(shell uname -m)
    endif
-else ifneq (,$(filter ios-arm64 tvos-arm64 android-arm64 libounce,$(platform)))
+else ifneq (,$(filter ios-arm64 tvos-arm64 android-arm64 libnx libounce,$(platform)))
    arch := arm64
 else ifeq ($(platform), android-x86_64)
    arch := x86_64
@@ -111,6 +111,10 @@ HAVE_D3D12  := 0
 # the deko3d renderer (Nintendo Switch): set by a libnx build, with UAM_DIR
 # and UAM_LIB (tools/build_uam.sh)
 HAVE_DEKO3D := 0
+
+# threads with a stack of their size, on the Switch (Common/switch/thread_stack.c)
+THREAD_WRAP := -Wl,--wrap=pthread_create \
+	-Wl,--wrap=_ZNSt6thread15_M_start_threadESt10unique_ptrINS_6_StateESt14default_deleteIS1_EEPFvvE
 
 FLAGS    :=
 CFLAGS   :=
@@ -213,13 +217,40 @@ else ifneq (,$(filter android-arm64 android-x86_64,$(platform)))
    LDFLAGS += -static-libstdc++
    LIBS += -landroid -llog -lm -ldl
 
+# Nintendo Switch homebrew (devkitA64 and libnx): a static library, which
+# RetroArch's Makefile.libnx links in as its libretro_libnx.a. Its shaders
+# are compiled by devkitPro's uam, inside it: UAM_DIR names a checkout.
+else ifeq ($(platform), libnx)
+   ifeq ($(strip $(DEVKITPRO)),)
+      $(error Set DEVKITPRO to where devkitPro is installed)
+   endif
+   ifeq ($(strip $(UAM_DIR)),)
+   ifeq (,$(filter clean,$(MAKECMDGOALS)))
+      $(error Set UAM_DIR to a checkout of github.com/devkitPro/uam)
+   endif
+   endif
+   OS_SWITCH := 1
+   STATIC_LINKING := 1
+   TARGET  := $(TARGET_NAME)_libretro_libnx.a
+   DKA64   := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
+   CC      := $(DKA64)gcc
+   CXX     := $(DKA64)g++
+   AR      := $(DKA64)ar
+   SWITCH_ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+   FLAGS   += $(SWITCH_ARCH) -D__SWITCH__=1 -DSWITCH=1 -DHAVE_LIBNX=1 -D_GNU_SOURCE \
+	-ffunction-sections -fdata-sections \
+	-I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include
+   HAVE_LIBUSB := 0
+   HAVE_VULKAN := 0
+   HAVE_DEKO3D := 1
+
 # Nintendo Switch 2 homebrew (devkitA64 and libounce): a module RetroArch
 # loads. Its renderer is the deko3d one, on drako3d, with its shaders by
 # uam2's runtime library, of the Switch 2 portlibs
 # (github.com/ouncebrew/uam2).
 else ifeq ($(platform), libounce)
    include $(DEVKITPRO)/libounce/switch2_rules
-   OS_SWITCH2 := 1
+   OS_SWITCH := 1
    TARGET := $(TARGET_NAME)_libretro_libounce.elf
    CC     := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
    CXX    := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-g++
@@ -233,9 +264,7 @@ else ifeq ($(platform), libounce)
    HAVE_VULKAN    := 0
    HAVE_DEKO3D    := 1
    DEKO3D_SWITCH2 := 1
-   # threads with a stack of their size (Common/switch/thread_stack.c)
-   LDFLAGS += -Wl,--wrap=pthread_create \
-	-Wl,--wrap=_ZNSt6thread15_M_start_threadESt10unique_ptrINS_6_StateESt14default_deleteIS1_EEPFvvE
+   LDFLAGS += $(THREAD_WRAP)
    LIBS += -L$(DEVKITPRO)/portlibs/switch2/lib -lnx
 
 # Windows (MinGW-w64, native MSYS2 or cross)
@@ -256,6 +285,10 @@ endif
 GEN_DIR := $(CORE_DIR)/obj/gen
 OBJ_DIR := $(CORE_DIR)/obj/$(platform)-$(arch)
 
+ifeq ($(platform), libnx)
+   UAM_LIB ?= $(OBJ_DIR)/libuam.a
+endif
+
 include Makefile.common
 
 # ----------------------------------------------------------------------------
@@ -271,7 +304,7 @@ FLAGS += -fno-strict-aliasing
 # files read through their mapping (filestream_get_mapped_ptr, _view): mmap
 # where there is one, Windows through its own path without it. In every
 # translation unit, C and C++: libretro-common's vfs.h lays its file out by it
-ifeq (,$(filter 1,$(OS_WIN) $(OS_SWITCH2)))
+ifeq (,$(filter 1,$(OS_WIN) $(OS_SWITCH)))
    FLAGS += -DHAVE_MMAP
 endif
 
@@ -367,12 +400,30 @@ else
 LINK_OBJECTS = $(OBJECTS)
 endif
 
+ifeq ($(platform), libnx)
+$(OBJ_DIR)/libuam.a: tools/build_uam.sh
+	CC=$(CC) CXX=$(CXX) AR=$(AR) TARGET_FLAGS="$(SWITCH_ARCH) -D__SWITCH__" tools/build_uam.sh $(UAM_DIR) $@
+
+# what dk_uam.cpp includes is made there
+$(UAM_OBJECTS): $(UAM_LIB)
+$(TARGET): $(UAM_LIB)
+endif
+
 $(TARGET): $(OBJECTS)
 	@$(if $(E),echo LD $@,)
 ifeq ($(OS_WIN),1)
 	$(file >$(OBJ_DIR)/link-objects.rsp,$(OBJECTS))
 endif
+ifeq ($(STATIC_LINKING),1)
+# One object, with only the functions of libretro.h to be seen: the frontend
+# it is linked into has a libretro-common of its own.
+	$(CXX) -r -nostdlib -Wl,--force-group-allocation $(THREAD_WRAP) -o $(OBJ_DIR)/core.o $(LINK_OBJECTS) $(UAM_LIB)
+	$(DKA64)objcopy --keep-global-symbols=$(CORE_DIR)/src/libretro/libretro_api.txt $(OBJ_DIR)/core.o
+	rm -f $@
+	$(AR) rcs $@ $(OBJ_DIR)/core.o
+else
 	$(CXX) -o $@ $(LINK_OBJECTS) $(LDFLAGS) $(LIBS)
+endif
 
 ifeq ($(platform), libounce)
 all: $(TARGET:.elf=.nro)

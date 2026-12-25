@@ -1,7 +1,8 @@
 # The PPC recompiler against the interpreter (run_tests.sh): PPC to IML, the
 # passes and register allocator, and the compiler's processor's backend, as
-# the core builds them. SWITCH=1, for arm64: the Switch 2's code memory and
-# reservations, over a stand-in for its libraries (../switch_sdk). SANITIZER=address,undefined or SANITIZER=thread for the sanitizer
+# the core builds them. SWITCH=1, for arm64: the Switch's code memory and
+# reservations, over a stand-in for its libraries (../switch_sdk).
+# SWITCH=2 is the Switch 2's. SANITIZER=address,undefined or SANITIZER=thread for the sanitizer
 # runs.
 LRC := ../../dependencies/libretro-common
 SRC := ../../src
@@ -38,10 +39,10 @@ else
    BACKEND_SRCS := $(wildcard $(BACKEND)/*.cpp)
 endif
 HOST_MEM := $(SRC)/util/MemMapper/host_mem.c
-ifeq ($(SWITCH),1)
+ifneq (,$(filter 1 2,$(SWITCH)))
    CXXFLAGS_CORE += -DTEST_SWITCH
    HOST_MEM := $(SRC)/util/MemMapper/host_mem_switch.c $(BACKEND)/switch_code.c ../switch_sdk/switch_sdk.c
-obj/BackendAArch64.o obj/switch_code.o obj/host_mem_switch.o: FLAGS += -D__SWITCH__ -D__SWITCH2__ -I../switch_sdk
+obj/BackendAArch64.o obj/switch_code.o obj/host_mem_switch.o: FLAGS += -D__SWITCH__ $(if $(filter 2,$(SWITCH)),-D__SWITCH2__) -I../switch_sdk
 obj/BackendAArch64.o obj/xbyak_aarch64_impl.o: FLAGS += -I$(SRC)/Common/switch/include
 else ifneq ($(XBYAK),)
    BACKEND_SRCS += $(XBYAK)/src/util_impl.cpp

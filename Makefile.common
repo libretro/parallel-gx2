@@ -5,7 +5,7 @@
 #   ARCH_X86_64 / ARCH_ARM64                     target architecture
 #   OS_WIN / OS_UNIX                             OS family
 #   OS_LINUX (Linux, webOS) / OS_ANDROID / OS_APPLE, with OS_MACOS or OS_IOS
-#   OS_SWITCH2                                   the Nintendo Switch 2
+#   OS_SWITCH                                    the Nintendo Switch, and the 2
 #   HAVE_LIBUSB HAVE_VULKAN HAVE_OPENGL HAVE_METAL   optional components
 #   HAVE_DEKO3D (with UAM_DIR, UAM_LIB)             the deko3d renderer
 #
@@ -400,7 +400,7 @@ CORE_SOURCES_CXX += \
 
 CORE_SOURCES_CXX += $(GRAPHIC_PACKS_C)
 
-ifeq ($(OS_SWITCH2),1)
+ifeq ($(OS_SWITCH),1)
    CORE_SOURCES_C += \
 	$(CORE_DIR)/src/Cafe/HW/Espresso/Recompiler/BackendAArch64/switch_code.c \
 	$(CORE_DIR)/src/Common/switch/thread_stack.c \
@@ -607,7 +607,7 @@ ifeq ($(HAVE_LIBUSB),1)
 endif
 ifeq ($(ARCH_ARM64),1)
    CORE_FLAGS += -I$(DEP_DIR)/xbyak_aarch64 -I$(DEP_DIR)/xbyak_aarch64/xbyak_aarch64
-ifeq ($(OS_SWITCH2),1)
+ifeq ($(OS_SWITCH),1)
    # the sys/mman.h xbyak_aarch64 reads
    CORE_FLAGS += -I$(SRC_DIR)/Common/switch/include
 endif
@@ -697,7 +697,7 @@ LRC_FLAGS := -I$(LRC_DIR)/include -DHAVE_SSL -DHAVE_RETROSSL -DHAVE_CRYPTO -DHAV
 # there and nowhere else (LatteThread.cpp). Per-thread state (LIBCO_MP): more
 # than one thread switches cothreads. Windows gets its own fibers, as libco.c
 # only picks those for MSVC.
-ifneq (,$(filter 1,$(OS_ANDROID) $(OS_SWITCH2) $(HAVE_OPENGL)))
+ifneq (,$(filter 1,$(OS_ANDROID) $(OS_SWITCH) $(HAVE_OPENGL)))
    LRC_FLAGS += -DLIBCO_MP
    ifeq ($(OS_WIN),1)
       LRC_SOURCES_C += $(LRC_DIR)/libco/fiber.c
@@ -739,7 +739,7 @@ LIBUSB_FLAGS := -I$(DEP_DIR)/libusb-config -I$(LIBUSB_DIR) -w
 
 XBYAK_SOURCES_CXX := $(DEP_DIR)/xbyak_aarch64/src/xbyak_aarch64_impl.cpp $(DEP_DIR)/xbyak_aarch64/src/util_impl.cpp
 XBYAK_FLAGS := -I$(DEP_DIR)/xbyak_aarch64 -I$(DEP_DIR)/xbyak_aarch64/xbyak_aarch64 -w
-ifeq ($(OS_SWITCH2),1)
+ifeq ($(OS_SWITCH),1)
    # util_impl.cpp asks an operating system about the processor
    XBYAK_SOURCES_CXX := $(DEP_DIR)/xbyak_aarch64/src/xbyak_aarch64_impl.cpp
    XBYAK_FLAGS += -I$(SRC_DIR)/Common/switch/include

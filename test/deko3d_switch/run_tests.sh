@@ -7,7 +7,7 @@
 # UAM_SRC) and its bridge against it; then all of the layers, the bridge,
 # uam, deko3d and libnx linked into a Switch program (switch_probe.c, made
 # into an NRO): nothing the Switch lacks called. Nothing is run: there is
-# no Switch here. The rest of the core is not built for the Switch yet.
+# no Switch here. The core itself is platform=libnx's (Makefile).
 set -e
 cd "$(dirname "$0")/../.."
 : "${DEVKITPRO:?DEVKITPRO names devkitPro}"

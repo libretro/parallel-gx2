@@ -45,10 +45,15 @@ draw states a title used recorded to FILE for `test/pso/pso_gate --replay`
 (`docs/SHADER-STUTTER.md`).
 
 The deko3d renderer for the Nintendo Switch (`src/Cafe/HW/Latte/Renderer/Deko3D`)
-is built with `HAVE_DEKO3D=1`, `UAM_DIR` naming a checkout of devkitPro's uam
-and `UAM_LIB` the library `tools/build_uam.sh` builds of it for the target.
-`test/deko3d_switch` compiles the renderer and links its layers and uam into a
-Switch program; the rest of the core has no build for that console yet.
+is built with `platform=libnx`, with devkitA64 and libnx under `DEVKITPRO` and
+`UAM_DIR` naming a checkout of
+[devkitPro's uam](https://github.com/devkitPro/uam), whose library the build
+makes with `tools/build_uam.sh` (which wants meson, ninja, bison, flex and
+Python's mako). The result, `parallel_gx2_libretro_libnx.a`, is what
+RetroArch's `Makefile.libnx` links in as `libretro_libnx.a`. The core wants
+2.5 GB of memory: RetroArch has to run in place of a game, an applet gets too
+little. `test/deko3d_switch` links the renderer's layers alone into a Switch
+program.
 
 `platform=libounce` builds the core for the Nintendo Switch 2, with devkitA64,
 [libounce](https://github.com/ouncebrew/libounce) and
