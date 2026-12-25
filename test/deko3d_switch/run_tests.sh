@@ -32,7 +32,7 @@ echo "deko3d: $(echo "$LAYERS" | wc -l) C89 layers compiled for the Switch"
 CORE="-std=gnu++20 $ARCH -fsyntax-only -DENABLE_LIBRETRO -DRETRO_CORE -DVK_NO_PROTOTYPES -DENABLE_VULKAN -DENABLE_DEKO3D \
 	-DEMULATOR_VERSION_MAJOR=0 -DEMULATOR_VERSION_MINOR=0 -DEMULATOR_VERSION_PATCH=0 -DEMULATOR_HASH=0 \
 	-Isrc -Isrc/Cafe -Isrc/Common -Isrc/util -Isrc/Cemu -Isrc/input -Isrc/config -Isrc/audio -Isrc/gui -Isrc/gui/interface \
-	-Isrc/libretro -Isrc/resource -Idependencies/Vulkan-Headers/include -Idependencies/fmt/include \
+	-Isrc/libretro -Idependencies/Vulkan-Headers/include -Idependencies/fmt/include \
 	-Idependencies/boost-compat -Idependencies/libusb-config -Idependencies/libretro-common/include \
 	-isystem $DEVKITPRO/libnx/include -include src/Common/precompiled.h \
 	-Wno-multichar -Wno-invalid-offsetof -Wno-switch -Wno-ignored-attributes -Wno-deprecated-enum-enum-conversion"

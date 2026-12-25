@@ -4,6 +4,12 @@ src/resource/cemu.rc
 src/resource/cemu.icns
 src/resource/MacOSXBundleInfo.plist.in
 src/resource/cemu.macos.entitlements
+src/resource/debugger
+src/resource/input
+:(glob)src/resource/*.png
+:(glob)src/resource/*.ico
+src/resource/installer.nsi
+src/resource/resource.h
 dist/linux
 dist/windows
 :(glob)bin/resources/*/cemu.mo
