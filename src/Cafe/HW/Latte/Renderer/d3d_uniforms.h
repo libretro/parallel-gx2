@@ -51,8 +51,9 @@ uint32_t d3d_uniform_swizzle(int has_view, uint32_t format, uint32_t word4,
 #define D3D_COMPARE_LEVEL_2D_ARRAY 4u
 
 /* The GLSL of _cmpL1, _cmpL2 and _cmpL2A for the dimensions in @dims: a
- * compared lookup at a level (textureLod of a shadow sampler, its arguments
- * with the unit's uf_tex<N>Swizzle after them) made of fetches of the
+ * compared lookup at a level (textureLodOffset of a shadow sampler, its
+ * arguments, the offset always, with the unit's uf_tex<N>Swizzle after
+ * them) made of fetches of the
  * texture through a plain sampler of its binding, compared, filtered and
  * wrapped as the unit's sampler would (the bits above), Vulkan's way. The
  * sampler's LOD bias and range are not applied: the level is clamped to the

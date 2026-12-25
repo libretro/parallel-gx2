@@ -44,27 +44,29 @@ static const char *const s_cmp_common[] = {
  * the first weighed nothing. @T the sampler type, @C the coordinate's,
  * @XY its coordinate, @REF its reference, @S the size's type, @SIZE_XY and
  * @SX the size across and down and across, @FETCH the texel at (u, v),
- * @V_WRAP v */
-#define CMP_LEVEL(NAME, T, C, XY, REF, S, SIZE_XY, SX, FETCH, V_WRAP) \
-   "float " NAME "(" T " t, " C " c, float lod, uint w) { int n = textureQueryLevels(t); uint m = (w >> 23u) & 3u;" \
+ * @V_WRAP v, @O the offset's type (in texels of the level, as
+ * textureLodOffset's), @OFF it as an ivec2 */
+#define CMP_LEVEL(NAME, T, C, XY, REF, S, SIZE_XY, SX, FETCH, V_WRAP, O, OFF) \
+   "float " NAME "(" T " t, " C " c, float lod, " O " o, uint w) { int n = textureQueryLevels(t); uint m = (w >> 23u) & 3u;" \
    " float l = m == 0u ? clamp(lod, 0.0, 0.25) : max(lod, 0.0); bool lin = ((l > 0.0 ? w >> 22u : w >> 21u) & 1u) != 0u;" \
    " int d0 = 0; float lf = 0.0; if (m >= 2u) { d0 = min(int(floor(l)), n - 1); lf = d0 >= n - 1 ? 0.0 : l - floor(l); }", \
    " else if (m == 1u && l > 0.5) d0 = min(int(ceil(l + 0.5)) - 1, n - 1); float b = _cmpBorder(w); float sum = 0.0;" \
    " for (int k = 0; k < 8; k++) { int lv = d0 + (k >> 2); " S " s = textureSize(t, lv); vec2 p = " XY " * vec2(" SIZE_XY ") - (lin ? 0.5 : 0.0);" \
-   " vec2 fr = lin ? p - floor(p) : vec2(0.0); ivec2 i = ivec2(floor(p)) + ivec2(k & 1, (k >> 1) & 1);", \
+   " vec2 fr = lin ? p - floor(p) : vec2(0.0); ivec2 i = ivec2(floor(p)) + ivec2(k & 1, (k >> 1) & 1) + " OFF ";", \
    " float wt = ((k >> 2) != 0 ? lf : 1.0 - lf) * ((k & 1) != 0 ? fr.x : 1.0 - fr.x) * (((k >> 1) & 1) != 0 ? fr.y : 1.0 - fr.y);" \
    " if (wt > 0.0) { int u = _cmpWrap(i.x, " SX ", (w >> 12u) & 7u); int v = " V_WRAP ";" \
    " float d = u < 0 || v < 0 ? b : " FETCH "; sum += wt * _cmpOp(" REF ", d, (w >> 18u) & 7u); } } return sum; }\r\n"
 
 static const char *const s_cmp_2d[] = {
    CMP_LEVEL("_cmpL2", "sampler2D", "vec3", "c.xy", "c.z", "ivec2", "s", "s.x", "texelFetch(t, ivec2(u, v), lv).x",
-         "_cmpWrap(i.y, s.y, (w >> 15u) & 7u)"),
+         "_cmpWrap(i.y, s.y, (w >> 15u) & 7u)", "ivec2", "o"),
    NULL
 };
 
 static const char *const s_cmp_2d_array[] = {
    CMP_LEVEL("_cmpL2A", "sampler2DArray", "vec4", "c.xy", "c.w", "ivec3", "s.xy", "s.x",
-         "texelFetch(t, ivec3(u, v, clamp(int(floor(c.z + 0.5)), 0, s.z - 1)), lv).x", "_cmpWrap(i.y, s.y, (w >> 15u) & 7u)"),
+         "texelFetch(t, ivec3(u, v, clamp(int(floor(c.z + 0.5)), 0, s.z - 1)), lv).x", "_cmpWrap(i.y, s.y, (w >> 15u) & 7u)",
+         "ivec2", "o"),
    NULL
 };
 
@@ -72,7 +74,7 @@ static const char *const s_cmp_2d_array[] = {
  * and weighed nothing */
 static const char *const s_cmp_1d[] = {
    CMP_LEVEL("_cmpL1", "sampler1D", "vec3", "vec2(c.x, 0.5)", "c.z", "int", "s, 1", "s", "texelFetch(t, u, lv).x",
-         "i.y == 0 ? 0 : -1"),
+         "i.y == 0 ? 0 : -1", "int", "ivec2(o, 0)"),
    NULL
 };
 

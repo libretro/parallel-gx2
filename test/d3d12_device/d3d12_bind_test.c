@@ -8,9 +8,10 @@
  *  - draws through it: a pixel stage sampling the texture and sampler of
  *    its tables at t1 and s1 into two targets, the texture changed between
  *    two draws and each drawn with its own, across a submit too;
- *  - a compared lookup at a level made of fetches (_cmpL2) in DXIL as
- *    Direct3D 12 compares at the level: every comparison, filter, mip
- *    filter and wrap.
+ *  - a compared lookup at a level made of fetches (_cmpL2, _cmpL2A) in
+ *    DXIL as Direct3D 12 compares at the level: every comparison, filter,
+ *    mip filter and wrap, and with texel offsets, of a 2D and of an array's
+ *    layer.
  * C89. */
 
 #define COBJMACROS
@@ -313,7 +314,7 @@ static const char s_ps_cmp[] =
 static const char s_ps_cmp_main[] =
    "void main()\n"
    "{\n"
-   "   o = vec4(_cmpL2(t_cmp, p.xyz, p.w, q.x));\n"
+   "   o = vec4(_cmpL2(t_cmp, p.xyz, p.w, ivec2(q.yz), q.x));\n"
    "}\n";
 static const char s_ps_cmp_ref[] =
    "#version 450\n"
@@ -332,7 +333,7 @@ static const char s_ps_cmp_ref[] =
  * the constants @p and @w: the value drawn, -1 on failure */
 static float cmp_draw(d3d12_binds *b, ID3D12PipelineState *pso, d3d12_texture *rt, d3d12_texture *tex,
       D3D12_CPU_DESCRIPTOR_HANDLE srv, D3D12_CPU_DESCRIPTOR_HANDLE smp, d3d12_readback_pool *pool,
-      const float p[4], uint32_t w)
+      const float p[4], uint32_t w, int ox, int oy)
 {
    D3D12_VIEWPORT vp;
    D3D12_RECT sc;
@@ -343,7 +344,9 @@ static float cmp_draw(d3d12_binds *b, ID3D12PipelineState *pso, d3d12_texture *r
    float out = -1.f;
    memcpy(words, p, 16);
    words[4] = w;
-   words[5] = words[6] = words[7] = 0;
+   words[5] = (uint32_t)ox;
+   words[6] = (uint32_t)oy;
+   words[7] = 0;
    if (!d3d12_upload_alloc(s_d, 256, 256, &cb))
       return -1.f;
    memcpy(cb.cpu, words, sizeof(words));
@@ -388,6 +391,171 @@ static void cmp_sampler(d3d12_device *d, D3D12_CPU_DESCRIPTOR_HANDLE at, unsigne
    sd.BorderColor[0] = sd.BorderColor[1] = sd.BorderColor[2] = sd.BorderColor[3] = white ? 1.f : 0.f;
    sd.MaxLOD = D3D12_FLOAT32_MAX;
    ID3D12Device_CreateSampler(d3d12_device_get(d), &sd, at);
+}
+
+/* The level or two a compared lookup at @lod reads as Vulkan picks them
+ * (mip filter @mf; NONE as Cemu makes it, its range 0 to 0.25), the
+ * second's weight, and whether it minifies */
+static void cmp_levels(unsigned mf, float lod, unsigned *d0, unsigned *d1, float *frac, int *minifies)
+{
+   const float lv = mf == 0 ? (lod < 0.f ? 0.f : lod > 0.25f ? 0.25f : lod) : (lod < 0.f ? 0.f : lod);
+   *minifies = lv > 0.f;
+   *frac = 0.f;
+   if (mf == 0)
+      *d0 = *d1 = 0;
+   else if (mf == 1)
+   {
+      *d0 = lv <= 0.5f ? 0u : (unsigned)ceil(lv + 0.5f) - 1u;
+      if (*d0 > CMP_LEVELS - 1)
+         *d0 = CMP_LEVELS - 1;
+      *d1 = *d0;
+   }
+   else
+   {
+      *d0 = (unsigned)floor(lv);
+      if (*d0 >= CMP_LEVELS - 1)
+         *d0 = *d1 = CMP_LEVELS - 1;
+      else
+      {
+         *d1 = *d0 + 1;
+         *frac = lv - (float)*d0;
+      }
+   }
+}
+
+/* The same with texel offsets, of a 2D and of a 2D array's second layer
+ * (_cmpL2A): Direct3D 12's own comparison with the offset at the level */
+static void test_compare_offsets(d3d12_device *d, const d3d12_shader *vs, d3d12_binds *b, d3d12_texture *rt,
+      d3d12_texture *tex2d, D3D12_CPU_DESCRIPTOR_HANDLE plain, D3D12_CPU_DESCRIPTOR_HANDLE smp, d3d12_readback_pool *pool)
+{
+   static const int offs[3][2] = { { 0, 0 }, { 1, -2 }, { -3, 2 } };
+   static const float uvs[2][2] = { { 5.f / 32.f, 9.f / 32.f }, { -3.f / 32.f, 30.f / 32.f } };
+   static const float lods[4] = { 0.f, 0.6f, 1.5f, 2.25f };
+   static const unsigned funcs[2] = { 1, 6 };
+   static const unsigned clamps[3] = { 0, 2, 6 };
+   char src[8192];
+   size_t n;
+   d3d12_shader_scratch sc;
+   d3d12_shader ps[2], ref[2][3];
+   ID3D12PipelineState *pso[2] = { NULL, NULL }, *pso_ref[2][3];
+   d3d12_pipeline_state st;
+   d3d12_texture arr;
+   d3d12_texture *texs[2];
+   D3D12_CPU_DESCRIPTOR_HANDLE all[2], level[2][CMP_LEVELS];
+   char err[512];
+   float texels[CMP_SIZE * CMP_SIZE];
+   unsigned kind, oi, l, x, y, z, fi, mf, ci, ui, li, checked = 0, off = 0;
+   int made = 1;
+   memset(ps, 0, sizeof(ps));
+   memset(ref, 0, sizeof(ref));
+   memset(pso_ref, 0, sizeof(pso_ref));
+   memset(&sc, 0, sizeof(sc));
+   d3d12_pipeline_state_init(&st);
+   st.targets[0] = DXGI_FORMAT_R32_FLOAT;
+   err[0] = '\0';
+   for (kind = 0; kind < 2 && made; kind++)
+   {
+      n = (size_t)sprintf(src, "#version 450\nlayout(binding = 1) uniform %s t_cmp;\n"
+            "layout(binding = 0, std140) uniform V { vec4 p; uvec4 q; };\nlayout(location = 0) out vec4 o;\n",
+            kind ? "sampler2DArray" : "sampler2D");
+      n += d3d_uniform_compare_level_source(src + n, sizeof(src) - n - 160, kind ? D3D_COMPARE_LEVEL_2D_ARRAY : D3D_COMPARE_LEVEL_2D);
+      n += (size_t)sprintf(src + n, kind
+            ? "void main()\n{\n   o = vec4(_cmpL2A(t_cmp, vec4(p.xy, 1.0, p.z), p.w, ivec2(q.yz), q.x));\n}\n"
+            : "void main()\n{\n   o = vec4(_cmpL2(t_cmp, p.xyz, p.w, ivec2(q.yz), q.x));\n}\n");
+      made = d3d12_shader_make(&ps[kind], D3D12_STAGE_PIXEL, src, n, &sc, err, sizeof(err));
+      if (made)
+         pso[kind] = d3d12_pipeline_make(d, &st, vs, NULL, &ps[kind], NULL);
+      for (oi = 0; oi < 3 && made; oi++)
+      {
+         n = (size_t)sprintf(src, "#version 450\nlayout(binding = 1) uniform %s t;\n"
+               "layout(binding = 0, std140) uniform V { vec4 p; uvec4 q; };\nlayout(location = 0) out vec4 o;\n"
+               "void main()\n{\n   o = vec4(%s, ivec2(%d, %d)));\n}\n",
+               kind ? "sampler2DArrayShadow" : "sampler2DShadow",
+               kind ? "textureOffset(t, vec4(p.xy, 1.0, p.z)" : "textureLodOffset(t, p.xyz, 0.0", offs[oi][0], offs[oi][1]);
+         made = d3d12_shader_make(&ref[kind][oi], D3D12_STAGE_PIXEL, src, n, &sc, err, sizeof(err));
+         if (made)
+            pso_ref[kind][oi] = d3d12_pipeline_make(d, &st, vs, NULL, &ref[kind][oi], NULL);
+      }
+   }
+   d3d12_shader_scratch_free(&sc);
+   if (!made)
+   {
+      printf("FAIL: compared offsets: rslc: %s\n", err);
+      s_fails++;
+      return;
+   }
+   BCHECK(d3d12_texture_make(d, &arr, D3D12_DIM_2D_ARRAY, DXGI_FORMAT_R32_FLOAT, CMP_SIZE, CMP_SIZE, 2, CMP_LEVELS, 0));
+   for (l = 0; l < CMP_LEVELS; l++)
+   {
+      const unsigned size = CMP_SIZE >> l;
+      for (z = 0; z < 2; z++)
+      {
+         for (y = 0; y < size; y++)
+            for (x = 0; x < size; x++)
+               texels[y * size + x] = (float)((x * 3 + y * 7 + l * 5 + z * 11) % 16) / 16.f + 1.f / 32.f;
+         BCHECK(d3d12_texture_upload(d, &arr, l, z, texels, size * 4, size * size * 4));
+      }
+   }
+   texs[0] = tex2d;
+   texs[1] = &arr;
+   all[0] = d3d12_texture_srv(d, tex2d, 0, 0, 0, 1, false);
+   all[1] = d3d12_texture_srv(d, &arr, 0, 0, 0, 2, false);
+   for (l = 0; l < CMP_LEVELS; l++)
+   {
+      level[0][l] = d3d12_texture_srv(d, tex2d, l, 1, 0, 1, false);
+      level[1][l] = d3d12_texture_srv(d, &arr, l, 1, 0, 2, false);
+   }
+   for (kind = 0; kind < 2; kind++)
+      for (oi = 0; oi < 3; oi++)
+         for (fi = 0; fi < 2; fi++)
+            for (mf = 0; mf < 3; mf++)
+               for (ci = 0; ci < 3; ci++)
+                  for (ui = 0; ui < 2; ui++)
+                     for (li = 0; li < 4; li++)
+                     {
+                        const unsigned mag_lin = (fi + ui + oi) & 1u, min_lin = mag_lin ^ 1u, white = ci == 2;
+                        const uint32_t word0 = clamps[ci] | (clamps[ci] << 3) | (mag_lin << 9) | (min_lin << 12) | (mf << 17)
+                              | ((white ? 2u : 0u) << 22) | (funcs[fi] << 26);
+                        const uint32_t w = d3d_uniform_swizzle(0, 0, 0, 1, word0);
+                        unsigned d0, d1;
+                        float frac, want, got, p[4];
+                        int minifies;
+                        if (!pso[kind] || !pso_ref[kind][oi])
+                        {
+                           BCHECK(0);
+                           continue;
+                        }
+                        cmp_levels(mf, lods[li], &d0, &d1, &frac, &minifies);
+                        cmp_sampler(d, smp, funcs[fi], (int)(minifies ? min_lin : mag_lin), clamps[ci], (int)white);
+                        p[0] = uvs[ui][0];
+                        p[1] = uvs[ui][1];
+                        p[2] = 0.5f;
+                        p[3] = lods[li];
+                        want = cmp_draw(b, pso_ref[kind][oi], rt, texs[kind], level[kind][d0], smp, pool, p, 0, 0, 0);
+                        if (d1 != d0)
+                           want = want * (1.f - frac) + cmp_draw(b, pso_ref[kind][oi], rt, texs[kind], level[kind][d1], smp, pool, p, 0, 0, 0) * frac;
+                        got = cmp_draw(b, pso[kind], rt, texs[kind], all[kind], plain, pool, p, w, offs[oi][0], offs[oi][1]);
+                        checked++;
+                        if (fabs(got - want) > 1.f / 128.f && off++ < 8)
+                           printf("d3d12: compared offset: %s offset %u func %u mip %u clamp %u uv %u lod %g: %g, not %g\n",
+                                 kind ? "array" : "2D", oi, funcs[fi], mf, clamps[ci], ui, lods[li], got, want);
+                     }
+   BCHECK(off == 0);
+   printf("d3d12: %u compared lookups with offsets made of fetches, of a 2D and an array, %u differing\n", checked, off);
+   d3d12_device_wait(s_d, d3d12_device_submit(s_d));
+   d3d12_texture_free(d, &arr);
+   for (kind = 0; kind < 2; kind++)
+   {
+      if (pso[kind])
+         ID3D12PipelineState_Release(pso[kind]);
+      d3d12_shader_free(&ps[kind]);
+      for (oi = 0; oi < 3; oi++)
+      {
+         if (pso_ref[kind][oi])
+            ID3D12PipelineState_Release(pso_ref[kind][oi]);
+         d3d12_shader_free(&ref[kind][oi]);
+      }
+   }
 }
 
 static void test_compare_levels(d3d12_device *d, const d3d12_shader *vs)
@@ -498,10 +666,10 @@ static void test_compare_levels(d3d12_device *d, const d3d12_shader *vs)
                   p[1] = uvs[ui][1];
                   p[2] = 0.5f;
                   p[3] = lod;
-                  want = cmp_draw(&b, pso_ref, &rt, &tex, level[d0], smp, &pool, p, 0);
+                  want = cmp_draw(&b, pso_ref, &rt, &tex, level[d0], smp, &pool, p, 0, 0, 0);
                   if (d1 != d0)
-                     want = want * (1.f - frac) + cmp_draw(&b, pso_ref, &rt, &tex, level[d1], smp, &pool, p, 0) * frac;
-                  got = cmp_draw(&b, pso, &rt, &tex, all, plain, &pool, p, w);
+                     want = want * (1.f - frac) + cmp_draw(&b, pso_ref, &rt, &tex, level[d1], smp, &pool, p, 0, 0, 0) * frac;
+                  got = cmp_draw(&b, pso, &rt, &tex, all, plain, &pool, p, w, 0, 0);
                   checked++;
                   if (fabs(got - want) > 1.f / 128.f && off++ < 8)
                      printf("d3d12: compared level: func %u mip %u clamp %u uv %u lod %g: %g, not %g\n",
@@ -509,6 +677,8 @@ static void test_compare_levels(d3d12_device *d, const d3d12_shader *vs)
                }
    BCHECK(off == 0);
    printf("d3d12: %u compared lookups at a level made of fetches, %u differing from Direct3D 12's at the level\n", checked, off);
+   if (pso && pso_ref)
+      test_compare_offsets(d, vs, &b, &rt, &tex, plain, smp, &pool);
    d3d12_device_wait(s_d, d3d12_device_submit(s_d));
    d3d12_slot_free(d, D3D12_HEAP_SAMPLERS, plain_slot);
    d3d12_slot_free(d, D3D12_HEAP_SAMPLERS, smp_slot);

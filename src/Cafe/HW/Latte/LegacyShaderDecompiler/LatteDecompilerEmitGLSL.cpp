@@ -2261,14 +2261,18 @@ char* _getTexGPRAccess(LatteDecompilerShaderContext* shaderContext, sint32 gprIn
 }
 
 // compareLevelByFetch: the unit's SAMPLE_C_L made of fetches, a 1D's, 2D's
-// or 2D array's (_cmpL1, _cmpL2, _cmpL2A of <unit>_cmp)
+// or 2D array's, and a 2D array's SAMPLE_C_LZ (_cmpL1, _cmpL2, _cmpL2A of
+// <unit>_cmp)
 static const char* _compareLevelByFetch(LatteDecompilerShaderContext* shaderContext, sint32 unit)
 {
 	if (!shaderContext->options->compareLevelByFetch || !shaderContext->options->textureSwizzleInShader
-		|| !shaderContext->analyzer.texUnitCompareLevel.test(unit) || !shaderContext->shader->textureUsesDepthCompare[unit]
-		|| shaderContext->shader->textureIsIntegerFormat[unit])
+		|| !shaderContext->shader->textureUsesDepthCompare[unit] || shaderContext->shader->textureIsIntegerFormat[unit])
 		return nullptr;
-	switch (shaderContext->shader->textureUnitDim[unit])
+	const auto dim = shaderContext->shader->textureUnitDim[unit];
+	if (!shaderContext->analyzer.texUnitCompareLevel.test(unit)
+		&& !(dim == Latte::E_DIM::DIM_2D_ARRAY && shaderContext->analyzer.texUnitCompareLevelZero.test(unit)))
+		return nullptr;
+	switch (dim)
 	{
 	case Latte::E_DIM::DIM_1D: return "_cmpL1(";
 	case Latte::E_DIM::DIM_2D: return "_cmpL2(";
@@ -2370,7 +2374,8 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 	const bool texIsInt = shaderContext->shader->textureIsIntegerFormat[texUnit];
 	const bool texCompare = texOpcode == GPU7_TEX_INST_SAMPLE_C || texOpcode == GPU7_TEX_INST_SAMPLE_C_L || texOpcode == GPU7_TEX_INST_SAMPLE_C_LZ;
 	const bool texGather = texOpcode == GPU7_TEX_INST_FETCH4;
-	const char* const cmpByFetch = texOpcode == GPU7_TEX_INST_SAMPLE_C_L && !hasOffset ? _compareLevelByFetch(shaderContext, texUnit) : nullptr;
+	const char* const cmpByFetch = texOpcode == GPU7_TEX_INST_SAMPLE_C_L
+		|| (texOpcode == GPU7_TEX_INST_SAMPLE_C_LZ && texDim == Latte::E_DIM::DIM_2D_ARRAY) ? _compareLevelByFetch(shaderContext, texUnit) : nullptr;
 	const uint32 texCallStart = src->getLen();
 	if (swizzleInShader && !texGather)
 		src->add(texCompare ? "_swzC(" : texIsInt ? "_swzU(" : "_swzF(");
@@ -2434,17 +2439,19 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 	else if (texOpcode == GPU7_TEX_INST_SAMPLE_C_L)
 	{
 		// sample with LOD value set in gpr.w (replaces computed LOD value)
-		if (hasOffset)
-			src->add("textureLodOffset(");
-		else if (cmpByFetch)
+		if (cmpByFetch)
 			src->add(cmpByFetch);
+		else if (hasOffset)
+			src->add("textureLodOffset(");
 		else
 			src->add("textureLod(");
 	}
 	else if (texOpcode == GPU7_TEX_INST_SAMPLE_C_LZ)
 	{
 		// sample with LOD set to 0.0 (replaces computed LOD value)
-		if (hasOffset)
+		if (cmpByFetch)
+			src->add(cmpByFetch);
+		else if (hasOffset)
 			src->add("textureLodOffset(");
 		else
 			src->add("textureLod(");
@@ -2661,7 +2668,11 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 		}
 	}
 	// offset (a texel fetch's in its texel)
-	if( texOpcode == GPU7_TEX_INST_SAMPLE_L || texOpcode == GPU7_TEX_INST_SAMPLE_LB || texOpcode == GPU7_TEX_INST_SAMPLE_G || texOpcode == GPU7_TEX_INST_SAMPLE_LZ || texOpcode == GPU7_TEX_INST_SAMPLE_C_LZ || texOpcode == GPU7_TEX_INST_SAMPLE || texOpcode == GPU7_TEX_INST_SAMPLE_C )
+	// (and SAMPLE_C_L's: textureLodOffset's offset; compareLevelByFetch's
+	// call takes one always)
+	if (cmpByFetch && !hasOffset)
+		src->add(texDim == Latte::E_DIM::DIM_1D ? ",0" : ",ivec2(0)");
+	if( texOpcode == GPU7_TEX_INST_SAMPLE_L || texOpcode == GPU7_TEX_INST_SAMPLE_LB || texOpcode == GPU7_TEX_INST_SAMPLE_G || texOpcode == GPU7_TEX_INST_SAMPLE_LZ || texOpcode == GPU7_TEX_INST_SAMPLE_C_LZ || texOpcode == GPU7_TEX_INST_SAMPLE || texOpcode == GPU7_TEX_INST_SAMPLE_C || texOpcode == GPU7_TEX_INST_SAMPLE_C_L )
 	{
 		if( hasOffset && !useTexelCoordinates )
 		{

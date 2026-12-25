@@ -2952,18 +2952,22 @@ namespace
 		const bool isArray = dim == Latte::E_DIM::DIM_2D_ARRAY;
 		const bool one = dim == Latte::E_DIM::DIM_1D;
 		const bool cube = dim == Latte::E_DIM::DIM_CUBEMAP;
-		// no textureLod() of an array's or a cube array's shadow sampler, no
-		// textureLodOffset() written for SAMPLE_C_L, nor an offset of an
-		// array's; a cube's offset the GLSL emitter leaves out. A cube's
-		// compare at level zero SPIR-V has (an explicit level of 0, the
-		// reference in w as SAMPLE_C's), where no GLSL compiles
+		// a cube's offset the GLSL emitter leaves out, a cube's compare at a
+		// level other than zero GLSL has none of. A cube's at level zero and
+		// an array's at a level (an explicit level, the reference in w as
+		// SAMPLE_C's) SPIR-V has, where no GLSL compiles (no textureLod of
+		// an array's or a cube array's shadow sampler)
 		const bool cubeLevelZero = cube && op == GPU7_TEX_INST_SAMPLE_C_LZ && !hasOffset && !NotPixel(); // a pixel shader's (a geometry shader's stays declined)
-		if ((isArray || cube) && (op != GPU7_TEX_INST_SAMPLE_C || hasOffset) && !cubeLevelZero)
+		if (cube && (op != GPU7_TEX_INST_SAMPLE_C || hasOffset) && !cubeLevelZero)
+			return Decline("shadow cube level or offset");
+		// (a vertex or geometry shader's array as before: its stages have no
+		// way past the GLSL)
+		if (isArray && NotPixel() && (op != GPU7_TEX_INST_SAMPLE_C || hasOffset))
 			return Decline("shadow array level or offset");
 		if (cubeLevelZero)
 			s_lastBeyondGLSL = "cube shadow compare at level zero";
-		if (op == GPU7_TEX_INST_SAMPLE_C_L && hasOffset)
-			return Decline("shadow level with an offset");
+		else if (isArray && (op == GPU7_TEX_INST_SAMPLE_C_L || op == GPU7_TEX_INST_SAMPLE_C_LZ))
+			s_lastBeyondGLSL = "array shadow compare at a level";
 		// textureLod()'s result swizzled by the selects: only x is there
 		if (op == GPU7_TEX_INST_SAMPLE_C_L)
 		{

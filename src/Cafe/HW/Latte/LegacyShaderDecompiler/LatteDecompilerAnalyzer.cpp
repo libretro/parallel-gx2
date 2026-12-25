@@ -380,6 +380,8 @@ void LatteDecompiler_analyzeTEXClause(LatteDecompilerShaderContext* shaderContex
 				shader->textureUsesDepthCompare[texInstruction.textureFetch.textureIndex] = true;
 			if (texInstruction.opcode == GPU7_TEX_INST_SAMPLE_C_L)
 				shaderContext->analyzer.texUnitCompareLevel.set(texInstruction.textureFetch.textureIndex);
+			if (texInstruction.opcode == GPU7_TEX_INST_SAMPLE_C_LZ && shaderContext->shaderType != LatteConst::ShaderType::Vertex)
+				shaderContext->analyzer.texUnitCompareLevelZero.set(texInstruction.textureFetch.textureIndex);
 
 			bool useTexelCoords = false;
 			if (texInstruction.opcode == GPU7_TEX_INST_SAMPLE && (texInstruction.textureFetch.unnormalized[0] && texInstruction.textureFetch.unnormalized[1] && texInstruction.textureFetch.unnormalized[2] && texInstruction.textureFetch.unnormalized[3]))

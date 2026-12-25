@@ -3455,6 +3455,92 @@ static bool FindFoldingPair(std::mt19937& rng, uint32& a, uint32& b)
 // What random programs reach only now and then: constant folding that
 // differs from float arithmetic (the decimals rslc reads, sin and a
 // division in double), on each side of a ternary
+// Compared lookups at a level and with offsets, each alone, at levels and
+// offsets the random programs leave out: a 2D's at a level with an
+// offset (textureLodOffset, drawn the GLSL way against the direct one),
+// an array's with an offset (textureOffset, the same), an array's at a
+// level and at level zero, with and without an offset (written directly
+// alone, no GLSL taking them); each decompiled as the Direct3D renderers
+// do and compiled for Direct3D too (s_d3dFull, by Differs)
+static void ShadowLevelDirected(const Context& c)
+{
+	struct Want { uint8 opcode, kind; sint8 offX, offY; bool viaGlsl; };
+	static const Want kWant[8] = {
+		{ GPU7_TEX_INST_SAMPLE_C_L, TEX_2D, 4, -2, true },
+		{ GPU7_TEX_INST_SAMPLE_C_L, TEX_2D, -6, 8, true },
+		{ GPU7_TEX_INST_SAMPLE_C, TEX_2D_ARRAY, 2, -4, true },
+		{ GPU7_TEX_INST_SAMPLE_C_L, TEX_2D_ARRAY, 0, 0, false },
+		{ GPU7_TEX_INST_SAMPLE_C_L, TEX_2D_ARRAY, -2, 6, false },
+		{ GPU7_TEX_INST_SAMPLE_C_LZ, TEX_2D_ARRAY, 0, 0, false },
+		{ GPU7_TEX_INST_SAMPLE_C_LZ, TEX_2D_ARRAY, 4, 4, false },
+		{ GPU7_TEX_INST_SAMPLE_C_L, TEX_1D, 0, 0, true },
+	};
+	static const float kLods[3] = { 0.0f, 0.75f, 1.5f };
+	int drawn = 0, differing = 0;
+	const int d3dBefore = s_d3dFull[0] + s_d3dFull[1];
+	for (const Want& want : kWant)
+	{
+		for (float lod : kLods)
+		{
+			Case k{};
+			Program& p = k.p;
+			TexOp t{};
+			t.opcode = want.opcode;
+			t.srcGpr = 0;
+			t.dstGpr = 1;
+			for (uint8 ch = 0; ch < 4; ch++)
+			{
+				t.srcSel[ch] = ch;
+				t.dstSel[ch] = ch == 0 ? 0 : 7;
+			}
+			t.offset[0] = want.offX;
+			t.offset[1] = want.offY;
+			p.texClauses.push_back({ t });
+			p.cf = { { GPU7_CF_INST_TEX, 0, 0 } };
+			p.exportGpr = 1;
+			p.texKind[0] = want.kind;
+			for (int ch = 0; ch < 4; ch++)
+				p.exportSel[ch] = (uint8)ch;
+			// x, y; a 2D's reference and level, an array's layer and its
+			// reference (and level); a 1D's coordinate, then its reference
+			const float in2D[4] = { 0.3f, 0.55f, 0.5f, lod };
+			const float inArray[4] = { 0.3f, 0.55f, 1.0f, lod == 0.0f ? 0.5f : lod * 0.5f };
+			const float in1D[4] = { 0.3f, 0.0f, 0.0f, 0.5f };
+			const float* in = want.kind == TEX_2D_ARRAY ? inArray : want.kind == TEX_1D ? in1D : in2D;
+			for (int q = 0; q < 16; q++)
+				k.inputs[q] = in[q % 4];
+			std::vector<uint32> a, b;
+			const int result = Differs(c, k, &a, &b);
+			if (result < 0)
+			{
+				std::printf("FAIL: directed compare %u of kind %u at %g was not drawn\n", want.opcode, want.kind, lod);
+				s_failures++;
+				continue;
+			}
+			drawn++;
+			if (result == 1)
+			{
+				differing++;
+				std::printf("FAIL: directed compare %u of kind %u at %g draws differently the GLSL way\n", want.opcode, want.kind, lod);
+				s_failures++;
+			}
+			// the GLSL way where it has the lookup: drawn both ways
+			if (want.viaGlsl)
+			{
+				Decompiled viaGlsl = Decompile(Assemble(p), false, false, false);
+				if (!viaGlsl.ok)
+				{
+					std::printf("FAIL: directed compare %u of kind %u: no GLSL\n", want.opcode, want.kind);
+					s_failures++;
+				}
+			}
+		}
+	}
+	CHECK(drawn == 24 && differing == 0);
+	CHECK(s_d3dFull[0] + s_d3dFull[1] == d3dBefore + 48);
+	std::printf("decompiler: %d directed compares at a level or with an offset drawn, %d differing the GLSL way; all compiled for Direct3D\n", drawn, differing);
+}
+
 static std::vector<Program> DirectedPrograms()
 {
 	std::vector<Program> out;
@@ -6112,6 +6198,7 @@ int main(int argc, char** argv)
 	// Direct3D's swizzle in the shader against Vulkan's in the view: the
 	// textured programs, their gathers, comparisons and integer textures
 	SwizzleDirected(c);
+	ShadowLevelDirected(c);
 	std::printf("decompiler: %d textured pixel shaders drawn with the swizzle in the shader (%d gathering, %d units compared, %d integer), %d differing\n",
 		s_swizzleDrawn, s_swizzleGathers, s_swizzleCompares, s_swizzleInts, s_swizzleDiffering);
 	if (s_swizzleDiffering)
