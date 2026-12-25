@@ -1,5 +1,4 @@
-#pragma once
-
+// Cemu's H264Parser.h as it was, its include dropped (oracle_wrap.cpp)
 /* stream parsers */
 
 class RBSPInputBitstream
@@ -366,7 +365,7 @@ struct h264State_seq_parameter_set_t
 	uint8 mb_adaptive_frame_field_flag;
 
 	uint8 direct_8x8_inference_flag;
-	
+
 	uint8 frame_cropping_flag;
 	uint32 frame_crop_left_offset;
 	uint32 frame_crop_right_offset;
@@ -410,7 +409,7 @@ typedef struct
 	uint8 bottom_field_flag;
 
 	uint32 idr_pic_id;
-	
+
 	uint32 pic_order_cnt_lsb;
 	sint32 delta_pic_order_cnt_bottom;
 
@@ -425,7 +424,7 @@ typedef struct
 	uint32 num_ref_idx_l1_active_minus1;
 
 	// ref_pic_list_modification_flag_l0
-	struct  
+	struct
 	{
 		uint8 type;
 		uint32 abs_diff_pic_num_minus1;
@@ -434,7 +433,7 @@ typedef struct
 	sint32 pic_list_modification0Count;
 
 	// ref_pic_list_modification_flag_l1
-	struct  
+	struct
 	{
 		uint8 type;
 		uint32 abs_diff_pic_num_minus1;
@@ -455,7 +454,7 @@ typedef struct
 	};
 
 	uint8 adaptive_ref_pic_marking_mode_flag;
-	struct  
+	struct
 	{
 		uint8 op;
 		uint32 difference_of_pic_nums_minus1;
@@ -468,7 +467,7 @@ typedef struct
 	// derived values
 	uint8 IdrPicFlag;
 
-	struct  
+	struct
 	{
 		uint32 TopFieldOrderCnt;
 	}calculated;
@@ -481,7 +480,7 @@ typedef struct
 	nal_slice_header_t header;
 }nal_slice_info_t;
 
-typedef struct  
+typedef struct
 {
 	bool hasSPS;
 	bool hasPPS;
@@ -495,14 +494,14 @@ typedef struct
 	nal_slice_header_t slice_header;
 }nal_slice_t;
 
-typedef struct  
+typedef struct
 {
 	//static const int MAX_SLICES = 32;
 	bool hasSPS;
 	bool hasPPS;
 	h264State_seq_parameter_set_t sps;
 	h264State_pic_parameter_set_t pps;
-	struct  
+	struct
 	{
 		uint32 prevPicOrderCntMsb;
 		uint32 prevPicOrderCntLsb;

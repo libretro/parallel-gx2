@@ -990,6 +990,14 @@ jobs:
           make -C test/base64 clean
           SANITIZER=address,undefined ./test/base64/run_tests.sh
 
+      - name: "H.264 bitstream reading"
+        # the h264 library's NAL, RBSP and SPS reading in C (C89) against
+        # the C++ it replaces; plain and under ASan + UBSan
+        run: |
+          ./test/h264_nal/run_tests.sh
+          make -C test/h264_nal clean
+          SANITIZER=address,undefined ./test/h264_nal/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1375,6 +1383,10 @@ jobs:
         # on Windows' own threads, where MinGW frees a thread_local's
         # storage before its destructor runs (thread_end.h)
         run: CC=gcc CXX=g++ EXE=.exe ./test/thread_end/run_tests.sh
+
+      - name: "H.264 bitstream reading"
+        # the C reader against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/h264_nal/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

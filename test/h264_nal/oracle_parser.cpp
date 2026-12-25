@@ -1,5 +1,6 @@
-#include "Cafe/OS/libs/h264_avc/parser/H264Parser.h"
-
+// Cemu's H264Parser.cpp as it was, its include dropped and its parser
+// state zeroed (h264Parser_ParseSPS read hasSPS uninitialised): built in
+// namespace oracle by oracle_wrap.cpp
 void parse_hrd_parameters(h264ParserState_t* h264ParserState, RBSPInputBitstream& nalStream)
 {
 	uint32 cpb_cnt_minus1 = nalStream.readUV_E();
@@ -321,7 +322,7 @@ bool parseNAL_pic_parameter_set_rbsp(h264ParserState_t* h264ParserState, h264Par
 
 bool h264Parser_ParseSPS(uint8* data, uint32 length, h264State_seq_parameter_set_t& sps)
 {
-	h264ParserState_t parserState;
+	h264ParserState_t parserState{}; // the oracle's one change: it was read uninitialised
 	RBSPInputBitstream nalStream(data, length);
 	bool r = parseNAL_seq_parameter_set_rbsp(&parserState, nullptr, nalStream);
 	if(!r || !parserState.hasSPS)
@@ -483,7 +484,7 @@ void parseNAL_pred_weight_table(const h264State_seq_parameter_set_t& sps, const 
 	for (uint32 i = 0; i <= sliceHeader->num_ref_idx_l0_active_minus1; i++)
 	{
 		uint8 luma_weight_l0_flag = nalStream.readBit();
-		if (luma_weight_l0_flag) 
+		if (luma_weight_l0_flag)
 		{
 			uint32 luma_weight_l0 = nalStream.readSV_E();
 			uint32 luma_offset_l0 = nalStream.readSV_E();
@@ -930,10 +931,10 @@ sint32 h264GetUnitLength(h264ParserState_t* h264ParserState, uint8* data, uint32
 		case 5:
 		{
 			// note: We cant parse the slice data because we dont have SPS and PPS data reliably available
-			// 
+			//
 			// currently we just assume there is 1 slice per unit
 			return (sint32)((rbspStream.getBasePtr() + rbspStream.getBaseLength()) - data) + startCodeOffset;
-			
+
 			break;
 		}
 		case 6:

@@ -1,5 +1,5 @@
 #include "Cafe/OS/libs/h264_avc/H264DecodeEngine.h"
-#include "Cafe/OS/libs/h264_avc/parser/H264Parser.h"
+#include "Cafe/OS/libs/h264_avc/h264_nal.h"
 
 #include <algorithm>
 #include <atomic>
@@ -89,8 +89,8 @@ namespace H264
 				hasSlice = true;
 			else if (type == 7 && end - start > 1)
 			{
-				h264State_seq_parameter_set_t sps{};
-				if (!h264Parser_ParseSPS(const_cast<uint8_t*>(data + start + 1), (uint32_t)(end - start - 1), sps))
+				h264_sps_t sps;
+				if (!h264_sps_parse(data + start + 1, (uint32_t)(end - start - 1), &sps))
 					continue;
 				Geometry g;
 				const int32_t fieldFactor = sps.frame_mbs_only_flag ? 1 : 2;

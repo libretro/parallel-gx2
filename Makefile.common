@@ -80,6 +80,7 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cemu/ExpressionParser/expr_eval.c \
 	$(CORE_DIR)/src/Cemu/PPCAssembler/ppc_asm.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/LatteAddrLib/latte_addrlib.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/h264_avc/h264_nal.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/latte_format.c \
 	$(CORE_DIR)/src/Cafe/IOSU/PDM/pdm_store.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_olv/olv_offline.c \
@@ -300,7 +301,6 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/h264_avc/H264Dec.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/h264_avc/H264DecBackendLibretro.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/h264_avc/H264DecodeEngine.cpp \
-	$(CORE_DIR)/src/Cafe/OS/libs/h264_avc/parser/H264Parser.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/mic/mic.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nfc/nfc.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nlibcurl/nlibcurl.cpp \
