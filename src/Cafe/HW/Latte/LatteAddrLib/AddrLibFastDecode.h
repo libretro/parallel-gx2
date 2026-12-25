@@ -71,7 +71,7 @@ void optimizedDecodeLoop_tm04_numSamples1_8x8_optimizedRowCopy(LatteTextureLoade
 	{
 		for (sint32 xt = 0; xt < texelCountX; xt += 8)
 		{
-			sint32 baseOffset = ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(xt, yt, &textureLoader->computeAddrInfo); // this is only 10-20% of execution time
+			sint32 baseOffset = LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(xt, yt, &textureLoader->computeAddrInfo); // this is only 10-20% of execution time
 			for (sint32 ry = 0; ry < 8; ry++)
 			{
 				sint32 pixelOffset = ((yt + ry)*textureLoader->decodedTexelCountX + (xt)) * (sizeof(texelBaseType)*texelBaseTypeCount);
@@ -244,7 +244,7 @@ void optimizedDecodeLoops(LatteTextureLoaderCtx* textureLoader, uint8* outputDat
 			texelBaseType* blockOutput = (texelBaseType*)(outputData + pixelOffset);
 			for (sint32 xt = texelCountX; xt < texelCountOrigX; xt++)
 			{
-				sint32 offset = ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(xt, yt, &textureLoader->computeAddrInfo);
+				sint32 offset = LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(xt, yt, &textureLoader->computeAddrInfo);
 				uint8* blockData = textureLoader->inputData + offset;
 				// copy as-is
 				if (texelBaseTypeCount == 1)
@@ -278,7 +278,7 @@ void optimizedDecodeLoops(LatteTextureLoaderCtx* textureLoader, uint8* outputDat
 			texelBaseType* blockOutput = (texelBaseType*)(outputData + pixelOffset);
 			for (sint32 xt = 0; xt < texelCountOrigX; xt++)
 			{
-				sint32 offset = ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(xt, yt, &textureLoader->computeAddrInfo);
+				sint32 offset = LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(xt, yt, &textureLoader->computeAddrInfo);
 				uint8* blockData = textureLoader->inputData + offset;
 				// copy as-is
 				if (texelBaseTypeCount == 1)

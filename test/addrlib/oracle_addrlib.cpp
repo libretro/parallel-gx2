@@ -1,8 +1,5 @@
-#include "Cafe/HW/Latte/Core/Latte.h"
-#include "Cafe/HW/Latte/LatteAddrLib/LatteAddrLib.h"
-#include "Cafe/OS/libs/gx2/GX2_Surface.h"
-#include <bit>
-
+// Cemu's LatteAddrLib.cpp as it was (before latte_addrlib.c), its includes
+// dropped: built in namespace oracle by oracle_wrap.cpp
 /*
 	Info:
 
@@ -26,7 +23,7 @@ using namespace Latte;
 
 namespace LatteAddrLib
 {
-	
+
 	enum class COMPUTE_SURFACE_RESULT
 	{
 		RESULT_OK = 0,
@@ -1207,7 +1204,7 @@ namespace LatteAddrLib
 		// surfaceInfo.sliceSize isn't always correct (especially when depth is misaligned with 4 for THICK tile modes?) so we calculate it manually
 		// this formula only works because both pitch and height are aligned to micro/macro blocks by GX2CalculateSurfaceInfo, normally we would have to use the tile dimensions to calculate the size
 		uint32 correctedSliceSize = surfaceInfo.pitch*surfaceInfo.height*surfaceInfo.bpp / 8;
-	
+
 		if (TM_IsThick(surfaceInfo.hwTileMode))
 		{
 			// 4 slices are interleaved

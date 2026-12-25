@@ -112,7 +112,7 @@ void retileTexture(ActiveTilingAperature* tilingAperture, uint8* inputData, uint
 			uint32 dstBitPos = 0;
 			uint32 dstOffset = 0;
 			if (surfaceTileMode == 4)
-				dstOffset = ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(x, y, cachedInfo);
+				dstOffset = LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(x, y, cachedInfo);
 			else if (surfaceTileMode == 2 || surfaceTileMode == 3)
 			{
 				dstOffset = LatteAddrLib::ComputeSurfaceAddrFromCoordMicroTiled(x, y, cachedInfo->slice, cachedInfo->bpp, cachedInfo->pitch, cachedInfo->height, (Latte::E_HWTILEMODE)cachedInfo->tileMode, false);
@@ -162,7 +162,7 @@ void retileTexture_tm04_sample1(ActiveTilingAperature* tilingAperture, uint8* in
 		for (sint32 bx = 0; bx < texelWidth; bx += 8)
 		{
 			uint16* pixelOffsets = tableBase + ((y&7) << 3);
-			uint32 baseOffset = ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(bx, y, cachedInfo);
+			uint32 baseOffset = LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(bx, y, cachedInfo);
 			for (sint32 x = bx; x < bx+8; x++)
 			{
 				// calculate address of input block
@@ -225,7 +225,7 @@ void retileTexture_tm04_sample1(ActiveTilingAperature* tilingAperture, uint8* in
 			// calculate address of output block
 			uint32 dstBitPos = 0;
 			uint32 dstOffset = 0;
-			dstOffset = ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(x, y, cachedInfo);
+			dstOffset = LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(x, y, cachedInfo);
 
 			uint8* outputBlockData = outputData + dstOffset;
 			if (bpp == 32)
@@ -317,7 +317,7 @@ void GX2TilingAperature_RetileTexture(ActiveTilingAperature* tilingAperture, boo
 
 	LatteAddrLib::CachedSurfaceAddrInfo computeAddrInfo = { 0 };
 
-	SetupCachedSurfaceAddrInfo(&computeAddrInfo, surfaceSlice, 0, bpp, surfacePitch, surfaceInfo.height, surfaceInfo.depth, 1 * 1, surfaceTileMode, false, surfacePipeSwizzle, surfaceBankSwizzle);
+	LatteAddrLib::SetupCachedSurfaceAddrInfo(&computeAddrInfo, surfaceSlice, 0, bpp, surfacePitch, surfaceInfo.height, surfaceInfo.depth, 1 * 1, surfaceTileMode, false, surfacePipeSwizzle, surfaceBankSwizzle);
 
 	// init info for swizzle encoder/decoder
 	LatteTextureLoaderCtx textureLoaderCtx{};

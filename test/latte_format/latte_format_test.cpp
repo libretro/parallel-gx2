@@ -79,7 +79,7 @@ void decodeBC2Block_UNORM(uint8*, float*) {}
 void decodeBC3Block_UNORM(uint8*, float*) {}
 void decodeBC4Block_UNORM(uint8*, float*) {}
 void decodeBC5Block_UNORM(uint8*, float*) {}
-uint32 LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached_tm04_sample1(uint32, uint32, LatteAddrLib::CachedSurfaceAddrInfo*) { return 0; }
+extern "C" uint32_t addrlib_addr_macro_cached_tm04(uint32_t, uint32_t, const addrlib_cached_t*) { return 0; }
 
 static int s_failures;
 #define CHECK(x) do { if (!(x)) { printf("%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)

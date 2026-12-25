@@ -1,7 +1,5 @@
-#include "Cafe/HW/Latte/Core/Latte.h"
-#include "Cafe/HW/Latte/LatteAddrLib/LatteAddrLib.h"
-#include "Cafe/OS/libs/gx2/GX2_Surface.h"
-
+// Cemu's LatteAddrLib_Coord.cpp as it was, its includes dropped: built in
+// namespace oracle by oracle_wrap.cpp
 using namespace Latte;
 
 namespace LatteAddrLib
