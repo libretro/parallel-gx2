@@ -293,8 +293,7 @@ bool dk_readbacks_init(dk_device *d, dk_readbacks *r, uint32_t size)
 
 void dk_readbacks_free(dk_readbacks *r)
 {
-   if (r->block)
-      dkMemBlockDestroy(r->block);
+   dk_device_block_free(r->block);
    granule_heap_free(&r->heap);
    memset(r, 0, sizeof(*r));
 }

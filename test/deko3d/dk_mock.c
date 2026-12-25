@@ -63,7 +63,11 @@ static uint64_t fence_value(const DkFence *f)
 
 DkMemBlock dkMemBlockCreate(DkMemBlockMaker const *maker)
 {
-   DkMemBlock b = (DkMemBlock)calloc(1, sizeof(*b));
+   DkMemBlock b;
+   /* deko3d ends the process where it cannot allocate: the storage is the core's */
+   if (!maker->storage || ((uintptr_t)maker->storage & (DK_MEMBLOCK_ALIGNMENT - 1)))
+      return NULL;
+   b = (DkMemBlock)calloc(1, sizeof(*b));
    if (!b)
       return NULL;
    b->size = maker->size;

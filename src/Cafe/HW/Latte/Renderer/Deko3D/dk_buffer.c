@@ -53,14 +53,10 @@ bool dk_buffers_init(dk_buffers *b, dk_device *d, uint32_t cache_size, uint32_t 
 
 void dk_buffers_free(dk_buffers *b)
 {
-   if (b->cache)
-      dkMemBlockDestroy(b->cache);
-   if (b->streamout)
-      dkMemBlockDestroy(b->streamout);
-   if (b->index)
-      dkMemBlockDestroy(b->index);
-   if (b->queries)
-      dkMemBlockDestroy(b->queries);
+   dk_device_block_free(b->cache);
+   dk_device_block_free(b->streamout);
+   dk_device_block_free(b->index);
+   dk_device_block_free(b->queries);
    granule_heap_free(&b->index_heap);
    free(b->index_released);
    memset(b, 0, sizeof(*b));

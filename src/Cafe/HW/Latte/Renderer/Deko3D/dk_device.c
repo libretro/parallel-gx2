@@ -19,6 +19,16 @@ enum release_kind
    RELEASE_IMAGE_DESCRIPTOR
 };
 
+/* A memory block and the storage it is on, from malloc(): deko3d ends the
+ * process where it cannot allocate any itself */
+struct block
+{
+   struct block *next;
+   DkMemBlock block;
+   void *storage;
+};
+static struct block *s_blocks;
+
 /* A ring handed out a piece at a time, positions counted up: what is free
  * is the size less what lies between the tail (what the GPU is done with)
  * and the head */
@@ -99,10 +109,42 @@ static uint32_t align_up(uint32_t v, uint32_t a)
 
 DkMemBlock dk_device_block(dk_device *d, uint32_t size, uint32_t flags)
 {
+   const size_t page = DK_MEMBLOCK_ALIGNMENT;
+   struct block *b = (struct block *)malloc(sizeof(*b));
    DkMemBlockMaker m;
-   dkMemBlockMakerDefaults(&m, d->device, align_up(size, DK_MEMBLOCK_ALIGNMENT));
+   if (!b)
+      return NULL;
+   size = align_up(size, DK_MEMBLOCK_ALIGNMENT);
+   if (!(b->storage = malloc((size_t)size + page - 1)))
+   {
+      free(b);
+      return NULL;
+   }
+   dkMemBlockMakerDefaults(&m, d->device, size);
    m.flags = flags;
-   return dkMemBlockCreate(&m);
+   m.storage = (void *)(((size_t)b->storage + page - 1) & ~(page - 1));
+   if (!(b->block = dkMemBlockCreate(&m)))
+   {
+      free(b->storage);
+      free(b);
+      return NULL;
+   }
+   b->next = s_blocks;
+   s_blocks = b;
+   return b->block;
+}
+
+void dk_device_block_free(DkMemBlock block)
+{
+   struct block **at = &s_blocks, *b;
+   while (*at && (*at)->block != block)
+      at = &(*at)->next;
+   if (!block || !(b = *at))
+      return;
+   *at = b->next;
+   dkMemBlockDestroy(block);
+   free(b->storage);
+   free(b);
 }
 
 static bool ring_make(dk_device *d, struct ring *r, uint32_t size)
@@ -254,15 +296,11 @@ void dk_device_free(dk_device *d)
    if (d->queue)
       dkQueueDestroy(d->queue);
    for (i = 0; i < RINGS; i++)
-      if (d->rings[i].block)
-         dkMemBlockDestroy(d->rings[i].block);
-   if (d->image_block)
-      dkMemBlockDestroy(d->image_block);
+      dk_device_block_free(d->rings[i].block);
+   dk_device_block_free(d->image_block);
    granule_heap_free(&d->image_heap);
-   if (d->desc_block)
-      dkMemBlockDestroy(d->desc_block);
-   if (d->code_block)
-      dkMemBlockDestroy(d->code_block);
+   dk_device_block_free(d->desc_block);
+   dk_device_block_free(d->code_block);
    free(d->image_free);
    free(d->sampler_table);
    free(d);

@@ -150,6 +150,7 @@ uint32_t dk_data_capacity(const dk_device *d);
 /* A block of @size octets of @flags (DkMemBlockFlags_*), made where the
  * device is made: NULL on failure */
 DkMemBlock dk_device_block(dk_device *d, uint32_t size, uint32_t flags);
+void dk_device_block_free(DkMemBlock block);
 /* Image memory: @size octets at @align, as a granule of the heap (~0 where
  * none is free) and its block and offset */
 uint32_t dk_image_memory(dk_device *d, uint32_t size, uint32_t align, DkMemBlock *block, uint32_t *offset);
