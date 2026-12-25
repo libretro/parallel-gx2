@@ -1,7 +1,8 @@
-// The old expanded, frame and unit heaps (oracle_*.h, oracle_*.cpp) in
+// The old expanded, frame, unit and block heaps (oracle_*.h, oracle_*.cpp) in
 // namespace oracle over the core's precompiled header, with the heap base,
 // heap table, lock, fill values, visitor callback, asserts and logging stood
-// in for, and flat calls into them for heap_test.cpp.
+// in for, and flat calls into them for heap_test.cpp. The block heap's
+// lock is the scheduler's there, stood in for as well.
 #include "Common/precompiled.h"
 
 #include "oracle.h"
@@ -28,8 +29,31 @@ void oracle_set_fill(uint32_t on_alloc, uint32_t on_free)
 	s_fill[2] = on_free;
 }
 
+#undef assert_dbg
+#define assert_dbg() do {} while (0)
+
 namespace oracle
 {
+	struct MEMLink_t
+	{
+		MPTR prevObject;
+		MPTR nextObject;
+	};
+
+	struct MEMList_t
+	{
+		MPTR headObject;
+		MPTR tailObject;
+		uint16 numObjects;
+		uint16 offset;
+	};
+
+	inline uint8* memory_getPointerFromVirtualOffset(uint32 a) { return memory_base + a; }
+	inline uint8* memory_getPointerFromVirtualOffsetAllowNull(uint32 a) { return a ? memory_base + a : nullptr; }
+	inline uint32 memory_getVirtualOffsetFromPointer(void* p) { return p ? (uint32)((uint8*)p - memory_base) : 0; }
+	inline void __OSLockScheduler() {}
+	inline void __OSUnlockScheduler() {}
+
 	inline void cemu_assert(bool) {}
 	inline void cemu_assert_debug(bool) {}
 	inline void cemu_assert_suspicious() {}
@@ -110,6 +134,9 @@ namespace oracle
 			ON_FREE = 2,
 		};
 
+		inline void OSUninterruptibleSpinLock_Acquire(OSSpinLock*) {}
+		inline void OSUninterruptibleSpinLock_Release(OSSpinLock*) {}
+
 		inline uint32 MEMGetFillValForHeap(HEAP_FILL_TYPE type)
 		{
 			return s_fill[(uint32)type];
@@ -136,6 +163,7 @@ namespace oracle
 #include "oracle_exp.h"
 #include "oracle_frm.h"
 #include "oracle_unit.h"
+#include "oracle_block.h"
 }
 
 ENABLE_BITMASK_OPERATORS(oracle::coreinit::FrmHeapMode);
@@ -145,6 +173,7 @@ namespace oracle
 #include "oracle_exp.cpp"
 #include "oracle_frm.cpp"
 #include "oracle_unit.cpp"
+#include "oracle_block.cpp"
 }
 
 using namespace oracle::coreinit;
@@ -196,3 +225,14 @@ uint32_t oracle_unit_calc_size(uint32_t block_size, uint32_t count, uint32_t ali
 uint32_t oracle_unit_count_free(uint32_t heap) { return MEMCountFreeBlockForUnitHeap((MEMUnitHeap*)P(heap)); }
 uint32_t oracle_unit_alloc(uint32_t heap) { return G(MEMAllocFromUnitHeap((MEMUnitHeap*)P(heap))); }
 void oracle_unit_free(uint32_t heap, uint32_t mem) { MEMFreeToUnitHeap((MEMUnitHeap*)P(heap), P(mem)); }
+
+uint32_t oracle_block_init(uint32_t header, uint32_t start, uint32_t end, uint32_t track_mem, uint32_t track_size, uint32_t flags)
+{
+	return G(MEMInitBlockHeap((MEMBlockHeap2_t*)P(header), P(start), P(end), P(track_mem), track_size, flags));
+}
+int32_t oracle_block_add_tracking(uint32_t heap, uint32_t mem, uint32_t size) { return MEMAddBlockHeapTracking(heap, mem, size); }
+uint32_t oracle_block_tracking_left(uint32_t heap) { return MEMGetTrackingLeftInBlockHeap(heap); }
+uint32_t oracle_block_alloc(uint32_t heap, uint32_t size, int32_t alignment) { return MEMAllocFromBlockHeapEx(heap, size, alignment); }
+void oracle_block_free(uint32_t heap, uint32_t mem) { MEMFreeToBlockHeap(heap, mem); }
+uint32_t oracle_block_total_free(uint32_t heap) { return MEMGetTotalFreeSizeForBlockHeap((MEMBlockHeapDEPR*)P(heap)); }
+uint32_t oracle_block_allocatable(uint32_t heap, int32_t alignment) { return (uint32_t)MEMGetAllocatableSizeForBlockHeapEx((MEMBlockHeap2_t*)P(heap), alignment); }

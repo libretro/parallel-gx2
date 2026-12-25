@@ -1,6 +1,6 @@
 #!/bin/sh
-# The guest's expanded, frame and unit heaps in C against the C++ they
-# replace. RUNNER prefixes the test (wine for a MinGW build).
+# The guest's expanded, frame, unit and block heaps in C against the C++
+# they replace. RUNNER prefixes the test (wine for a MinGW build).
 set -e
 cd "$(dirname "$0")"
 make -s

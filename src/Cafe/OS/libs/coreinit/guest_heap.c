@@ -1,4 +1,4 @@
-/* The guest's expanded, frame and unit heaps (guest_heap.h). Address sums
+/* The guest's expanded, frame, unit and block heaps (guest_heap.h). Address sums
  * are taken in 64 bits, so a size or alignment near 4 GiB fails instead of
  * wrapping into the heap. */
 
@@ -635,4 +635,227 @@ void unith_free(uint8_t *b, uint32_t heap, uint32_t mem, uint32_t fill)
       memset(b + mem, (int)(fill & 0xFF), rd32(b, heap + UN_BSIZE));
    wr32(b, mem, rd32(b, heap + UN_FIRST));
    wr32(b, heap + UN_FIRST, mem);
+}
+
+/* -------- block heap -------- */
+
+#define BK_TRACK  0x50
+#define BK_HEAD   0x64
+#define BK_TAIL   0x68
+#define BK_SPARE  0x6C
+#define BK_LEFT   0x70
+
+#define TR_START 0x00
+#define TR_END   0x04
+#define TR_FREE  0x08
+#define TR_PREV  0x0C
+#define TR_NEXT  0x10
+#define TR_SIZE  0x14
+
+#define GROUP_SIZE 0x10
+
+void blkh_init(uint8_t *b, uint32_t heap, uint32_t start, uint32_t end)
+{
+   const uint32_t t = heap + BK_TRACK;
+   wr32(b, t + TR_START, start);
+   wr32(b, t + TR_END, end - 1);
+   wr32(b, t + TR_FREE, 1);
+   wr32(b, t + TR_PREV, 0);
+   wr32(b, t + TR_NEXT, 0);
+   wr32(b, heap + BK_HEAD, t);
+   wr32(b, heap + BK_TAIL, t);
+   wr32(b, heap + BK_SPARE, 0);
+   wr32(b, heap + BK_LEFT, 0);
+}
+
+int32_t blkh_add_tracking(uint8_t *b, uint32_t heap, uint32_t mem, uint32_t size)
+{
+   uint32_t n, i, t;
+   if (!mem || size <= GROUP_SIZE + TR_SIZE)
+      return -4;
+   n = (size - GROUP_SIZE) / TR_SIZE;
+   t = mem + GROUP_SIZE;
+   wr32(b, mem, 0);
+   wr32(b, mem + 4, 0);
+   wr32(b, mem + 8, t);
+   wr32(b, mem + 12, n);
+   wr32(b, t + TR_PREV, 0);
+   for (i = 0; i + 1 < n; i++)
+   {
+      wr32(b, t + i * TR_SIZE + TR_NEXT, t + (i + 1) * TR_SIZE);
+      wr32(b, t + (i + 1) * TR_SIZE + TR_PREV, 0);
+   }
+   wr32(b, t + (n - 1) * TR_SIZE + TR_NEXT, rd32(b, heap + BK_SPARE));
+   wr32(b, heap + BK_SPARE, t);
+   wr32(b, heap + BK_LEFT, rd32(b, heap + BK_LEFT) + n);
+   return 0;
+}
+
+uint32_t blkh_tracking_left(uint8_t *b, uint32_t heap)
+{
+   return rd32(b, heap + BK_LEFT);
+}
+
+/* a spare track (the caller made sure there is one) */
+static uint32_t take_track(uint8_t *b, uint32_t heap)
+{
+   const uint32_t t = rd32(b, heap + BK_SPARE);
+   wr32(b, heap + BK_SPARE, rd32(b, t + TR_NEXT));
+   wr32(b, t + TR_NEXT, 0);
+   wr32(b, heap + BK_LEFT, rd32(b, heap + BK_LEFT) - 1);
+   return t;
+}
+
+static void give_track(uint8_t *b, uint32_t heap, uint32_t t)
+{
+   wr32(b, t + TR_NEXT, rd32(b, heap + BK_SPARE));
+   wr32(b, heap + BK_SPARE, t);
+   wr32(b, heap + BK_LEFT, rd32(b, heap + BK_LEFT) + 1);
+}
+
+/* [at, at + size) of the free track t, which holds it, made used */
+static bool alloc_at(uint8_t *b, uint32_t heap, uint32_t t, uint32_t at, uint32_t size)
+{
+   const uint32_t t_start = rd32(b, t + TR_START);
+   const uint32_t t_end = rd32(b, t + TR_END);
+   const bool prefix = at != t_start;
+   const bool suffix = (uint64_t)t_end + 1 != (uint64_t)at + size;
+   const uint32_t left = rd32(b, heap + BK_LEFT);
+   uint32_t prev = rd32(b, t + TR_PREV);
+   if (left < (uint32_t)prefix + (uint32_t)suffix)
+      return false;
+   if (prefix)
+   {
+      const uint32_t p = take_track(b, heap);
+      wr32(b, p + TR_FREE, 1);
+      wr32(b, p + TR_START, t_start);
+      wr32(b, p + TR_END, at - 1);
+      if (rd32(b, heap + BK_HEAD) == t)
+         wr32(b, heap + BK_HEAD, p);
+      if (prev)
+         wr32(b, prev + TR_NEXT, p);
+      wr32(b, p + TR_NEXT, t);
+      wr32(b, p + TR_PREV, prev);
+      prev = p;
+   }
+   wr32(b, t + TR_FREE, 0);
+   wr32(b, t + TR_START, at);
+   wr32(b, t + TR_END, at + size - 1);
+   wr32(b, t + TR_PREV, prev);
+   if (suffix)
+   {
+      const uint32_t s = take_track(b, heap);
+      const uint32_t next = rd32(b, t + TR_NEXT);
+      wr32(b, s + TR_FREE, 1);
+      wr32(b, s + TR_START, at + size);
+      wr32(b, s + TR_END, t_end);
+      wr32(b, s + TR_PREV, t);
+      wr32(b, s + TR_NEXT, next);
+      if (rd32(b, heap + BK_TAIL) == t)
+         wr32(b, heap + BK_TAIL, s);
+      if (next)
+         wr32(b, next + TR_PREV, s);
+      wr32(b, t + TR_NEXT, s);
+   }
+   memset(b + at, 0, size);
+   return true;
+}
+
+uint32_t blkh_alloc(uint8_t *b, uint32_t heap, uint32_t size, int32_t alignment)
+{
+   const bool from_tail = alignment < 0;
+   const uint32_t a = alignment == 0 ? 4 : align_abs(alignment);
+   const uint64_t mask = align_mask(a);
+   uint32_t t = rd32(b, heap + (from_tail ? BK_TAIL : BK_HEAD));
+   while (t)
+   {
+      if (rd32(b, t + TR_FREE) != 0)
+      {
+         const uint64_t bs = rd32(b, t + TR_START);
+         const uint64_t be = (uint64_t)rd32(b, t + TR_END) + 1;
+         uint64_t at;
+         if (!from_tail)
+         {
+            at = (bs + (a - 1)) & mask;
+            if (at < be && be - at >= size)
+               return alloc_at(b, heap, t, (uint32_t)at, size) ? (uint32_t)at : 0;
+         }
+         else if (size <= be - bs)
+         {
+            at = (be - size) & mask;
+            if (at >= bs)
+               return alloc_at(b, heap, t, (uint32_t)at, size) ? (uint32_t)at : 0;
+         }
+      }
+      t = rd32(b, t + (from_tail ? TR_PREV : TR_NEXT));
+   }
+   return 0;
+}
+
+void blkh_free(uint8_t *b, uint32_t heap, uint32_t mem)
+{
+   uint32_t t, p, n;
+   if (mem < rd32(b, heap + HB_START) || mem > rd32(b, heap + HB_END))
+      return;
+   for (t = rd32(b, heap + BK_HEAD); t; t = rd32(b, t + TR_NEXT))
+      if (rd32(b, t + TR_START) == mem)
+         break;
+   if (!t)
+      return;
+   wr32(b, t + TR_FREE, 1);
+   p = rd32(b, t + TR_PREV);
+   if (p && rd32(b, p + TR_FREE) != 0)
+   {
+      n = rd32(b, t + TR_NEXT);
+      wr32(b, p + TR_END, rd32(b, t + TR_END));
+      wr32(b, p + TR_NEXT, n);
+      if (n)
+         wr32(b, n + TR_PREV, p);
+      /* the last block merged into the one before */
+      if (rd32(b, heap + BK_TAIL) == t)
+         wr32(b, heap + BK_TAIL, p);
+      give_track(b, heap, t);
+      t = p;
+   }
+   n = rd32(b, t + TR_NEXT);
+   if (n && rd32(b, n + TR_FREE) != 0)
+   {
+      const uint32_t nn = rd32(b, n + TR_NEXT);
+      wr32(b, t + TR_END, rd32(b, n + TR_END));
+      wr32(b, t + TR_NEXT, nn);
+      if (nn)
+         wr32(b, nn + TR_PREV, t);
+      if (rd32(b, heap + BK_TAIL) == n)
+         wr32(b, heap + BK_TAIL, t);
+      give_track(b, heap, n);
+   }
+}
+
+uint32_t blkh_total_free(uint8_t *b, uint32_t heap)
+{
+   uint32_t total = 0;
+   uint32_t t;
+   for (t = rd32(b, heap + BK_HEAD); t; t = rd32(b, t + TR_NEXT))
+      if (rd32(b, t + TR_FREE) != 0)
+         total += rd32(b, t + TR_END) - rd32(b, t + TR_START) + 1;
+   return total;
+}
+
+uint32_t blkh_allocatable(uint8_t *b, uint32_t heap, int32_t alignment)
+{
+   const uint32_t a = alignment == 0 ? 4 : align_abs(alignment);
+   uint32_t best = 0;
+   uint32_t t;
+   for (t = rd32(b, heap + BK_HEAD); t; t = rd32(b, t + TR_NEXT))
+   {
+      uint64_t at;
+      uint32_t end;
+      if (rd32(b, t + TR_FREE) == 0)
+         continue;
+      end = rd32(b, t + TR_END);
+      at = (((uint64_t)rd32(b, t + TR_START) + (a - 1)) / a) * a;
+      if (at <= end && (uint32_t)((uint64_t)end + 1 - at) > best)
+         best = (uint32_t)((uint64_t)end + 1 - at);
+   }
+   return best;
 }

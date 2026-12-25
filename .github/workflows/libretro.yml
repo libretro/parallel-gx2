@@ -999,12 +999,21 @@ jobs:
           SANITIZER=address,undefined ./test/h264_nal/run_tests.sh
 
       - name: "Guest heaps"
-        # the guest's expanded, frame and unit heaps in C (C89) against the
-        # C++ they replace; plain and under ASan + UBSan
+        # the guest's expanded, frame, unit and block heaps in C (C89)
+        # against the C++ they replace; plain and under ASan + UBSan
         run: |
           ./test/guest_heap/run_tests.sh
           make -C test/guest_heap clean
           SANITIZER=address,undefined ./test/guest_heap/run_tests.sh
+
+      - name: "Guest calendar"
+        # OSCalendarTime against ticks in C (C89), against the C++ it
+        # replaces and a calendar worked out apart; plain and under ASan +
+        # UBSan
+        run: |
+          ./test/os_calendar/run_tests.sh
+          make -C test/os_calendar clean
+          SANITIZER=address,undefined ./test/os_calendar/run_tests.sh
 
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
@@ -1399,6 +1408,10 @@ jobs:
       - name: "Guest heaps"
         # the C heaps against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/guest_heap/run_tests.sh
+
+      - name: "Guest calendar"
+        # the C calendar against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/os_calendar/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

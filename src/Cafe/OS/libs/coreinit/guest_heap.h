@@ -1,7 +1,7 @@
 #ifndef COREINIT_GUEST_HEAP_H
 #define COREINIT_GUEST_HEAP_H
 
-/* The guest's expanded, frame and unit heaps, in the console's layout in
+/* The guest's expanded, frame, unit and block heaps, in the console's layout in
  * guest memory: addresses are guest addresses (0 is none), base is where
  * guest address 0 sits. The heap base (magic, start, end, flags at 0x00 to
  * 0x33) is the caller's, written by it before or after a create here; so is
@@ -67,6 +67,21 @@ uint32_t unith_calc_size(uint32_t block_size, uint32_t count, uint32_t alignment
 uint32_t unith_count_free(uint8_t *base, uint32_t heap);
 uint32_t unith_alloc(uint8_t *base, uint32_t heap, uint32_t fill_alloc);
 void unith_free(uint8_t *base, uint32_t heap, uint32_t mem, uint32_t fill_free);
+
+/* block heap: header 0x80 (its first track within it), tracks 0x14 in
+ * groups the title gives; the region from start to end apart from the
+ * header */
+#define BLKH_HEADER_SIZE 0x80
+
+void blkh_init(uint8_t *base, uint32_t heap, uint32_t start, uint32_t end);
+/* 0, or -4 for memory too small for a track */
+int32_t blkh_add_tracking(uint8_t *base, uint32_t heap, uint32_t mem, uint32_t size);
+uint32_t blkh_tracking_left(uint8_t *base, uint32_t heap);
+/* positive alignment from the head, negative from the tail, 0 as 4 */
+uint32_t blkh_alloc(uint8_t *base, uint32_t heap, uint32_t size, int32_t alignment);
+void blkh_free(uint8_t *base, uint32_t heap, uint32_t mem);
+uint32_t blkh_total_free(uint8_t *base, uint32_t heap);
+uint32_t blkh_allocatable(uint8_t *base, uint32_t heap, int32_t alignment);
 
 RETRO_END_DECLS
 

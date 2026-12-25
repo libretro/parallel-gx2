@@ -1067,12 +1067,6 @@ src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp coreinitExport_MEMInitAllocatorForDef
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp InitDefaultHeaps
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp CoreInitDefaultHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp InitializeMEM
-src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp _blockHeapDebugVerifyIfBlockIsLinked
-src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp _blockHeapDebugVerifyLinkOrder
-src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp _MEMBlockHeap_GetFreeBlockTrack
-src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp _MEMBlockHeap_ReleaseBlockTrack
-src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp _MEMBlockHeap_AllocAtBlock
-src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp _MEMBlockHeap_FindBlockContaining
 src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp InitializeMEMBlockHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM_ExpHeap.cpp IsValidExpHeapHandle_
 src/Cafe/OS/libs/coreinit/coreinit_MEM_ExpHeap.cpp _DefaultAllocatorForExpHeap_Alloc
@@ -1152,12 +1146,6 @@ src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp OSThreadQueueInternal::addThr
 src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp OSThreadQueueInternal::removeThread
 src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp OSThreadQueueInternal::wakeupEntireWaitQueue
 src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp OSThreadQueueInternal::wakeupSingleThreadWaitQueue
-src/Cafe/OS/libs/coreinit/coreinit_Time.cpp getLeapDaysUntilYear
-src/Cafe/OS/libs/coreinit/coreinit_Time.cpp IsLeapYear
-src/Cafe/OS/libs/coreinit/coreinit_Time.cpp getDayInYearByYearAndMonth
-src/Cafe/OS/libs/coreinit/coreinit_Time.cpp getDaysInMonth
-src/Cafe/OS/libs/coreinit/coreinit_Time.cpp verifyDateMatch
-src/Cafe/OS/libs/coreinit/coreinit_Time.cpp timeTest
 src/Cafe/OS/libs/coreinit/coreinit_Time.cpp InitializeTimeAndCalendar
 src/Cafe/OS/libs/dmae/dmae.cpp dmae_getTimestamp
 src/Cafe/OS/libs/dmae/dmae.cpp dmae_setRetiredTimestamp
@@ -3307,7 +3295,8 @@ src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp MEMGetTrackingLeftInBlockHe
 src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp MEMAllocFromBlockHeapEx
 src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp MEMFreeToBlockHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp MEMGetTotalFreeSizeForBlockHeap
-src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp MEMDumpBlockHeap
+src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp _guestAddr
+src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp _isBlockHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM_ExpHeap.cpp MEMCreateExpHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM_ExpHeap.cpp MEMAllocFromExpHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM_ExpHeap.cpp MEMGetAllocatableSizeForExpHeap

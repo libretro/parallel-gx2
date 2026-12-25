@@ -1,4 +1,4 @@
-# The guest's expanded, frame and unit heaps
+# The guest's expanded, frame, unit and block heaps
 # (src/Cafe/OS/libs/coreinit/guest_heap.c), in C89 as the C89 lane builds
 # it, against Cemu's C++ as it was (oracle_*) (run_tests.sh).
 # SANITIZER=address,undefined for the sanitizer run; a MinGW compiler for
@@ -23,7 +23,7 @@ ifneq (,$(findstring mingw,$(CC)))
 endif
 include ../file_io.mk
 C_SRC := $(SRC)/Cafe/OS/libs/coreinit/guest_heap.c
-ORACLE := oracle.h oracle_exp.h oracle_exp.cpp oracle_frm.h oracle_frm.cpp oracle_unit.h oracle_unit.cpp
+ORACLE := oracle.h oracle_exp.h oracle_exp.cpp oracle_frm.h oracle_frm.cpp oracle_unit.h oracle_unit.cpp oracle_block.h oracle_block.cpp
 
 heap_test$(EXE): heap_test.cpp oracle_wrap.cpp $(ORACLE) $(C_SRC) $(SRC)/Cafe/OS/libs/coreinit/guest_heap.h
 	mkdir -p obj

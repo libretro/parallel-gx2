@@ -1,9 +1,11 @@
-// The guest's expanded, frame and unit heaps in C (guest_heap.c) against the
-// old C++ (oracle_wrap.cpp): the same random runs of calls on two arenas
-// holding the same bytes, every result and every byte of the arenas
-// compared after each call; then what the C does where the old code broke
-// (sums that wrapped at 4 GiB, a division by zero, a unit heap's free list
-// lost to its fill, an allocation mode that could not be set back).
+// The guest's expanded, frame, unit and block heaps in C (guest_heap.c)
+// against the old C++ (oracle_wrap.cpp): the same random runs of calls on
+// two arenas holding the same bytes, every result and every byte of the
+// arenas compared after each call; then what the C does where the old code
+// broke (sums that wrapped at 4 GiB, a division by zero, a unit heap's free
+// list lost to its fill, an allocation mode that could not be set back, a
+// block heap's allocation from the tail a byte past its block, its last
+// block left to a track given back).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +25,7 @@ static uint8_t* A; // the oracle's guest memory
 static uint8_t* B; // the C's
 static unsigned failures;
 static unsigned long long checks;
-static unsigned s_heaps[3], s_allocs[3];
+static unsigned s_heaps[4], s_allocs[4];
 
 static uint64_t s_rng = 0x9E3779B97F4A7C15ull;
 static uint32_t rnd()
@@ -338,6 +340,199 @@ static void unit_runs(unsigned runs)
 	}
 }
 
+// a block heap as MEMInitBlockHeap makes it: the header, the region and the
+// first group of tracks apart
+static uint32_t c_block_init(uint32_t header, uint32_t start, uint32_t end, uint32_t track_mem, uint32_t track_size, uint32_t flags)
+{
+	if (!header || !start || !end || start >= end)
+		return 0;
+	if (track_size == 0)
+		track_mem = 0;
+	else if (track_mem == 0)
+		track_size = 0;
+	oracle_base_init(B, header, 0x424C4B48, start, end, flags);
+	blkh_init(B, header, start, end);
+	if (track_size && blkh_add_tracking(B, header, track_mem, track_size) != 0)
+		return 0;
+	return header;
+}
+
+static const int32_t s_block_align[] = {0, 4, 8, 16, 32, 0x100, 0x1000, 1, 2, 12, -4, -8, -32, -0x100, -0x1000, -12};
+
+// sizes a multiple of 4 on a region of 4-byte bounds: where the old code's
+// allocation from the tail ran a byte past its block, it never can
+static void block_runs(unsigned runs)
+{
+	for (unsigned run = 0; run < runs; run++)
+	{
+		fresh_arenas();
+		const uint32_t flags = rnd() % 8;
+		const uint32_t header = 0x100;
+		uint32_t tracks = 0x200;
+		const uint32_t start = rnd() % 16 == 0 ? 0 : 0x4000 + (rnd() % 0x8000 & ~3u);
+		const uint32_t end = rnd() % 16 == 0 ? start : start + 4 + (rnd() % (ARENA - 0x4000 - 0x8000 - 4) & ~3u);
+		uint32_t tsize = rnd() % 8 == 0 ? rnd() % 0x30 : rnd() % 0x1000;
+		const uint32_t tmem = rnd() % 16 == 0 ? 0 : tracks;
+		const uint32_t ho = oracle_block_init(header, start, end, tmem, tsize, flags);
+		const uint32_t hc = c_block_init(header, start, end, tmem, tsize, flags);
+		CHECK(ho == hc, "block init(0x%x, 0x%x, 0x%x, 0x%x): 0x%x, C 0x%x", start, end, tmem, tsize, ho, hc);
+		if (!same_arenas("block init", run, 0) || !hc)
+			continue;
+		s_heaps[3]++;
+		tracks += 0x1000;
+		std::vector<uint32_t> live;
+		for (unsigned op = 1; op <= 150; op++)
+		{
+			const unsigned r = rnd() % 100;
+			if (r < 40 || live.empty())
+			{
+				const uint32_t sz = rnd() % 8 == 0 ? (rnd() % (end - start + 8)) & ~3u : (rnd() % 0x800) & ~3u;
+				const int32_t al = s_block_align[rnd() % (sizeof(s_block_align) / sizeof(s_block_align[0]))];
+				if (al < 0 && sz > start)
+				{
+					// the old sum from the tail wrapped below address 0 for a size past a block's end
+					const uint32_t m = blkh_alloc(B, hc, sz, al);
+					CHECK(m == 0 || (m >= start && m + sz <= end), "block alloc(0x%x, %d) at 0x%x", sz, al, m);
+					break;
+				}
+				const uint32_t mo = oracle_block_alloc(hc, sz, al);
+				const uint32_t mc = blkh_alloc(B, hc, sz, al);
+				CHECK(mo == mc, "block alloc(0x%x, %d): 0x%x, C 0x%x", sz, al, mo, mc);
+				if (mc)
+					live.push_back(mc);
+				s_allocs[3] += mc != 0;
+			}
+			else if (r < 70)
+			{
+				// a live block, or an address that starts none, or a free block's start
+				uint32_t mem;
+				size_t i = 0;
+				const unsigned k = rnd() % 8;
+				if (k == 0)
+					mem = start + (rnd() % (end - start + 8) & ~3u);
+				else
+				{
+					i = rnd() % live.size();
+					mem = live[i];
+				}
+				oracle_block_free(hc, mem);
+				blkh_free(B, hc, mem);
+				if (k != 0)
+				{
+					// a zero-sized block shares its start with the next
+					for (size_t j = 0; j < live.size(); j++)
+						if (live[j] == mem)
+						{
+							live[j] = live.back();
+							live.pop_back();
+							break;
+						}
+				}
+			}
+			else if (r < 76)
+			{
+				const uint32_t sz = rnd() % 4 == 0 ? rnd() % 0x30 : rnd() % 0x200;
+				const uint32_t mem = rnd() % 16 == 0 ? 0 : tracks;
+				if (tracks + sz < 0x4000)
+				{
+					const int32_t ro = oracle_block_add_tracking(hc, mem, sz);
+					const int32_t rc = blkh_add_tracking(B, hc, mem, sz);
+					CHECK(ro == rc, "block add tracking(0x%x): %d, C %d", sz, ro, rc);
+					tracks += sz;
+				}
+			}
+			else if (r < 85)
+			{
+				const int32_t al = rnd() % 4 == 0 ? (int32_t)(rnd() % 100) - 50 : s_block_align[rnd() % (sizeof(s_block_align) / sizeof(s_block_align[0]))];
+				const uint32_t ao = oracle_block_allocatable(hc, al);
+				const uint32_t ac = blkh_allocatable(B, hc, al);
+				CHECK(ao == ac, "block allocatable(%d): 0x%x, C 0x%x", al, ao, ac);
+			}
+			else if (r < 92)
+				CHECK(oracle_block_total_free(hc) == blkh_total_free(B, hc), "block total free");
+			else
+				CHECK(oracle_block_tracking_left(hc) == blkh_tracking_left(B, hc), "block tracking left");
+			if (!same_arenas("block", run, op))
+				break;
+		}
+	}
+}
+
+static uint32_t rd32(uint8_t* b, uint32_t a);
+
+// the C's block heap is whole: its tracks cover the region in order, linked
+// both ways, the head and tail its ends, no two free blocks side by side,
+// the spare tracks counted
+static bool block_whole(uint32_t h, uint32_t start, uint32_t end)
+{
+	uint32_t t = rd32(B, h + 0x64), prev = 0, at = start, n = 0;
+	bool last_free = false;
+	if (!t)
+		return false;
+	while (t)
+	{
+		const uint32_t s = rd32(B, t), e = rd32(B, t + 4), f = rd32(B, t + 8);
+		if (rd32(B, t + 0xC) != prev || s != at || (f && last_free) || ++n > 100000)
+			return false;
+		last_free = f != 0;
+		at = e + 1;
+		prev = t;
+		t = rd32(B, t + 0x10);
+	}
+	if (at != end || rd32(B, h + 0x68) != prev)
+		return false;
+	uint32_t spare = 0;
+	for (t = rd32(B, h + 0x6C); t && spare < 100000; t = rd32(B, t + 0x10))
+		spare++;
+	return spare == rd32(B, h + 0x70);
+}
+
+// any size and alignment, odd ones too, on the C alone: the heap stays
+// whole and nothing outside its region and tracks is written
+static void block_whole_runs(unsigned runs)
+{
+	for (unsigned run = 0; run < runs; run++)
+	{
+		fresh_arenas();
+		const uint32_t start = 0x4000 + rnd() % 0x8000;
+		const uint32_t end = start + 1 + rnd() % 0x8000;
+		const uint32_t h = c_block_init(0x100, start, end, 0x200, 0x25 + rnd() % 0x1000, 0);
+		CHECK(h != 0, "block whole init");
+		if (!h)
+			continue;
+		std::vector<uint8_t> after(B + end, B + ARENA);
+		std::vector<std::pair<uint32_t, uint32_t>> live;
+		for (unsigned op = 0; op < 200; op++)
+		{
+			if (rnd() % 100 < 55 || live.empty())
+			{
+				const uint32_t sz = rnd() % 4 == 0 ? rnd() % (end - start + 2) : rnd() % 0x300;
+				const int32_t al = (int32_t)(1u << (rnd() % 10)) * (rnd() % 2 ? -1 : 1);
+				const uint32_t m = blkh_alloc(B, h, sz, al);
+				if (m)
+				{
+					CHECK(m >= start && (uint64_t)m + sz <= end, "block alloc(0x%x, %d) at 0x%x outside 0x%x-0x%x", sz, al, m, start, end);
+					CHECK(m % (uint32_t)(al < 0 ? -al : al) == 0, "block alloc(0x%x, %d) at 0x%x", sz, al, m);
+					live.push_back({m, sz});
+				}
+			}
+			else
+			{
+				const size_t i = rnd() % live.size();
+				blkh_free(B, h, live[i].first);
+				live[i] = live.back();
+				live.pop_back();
+			}
+			if (!block_whole(h, start, end))
+			{
+				CHECK(false, "block heap not whole, run %u op %u", run, op);
+				break;
+			}
+		}
+		CHECK(memcmp(after.data(), B + end, after.size()) == 0, "block heap wrote past its end");
+	}
+}
+
 static uint32_t rd32(uint8_t* b, uint32_t a)
 {
 	return ((uint32_t)b[a] << 24) | ((uint32_t)b[a + 1] << 16) | ((uint32_t)b[a + 2] << 8) | b[a + 3];
@@ -392,6 +587,37 @@ static void fixes()
 	CHECK(unith_create(B, 0x10000, 0x1000, 0, 4, &us, &ue) == 0, "unit block 0");
 	CHECK(unith_create(B, 0x10000, 0x1000, 16, 0, &us, &ue) == 0, "unit alignment 0");
 	CHECK(unith_create(B, 0x10000, 0x1000, 0xFFFFFFFEu, 4, &us, &ue) == 0, "unit block rounded to 0");
+
+	// a block heap's allocation from the tail stays in its block
+	fresh_arenas();
+	const uint32_t bh = c_block_init(0x100, 0x4000, 0x5000, 0x200, 0x200, 0);
+	CHECK(blkh_alloc(B, bh, 1, -2) == 0x4FFE, "block tail alloc of 1 at 2");
+	CHECK(blkh_alloc(B, bh, 3, -1) == 0x4FFB, "block tail alloc of 3 at 1");
+	CHECK(block_whole(bh, 0x4000, 0x5000), "block heap whole after tail allocs");
+	// a free block of one byte
+	const uint32_t bh1 = c_block_init(0x100, 0x4000, 0x4005, 0x200, 0x200, 0);
+	CHECK(blkh_alloc(B, bh1, 4, 4) == 0x4000 && blkh_allocatable(B, bh1, 4) == 1, "block allocatable of 1 byte");
+	// the last block freed into a free one before it: the tail follows
+	const uint32_t bh2 = c_block_init(0x100, 0x4000, 0x5000, 0x200, 0x200, 0);
+	const uint32_t last = blkh_alloc(B, bh2, 0x100, -4);
+	CHECK(last == 0x4F00, "block tail alloc 0x%x", last);
+	blkh_free(B, bh2, last);
+	CHECK(rd32(B, bh2 + 0x68) == rd32(B, bh2 + 0x64) && block_whole(bh2, 0x4000, 0x5000), "block tail after the last block's free");
+	CHECK(blkh_alloc(B, bh2, 0x100, -4) == 0x4F00, "block tail alloc again");
+	CHECK(block_whole(bh2, 0x4000, 0x5000), "block heap whole after the tail's reuse");
+	// alignments past 4 GiB from a block at the top of memory
+	{
+		uint8_t* hb = B - 0xFFFF0000u;
+		const uint32_t th = 0xFFFF0000u;
+		oracle_base_init(hb, th, 0x424C4B48, 0xFFFF1000u, 0xFFFFF000u, 0);
+		blkh_init(hb, th, 0xFFFF1000u, 0xFFFFF000u);
+		blkh_add_tracking(hb, th, 0xFFFF0100u, 0x200);
+		CHECK(blkh_alloc(hb, th, 0x10, 0x40000000) == 0, "block head alignment past 4 GiB");
+		CHECK(blkh_allocatable(hb, th, 0x40000000) == 0, "block allocatable past 4 GiB");
+		CHECK(blkh_alloc(hb, th, 0xFFFFFF00u, -4) == 0, "block tail size past its start");
+		CHECK(blkh_total_free(hb, th) == 0xE000, "block untouched 0x%x", blkh_total_free(hb, th));
+		CHECK(blkh_alloc(hb, th, 0x10, 0x1000) == 0xFFFF1000u, "block high alloc");
+	}
 
 	// a filled unit heap keeps its free list
 	const uint32_t uh = unith_create(B, 0x20000, 0x2000, 24, 8, &us, &ue);
@@ -475,11 +701,13 @@ int main()
 	exp_runs(4000);
 	frm_runs(3000);
 	unit_runs(3000);
+	block_runs(3000);
+	block_whole_runs(1000);
 	fixes();
 	free(a);
 	free(b);
-	printf("expanded: %u heaps, %u blocks; frame: %u heaps, %u blocks; unit: %u heaps, %u blocks\n",
-		s_heaps[0], s_allocs[0], s_heaps[1], s_allocs[1], s_heaps[2], s_allocs[2]);
+	printf("expanded: %u heaps, %u blocks; frame: %u heaps, %u blocks; unit: %u heaps, %u blocks; block: %u heaps, %u blocks\n",
+		s_heaps[0], s_allocs[0], s_heaps[1], s_allocs[1], s_heaps[2], s_allocs[2], s_heaps[3], s_allocs[3]);
 	printf("%llu checks, %u failures\n", checks, failures);
 	printf(failures ? "FAIL\n" : "PASS\n");
 	return failures ? 1 : 0;

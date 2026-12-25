@@ -37,3 +37,11 @@ uint32_t oracle_unit_calc_size(uint32_t block_size, uint32_t count, uint32_t ali
 uint32_t oracle_unit_count_free(uint32_t heap);
 uint32_t oracle_unit_alloc(uint32_t heap);
 void oracle_unit_free(uint32_t heap, uint32_t mem);
+
+uint32_t oracle_block_init(uint32_t header, uint32_t start, uint32_t end, uint32_t track_mem, uint32_t track_size, uint32_t flags);
+int32_t oracle_block_add_tracking(uint32_t heap, uint32_t mem, uint32_t size);
+uint32_t oracle_block_tracking_left(uint32_t heap);
+uint32_t oracle_block_alloc(uint32_t heap, uint32_t size, int32_t alignment);
+void oracle_block_free(uint32_t heap, uint32_t mem);
+uint32_t oracle_block_total_free(uint32_t heap);
+uint32_t oracle_block_allocatable(uint32_t heap, int32_t alignment);

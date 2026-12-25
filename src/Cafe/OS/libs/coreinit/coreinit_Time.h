@@ -17,7 +17,7 @@ namespace coreinit
 		/* +0x24 */ sint32be microsecond;		// 0-999
 	}OSCalendarTime_t;
 
-	static_assert(sizeof(OSCalendarTime_t) == 0x28);
+	static_assert(sizeof(OSCalendarTime_t) == 0x28); // os_calendar.c's record
 
 	namespace EspressoTime
 	{
