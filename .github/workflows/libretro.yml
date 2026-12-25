@@ -990,6 +990,15 @@ jobs:
           make -C test/base64 clean
           SANITIZER=address,undefined ./test/base64/run_tests.sh
 
+      - name: "PPC assembler"
+        # the graphic packs' PPC assembler and disassembler in C (C89)
+        # against the C++ they replace and its own self-test; plain and
+        # under ASan + UBSan
+        run: |
+          ./test/ppc_asm/run_tests.sh
+          make -C test/ppc_asm clean
+          SANITIZER=address,undefined ./test/ppc_asm/run_tests.sh
+
       - name: "Toy portals"
         # the emulated Infinity base, Dimensions pad and Skylanders portal
         # in C (C89) against their engines as they were in C++; plain, under
@@ -1358,6 +1367,10 @@ jobs:
         # on Windows' own threads, where MinGW frees a thread_local's
         # storage before its destructor runs (thread_end.h)
         run: CC=gcc CXX=g++ EXE=.exe ./test/thread_end/run_tests.sh
+
+      - name: "PPC assembler"
+        # the C assembler against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/ppc_asm/run_tests.sh
 
       - name: "Toy portals"
         # the C portals against their engines as they were, built by MinGW

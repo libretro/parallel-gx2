@@ -162,14 +162,12 @@ void CemuCommonInit()
 	CEMU_INIT_STAGE("done");
 }
 
-void ppcAsmTest();
 void gx2CopySurfaceTest();
 void FSTVolumeTest();
 
 void UnitTests()
 {
 	gx2CopySurfaceTest();
-	ppcAsmTest();
 	FSTVolumeTest();
 }
 
