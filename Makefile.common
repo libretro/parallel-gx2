@@ -512,6 +512,7 @@ ifeq ($(HAVE_DEKO3D),1)
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_format.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_glsl.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_dksh.c \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_baked.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_present.c
    ifeq ($(DEKO3D_SWITCH2),1)
       CORE_SOURCES_C += $(CORE_DIR)/src/Cafe/HW/Latte/Renderer/Deko3D/dk_uam2.c \

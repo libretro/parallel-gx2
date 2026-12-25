@@ -9,8 +9,9 @@
 #include <string>
 
 // A stage of the deko3d renderer: the decompiler's GLSL (Direct3D's
-// dialect, Deko3D/dk_glsl.h) rewritten for uam, compiled by it to a DKSH
-// module and loaded into the device's code arena, all on the renderer's
+// dialect, Deko3D/dk_glsl.h) as a DKSH module, one made ahead or the
+// title's cache's (dk_baked.h) or else rewritten for uam and compiled by
+// it, loaded into the device's code arena, all on the renderer's
 // compile thread - one, as uam keeps one GL context of mesa's for the
 // process - when the shader is made, ahead of the draws that use it: a
 // shader cache's at its load, a new one's when the core first sees it.
@@ -37,6 +38,11 @@ public:
 	static void Init();
 	static void Shutdown();
 
+	// The title's modules (DKSH) from its cache file, a file for each
+	// console, and what is compiled kept in it
+	static void ShaderCacheLoading_begin(uint64 cacheTitleId);
+	static void ShaderCacheLoading_Close();
+
 	void PreponeCompilation(bool isRenderThread) override;
 	bool IsCompiled() override;
 	bool WaitForCompiled() override;
@@ -47,6 +53,8 @@ public:
 
 private:
 	void Compile();
+	size_t CompileModule(char* err, size_t errCap);
+	bool Load(const uint8* dksh, size_t size);
 	void SetDone();
 	void WaitUntilDone();
 

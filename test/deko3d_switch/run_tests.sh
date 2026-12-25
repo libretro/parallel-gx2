@@ -25,7 +25,7 @@ INC="-Idependencies/libretro-common/include -isystem dependencies/Vulkan-Headers
 # runtime library, which is not here)
 LAYERS=$(ls $DK/*.c | grep -v '/dk_uam2\.c$\|/spv_drako3d\.c$')
 for f in $LAYERS src/Cafe/HW/Latte/Renderer/granule_heap.c src/Cafe/HW/Latte/Renderer/latte_format.c \
-	src/Cafe/HW/Latte/Renderer/d3d_uniforms.c; do
+	src/Cafe/HW/Latte/Renderer/d3d_uniforms.c dependencies/libretro-common/encodings/encoding_xxh64.c; do
 	$A-gcc $C89 $ARCH -O2 $INC -c "$f" -o "$OUT/$(basename "$f" .c).o"
 done
 echo "deko3d: $(echo "$LAYERS" | wc -l) C89 layers compiled for the Switch"

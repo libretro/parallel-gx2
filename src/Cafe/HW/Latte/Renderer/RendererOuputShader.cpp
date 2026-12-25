@@ -530,7 +530,7 @@ void RendererOutputShader::InitializeStatic()
 		break;
     }
 #endif
-#ifdef ENABLE_VULKAN
+#if defined(ENABLE_VULKAN) || defined(ENABLE_DEKO3D)
     // Direct3D's in Vulkan's dialect through rslc, deko3d's through uam, as
     // their other shaders
     case RendererAPI::D3D11:

@@ -11,6 +11,10 @@
 # (dk_uam2_check). DEKO3D_INCLUDE names where deko3d.h is.
 set -e
 cd "$(dirname "$0")"
+# the core's own stages, made ahead for each console (bake.c)
+make -s baked_check1${EXE:-} baked_check2${EXE:-}
+./baked_check1${EXE:-} ../../src/Cafe/HW/Latte/Renderer/RendererOuputShader.cpp
+./baked_check2${EXE:-} ../../src/Cafe/HW/Latte/Renderer/RendererOuputShader.cpp
 UAM=${UAM:-uam}
 if ! command -v "$UAM" >/dev/null 2>&1; then
 	if [ -n "$DEKO3D_REQUIRE_UAM" ]; then

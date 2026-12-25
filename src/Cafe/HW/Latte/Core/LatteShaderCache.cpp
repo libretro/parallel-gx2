@@ -21,6 +21,9 @@
 #include "Cafe/HW/Latte/Renderer/Metal/RendererShaderMtl.h"
 #include "Cafe/HW/Latte/Renderer/Metal/MetalPipelineCache.h"
 #endif
+#ifdef ENABLE_DEKO3D
+#include "Cafe/HW/Latte/Renderer/Deko3D/RendererShaderDeko3D.h"
+#endif
 
 
 #include "config/ActiveSettings.h"
@@ -194,6 +197,11 @@ void LatteShaderCache_Load()
 #ifdef ENABLE_METAL
 	case RendererAPI::Metal:
 		RendererShaderMtl::ShaderCacheLoading_begin(cacheTitleId);
+		break;
+#endif
+#ifdef ENABLE_DEKO3D
+	case RendererAPI::Deko3D:
+		RendererShaderDeko3D::ShaderCacheLoading_begin(cacheTitleId);
 		break;
 #endif
 	}
@@ -651,6 +659,11 @@ void LatteShaderCache_Close()
 #ifdef ENABLE_METAL
 	case RendererAPI::Metal:
 		RendererShaderMtl::ShaderCacheLoading_Close();
+		break;
+#endif
+#ifdef ENABLE_DEKO3D
+	case RendererAPI::Deko3D:
+		RendererShaderDeko3D::ShaderCacheLoading_Close();
 		break;
 #endif
 	}

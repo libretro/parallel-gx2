@@ -5,8 +5,11 @@
 #else
 #include "Cafe/HW/Latte/Renderer/Deko3D/dk_uam.h"
 #endif
+#include "Cafe/HW/Latte/Renderer/Deko3D/dk_baked.h"
 #include "Cafe/HW/Latte/Renderer/Deko3D/dk_dksh.h"
 #include "Cafe/HW/Latte/LegacyShaderDecompiler/LatteDecompiler.h"
+#include "Cemu/FileCache/FileCache.h"
+#include "config/ActiveSettings.h"
 #include "util/helpers/MpmcQueue.h"
 #include "util/helpers/EventWake.h"
 #include "util/helpers/helpers.h"
@@ -23,9 +26,15 @@ using ShaderDeko3DTicket = ClaimTicket<RendererShaderDeko3D>;
 static ImmortalEventWake s_compiledWake;
 
 // The compile thread's room: the source as uam takes it and the module uam
-// writes, each grown only past the largest stage compiled so far
+// writes, each grown only past the largest stage compiled so far, and a
+// module read back
 static std::string s_rewritten;
 static std::vector<uint8> s_module;
+static std::vector<uint8> s_cached;
+
+// The title's modules as they were compiled, by their source (dk_baked.h).
+// The compile thread's, changed only while that is stopped
+static FileCache* s_moduleCache = nullptr;
 
 class _ShaderDeko3DThread
 {
@@ -39,13 +48,15 @@ public:
 		m_thread = std::thread(&_ShaderDeko3DThread::Run, this);
 	}
 
-	void Stop()
+	// whether it ran; what was asked of it before this is compiled
+	bool Stop()
 	{
 		if (!m_active.exchange(false))
-			return;
+			return false;
 		// an empty ticket: the thread leaves at it
 		m_queue.push(nullptr);
 		m_thread.join();
+		return true;
 	}
 
 	~_ShaderDeko3DThread() { Stop(); }
@@ -128,44 +139,83 @@ static enum dk_glsl_stage StageOf(RendererShader::ShaderType type)
 	}
 }
 
-void RendererShaderDeko3D::Compile()
+void RendererShaderDeko3D::ShaderCacheLoading_begin(uint64 cacheTitleId)
+{
+	const bool ran = s_shaderDeko3DThread.Stop();
+	delete s_moduleCache; // (its file closed before it is opened again)
+	const std::string name = fmt::format("{:016x}_{}.bin", cacheTitleId, DK_BAKED_CONSOLE);
+	s_moduleCache = FileCache::Open(ActiveSettings::GetCachePath("shaderCache/precompiled/{}", name), true, DK_BAKED_COMPILER);
+	if (!s_moduleCache)
+		cemuLog_log(LogType::Force, "Unable to open deko3d shader cache {}", name);
+	if (ran)
+		s_shaderDeko3DThread.Start();
+}
+
+void RendererShaderDeko3D::ShaderCacheLoading_Close()
+{
+	const bool ran = s_shaderDeko3DThread.Stop();
+	delete s_moduleCache;
+	s_moduleCache = nullptr;
+	if (ran)
+		s_shaderDeko3DThread.Start();
+}
+
+bool RendererShaderDeko3D::Load(const uint8* dksh, size_t size)
+{
+	dk_dksh module;
+	return dk_dksh_read(dksh, size, &module) && dk_shader_load(m_device, &m_shader, &module);
+}
+
+// The module's length in s_module, 0 where the stage is refused
+size_t RendererShaderDeko3D::CompileModule(char* err, size_t errCap)
 {
 	const enum dk_glsl_stage stage = StageOf(m_type);
-	char err[256];
 #ifdef __SWITCH2__
 	// the source as it is: rslc takes it
-	const size_t n = m_glsl.size();
-	const auto compile = [&] { return dk_uam2_compile(stage, m_glsl.data(), n, s_module.data(), s_module.size(), err, sizeof(err)); };
+	const auto compile = [&] { return dk_uam2_compile(stage, m_glsl.data(), m_glsl.size(), s_module.data(), s_module.size(), err, errCap); };
 #else
 	s_rewritten.resize(DK_GLSL_ROOM(m_glsl.size()));
-	const auto compile = [&] { return dk_uam_compile(stage, s_rewritten.data(), s_module.data(), s_module.size(), err, sizeof(err)); };
-	const size_t n = dk_glsl_rewrite(m_glsl.data(), m_glsl.size(), stage, s_rewritten.data(), s_rewritten.size(), err, sizeof(err));
+	if (!dk_glsl_rewrite(m_glsl.data(), m_glsl.size(), stage, s_rewritten.data(), s_rewritten.size(), err, errCap))
+		return 0;
+	const auto compile = [&] { return dk_uam_compile(stage, s_rewritten.data(), s_module.data(), s_module.size(), err, errCap); };
 #endif
-	if (!n)
-		cemuLog_log(LogType::Force, "deko3d: shader {:016x}_{:016x} not rewritten: {}", m_baseHash, m_auxHash, err);
-	else
+	size_t len = compile();
+	if (!len && std::strstr(err, "no room"))
 	{
-		size_t len = compile();
-		if (!len && std::strstr(err, "no room"))
-		{
-			// a module past the room so far: grown once, compiled again
-			s_module.resize(s_module.size() * 4);
-			len = compile();
-		}
-		dk_dksh module;
+		// a module past the room so far: grown once, compiled again
+		s_module.resize(s_module.size() * 4);
+		len = compile();
+	}
+	return len;
+}
+
+void RendererShaderDeko3D::Compile()
+{
+	struct dk_baked_key key;
+	size_t len = 0;
+	dk_baked_name(StageOf(m_type), m_glsl.data(), m_glsl.size(), &key);
+	const uint8* baked = dk_baked_find(&key, &len);
+	if (baked)
+		m_valid = Load(baked, len);
+	else if (s_moduleCache && s_moduleCache->GetFile({ key.name1, key.name2 }, s_cached))
+		m_valid = Load(s_cached.data(), s_cached.size());
+	if (!m_valid)
+	{
+		char err[256];
+		len = CompileModule(err, sizeof(err));
 		if (!len)
 			cemuLog_log(LogType::Force, "deko3d: shader {:016x}_{:016x} not compiled: {}", m_baseHash, m_auxHash, err);
-		else if (!dk_dksh_read(s_module.data(), len, &module) || !dk_shader_load(m_device, &m_shader, &module))
+		else if (!Load(s_module.data(), len))
 			cemuLog_log(LogType::Force, "deko3d: shader {:016x}_{:016x} not loaded (the code arena is full, or it needs more scratch memory than there is)", m_baseHash, m_auxHash);
 		else
-		{
 			m_valid = true;
-			if (m_isGameShader)
-				++g_compiled_shaders_total;
-		}
+		if (m_valid && s_moduleCache)
+			s_moduleCache->AddFileAsync({ key.name1, key.name2 }, s_module.data(), (sint32)len);
 		if (!m_valid)
 			cemuLog_logDebug(LogType::Force, "GLSL source:\n{}", m_glsl);
 	}
+	if (m_valid && m_isGameShader)
+		++g_compiled_shaders_total;
 	// the decompiler's, for its next shader
 	LatteDecompiler_SourceBuffers().Give(m_glsl);
 }
