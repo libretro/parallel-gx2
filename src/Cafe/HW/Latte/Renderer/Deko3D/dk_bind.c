@@ -165,6 +165,22 @@ static uint32_t used_buffers(const DkBufExtents *e, uint32_t n)
    return n;
 }
 
+/* deko3d (0.5.0 and before) gives the GPU the colour's destination factor
+ * for the alpha as well (dkCmdBufBindBlendStates, gpu_3d_state.cpp). Where
+ * they differ the register is written again: the 3D engine's
+ * IndependentBlend[target].FuncAlphaDst. A deko3d that has it right is given
+ * what it wrote already. */
+static void fix_alpha_factor(DkCmdBuf cmd, uint32_t target, const DkBlendState *blend)
+{
+   const uint32_t factor = (uint32_t)blend->dstAlphaBlendFactor;
+   uint32_t words[2];
+   if (blend->dstAlphaBlendFactor == blend->dstColorBlendFactor)
+      return;
+   words[0] = (1u << 29) | (1u << 16) | (0x780u + 8u * target + 6u);
+   words[1] = (factor & 0x1fu) | ((factor & 0x20u) ? 0xc000u : 0u);
+   dkCmdBufReplayCmds(cmd, words, 2);
+}
+
 unsigned dk_bind_flush(dk_binds *b)
 {
    dk_bind_state *w = &b->want, *h = &b->have;
@@ -285,6 +301,8 @@ unsigned dk_bind_flush(dk_binds *b)
       dkCmdBufBindColorState(cmd, &w->color);
       dkCmdBufBindColorWriteState(cmd, &w->write);
       dkCmdBufBindBlendStates(cmd, 0, w->blend, 8);
+      for (s = 0; s < 8; s++)
+         fix_alpha_factor(cmd, s, &w->blend[s]);
       TAKE(color);
       TAKE(write);
       TAKE(blend);

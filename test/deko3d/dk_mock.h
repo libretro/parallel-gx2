@@ -54,6 +54,7 @@ typedef struct mock_state
    uint32_t last_row_length;
    unsigned overwrites;      /* command memory written that a list not done is in */
    unsigned unordered;       /* one engine's work with no barrier after another's */
+   DkBlendFactor alpha_dst[8];  /* the GPU's destination factors for alpha */
    unsigned most_barriers;   /* full ones in a list */
 } mock_state;
 

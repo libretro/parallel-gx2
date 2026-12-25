@@ -410,6 +410,11 @@ static void test_bind(void)
    DkViewport vp;
    DkScissor sc;
    DkImageView targets[8];
+   DkRasterizerState raster;
+   DkColorState color;
+   DkColorWriteState write;
+   DkBlendState blend[8];
+   DkDepthStencilState ds;
    unsigned n;
 
    mock_reset();
@@ -457,6 +462,19 @@ static void test_bind(void)
    CHECK(dk_bind_flush(&b) == 0);
    dk_device_forget_bindings(d);
    CHECK(dk_bind_flush(&b) == n);
+   /* the alpha's destination factor is its own, whichever target's */
+   dkRasterizerStateDefaults(&raster);
+   dkColorStateDefaults(&color);
+   dkColorWriteStateDefaults(&write);
+   dkDepthStencilStateDefaults(&ds);
+   for (n = 0; n < 8; n++)
+      dkBlendStateDefaults(&blend[n]);
+   dkBlendStateSetFactors(&blend[1], DkBlendFactor_One, DkBlendFactor_InvSrcAlpha, DkBlendFactor_One, DkBlendFactor_One);
+   dkBlendStateSetFactors(&blend[2], DkBlendFactor_One, DkBlendFactor_One, DkBlendFactor_One, DkBlendFactor_ConstAlpha);
+   dk_bind_states(&b, &raster, &color, &write, blend, &ds);
+   dk_bind_flush(&b);
+   for (n = 0; n < 8; n++)
+      CHECK(g_mock.alpha_dst[n] == blend[n].dstAlphaBlendFactor);
    dk_device_free(d);
 }
 

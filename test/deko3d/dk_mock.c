@@ -179,7 +179,22 @@ void dkCmdBufBindRenderTargets(DkCmdBuf c, DkImageView const *const t[], uint32_
 void dkCmdBufBindRasterizerState(DkCmdBuf c, DkRasterizerState const *s) { (void)s; use(c); g_mock.ops[OP_STATE]++; }
 void dkCmdBufBindColorState(DkCmdBuf c, DkColorState const *s) { (void)s; use(c); g_mock.ops[OP_STATE]++; }
 void dkCmdBufBindColorWriteState(DkCmdBuf c, DkColorWriteState const *s) { (void)s; use(c); }
-void dkCmdBufBindBlendStates(DkCmdBuf c, uint32_t first, DkBlendState const s[], uint32_t n) { (void)first; (void)s; (void)n; use(c); }
+/* with deko3d 0.5.0's fault: the alpha gets the colour's destination factor */
+void dkCmdBufBindBlendStates(DkCmdBuf c, uint32_t first, DkBlendState const s[], uint32_t n)
+{
+   uint32_t k;
+   use(c);
+   for (k = 0; k < n && first + k < 8; k++)
+      g_mock.alpha_dst[first + k] = s[k].dstColorBlendFactor;
+}
+/* the 3D engine's IndependentBlend[k].FuncAlphaDst, as deko3d writes the others */
+void dkCmdBufReplayCmds(DkCmdBuf c, const uint32_t *words, uint32_t n)
+{
+   uint32_t k = ((words[0] & 0x1fffu) - 0x786u) / 8u;
+   use(c);
+   if (n == 2 && k < 8 && words[0] == (0x20010786u + 8u * k))
+      g_mock.alpha_dst[k] = (DkBlendFactor)((words[1] & 0x1fu) | ((words[1] & 0xc000u) ? 0x20u : 0u));
+}
 void dkCmdBufBindDepthStencilState(DkCmdBuf c, DkDepthStencilState const *s) { (void)s; use(c); g_mock.ops[OP_STATE]++; }
 void dkCmdBufBindVtxAttribState(DkCmdBuf c, DkVtxAttribState const a[], uint32_t n) { (void)a; (void)n; use(c); }
 void dkCmdBufBindVtxBufferState(DkCmdBuf c, DkVtxBufferState const b[], uint32_t n) { (void)b; (void)n; use(c); g_mock.ops[OP_BIND_VERTEX_STATE]++; }
