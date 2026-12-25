@@ -934,6 +934,8 @@ void LatteShader_GetDecompilerOptions(LatteDecompilerOptions& options, LatteCons
 		options.vertexIdsFromDrawStart = true;
 		// deko3d draws points with their size and coordinate itself
 		options.pointsByGeometry = RendererAPI_IsDirect3D(g_renderer->GetType());
+		// deko3d compares at a level itself
+		options.compareLevelByFetch = RendererAPI_IsDirect3D(g_renderer->GetType());
 	}
 	options.strictMul = g_current_game_profile->GetAccurateShaderMul() != AccurateShaderMulOption::False;
 }

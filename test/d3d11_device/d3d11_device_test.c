@@ -18,6 +18,9 @@
  *    renderers fill it (d3d_uniform_draw_base): Vulkan's, counted from the
  *    draw's first vertex or base vertex and first instance, indexed or not;
  *    through a geometry stage, each point's primitive id (vPrim) its own;
+ *  - a compared lookup at a level made of fetches (_cmpL2) as Direct3D
+ *    compares at the level: every comparison, filter, mip filter and wrap;
+ *    signed remainders and quotients of negative dividends as C's;
  *  - the host formats (latte_format.c) under the device's capabilities
  *    (d3d11_format_caps): every surface format's choice has a DXGI format,
  *    under every capability Direct3D can have or lack, and is made;
@@ -1446,6 +1449,275 @@ static void test_copies(void)
    s_copy = NULL;
 }
 
+/* A compared lookup at a level made of fetches (_cmpL2 of
+ * d3d_uniform_compare_level_source, uf_tex<N>Swizzle as d3d_uniform_swizzle
+ * fills it from a Latte sampler) against Direct3D's own comparison at level
+ * zero of a view of the level alone, filtered as Vulkan would pick
+ * (magnifying at a level of zero or less): every comparison, filter, mip
+ * filter and wrap, levels between two mixed */
+static const char s_vs_cover[] =
+   "#version 450\n"
+   "void main()\n"
+   "{\n"
+   "   gl_Position = vec4(gl_VertexIndex == 1 ? 3.0 : -1.0, gl_VertexIndex == 2 ? 3.0 : -1.0, 0.5, 1.0);\n"
+   "}\n";
+static const char s_ps_cmp_ref[] =
+   "#version 450\n"
+   "layout(binding = 0) uniform sampler2DShadow t;\n"
+   "layout(binding = 0, std140) uniform V { vec4 p; uvec4 q; };\n"
+   "layout(location = 0) out vec4 o;\n"
+   "void main()\n"
+   "{\n"
+   "   o = vec4(textureLod(t, p.xyz, 0.0));\n"
+   "}\n";
+
+#define CMP_SIZE 8
+#define CMP_LEVELS 4
+
+/* one draw of @ps into a 1 x 1 float target, @srv and @smp bound, the
+ * constants @p and @w: the value drawn, -1 on failure */
+static float cmp_draw(const d3d11_shader *vs, const d3d11_shader *ps, ID3D11ShaderResourceView *srv, ID3D11SamplerState *smp,
+      const float p[4], uint32_t w)
+{
+   static const float clear[4] = { -1.f, -1.f, -1.f, -1.f };
+   ID3D11DeviceContext1 *c = d3d11_device_context(s_d);
+   d3d11_texture rt;
+   ID3D11RenderTargetView *rtv;
+   ID3D11Buffer *cb = NULL;
+   uint32_t cb_off = 0, cbuf[8];
+   UINT first, num = 16;
+   D3D11_VIEWPORT vp;
+   D3D11_RASTERIZER_DESC rd;
+   D3D11_RECT r;
+   float out = -1.f;
+   memcpy(cbuf, p, 16);
+   cbuf[4] = w;
+   cbuf[5] = cbuf[6] = cbuf[7] = 0;
+   if (!d3d11_texture_make(s_d, &rt, D3D11_DIM_2D, DXGI_FORMAT_R32_FLOAT, 1, 1, 1, 1, 1))
+      return -1.f;
+   rtv = d3d11_texture_rtv(s_d, &rt, 0, 0, 1);
+   if (!rtv || !d3d11_ring_write(s_d, D3D11_RING_CONSTANTS, cbuf, sizeof(cbuf), 256, &cb, &cb_off))
+   {
+      d3d11_texture_free(&rt);
+      return -1.f;
+   }
+   first = cb_off / 16;
+   ID3D11DeviceContext1_ClearRenderTargetView(c, rtv, clear);
+   ID3D11DeviceContext1_IASetInputLayout(c, NULL);
+   ID3D11DeviceContext1_IASetPrimitiveTopology(c, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+   ID3D11DeviceContext1_VSSetShader(c, (ID3D11VertexShader *)vs->shader, NULL, 0);
+   ID3D11DeviceContext1_GSSetShader(c, NULL, NULL, 0);
+   ID3D11DeviceContext1_PSSetShader(c, (ID3D11PixelShader *)ps->shader, NULL, 0);
+   ID3D11DeviceContext1_PSSetConstantBuffers1(c, 0, 1, &cb, &first, &num);
+   ID3D11DeviceContext1_PSSetShaderResources(c, 0, 1, &srv);
+   ID3D11DeviceContext1_PSSetSamplers(c, 0, 1, &smp);
+   memset(&rd, 0, sizeof(rd));
+   rd.FillMode = D3D11_FILL_SOLID;
+   rd.CullMode = D3D11_CULL_NONE;
+   rd.DepthClipEnable = TRUE;
+   ID3D11DeviceContext1_RSSetState(c, d3d11_raster(s_d, &rd));
+   vp.TopLeftX = vp.TopLeftY = 0.f;
+   vp.Width = vp.Height = 1.f;
+   vp.MinDepth = 0.f;
+   vp.MaxDepth = 1.f;
+   ID3D11DeviceContext1_RSSetViewports(c, 1, &vp);
+   r.left = r.top = 0;
+   r.right = r.bottom = 1;
+   ID3D11DeviceContext1_RSSetScissorRects(c, 1, &r);
+   ID3D11DeviceContext1_OMSetRenderTargets(c, 1, &rtv, NULL);
+   ID3D11DeviceContext1_Draw(c, 3, 0);
+   ID3D11DeviceContext1_OMSetRenderTargets(c, 0, NULL, NULL);
+   {
+      ID3D11ShaderResourceView *none = NULL;
+      ID3D11DeviceContext1_PSSetShaderResources(c, 0, 1, &none);
+   }
+   {
+      unsigned char px[4];
+      if (read_back(&rt, 1, 1, 4, 1, px))
+         memcpy(&out, px, 4);
+   }
+   d3d11_texture_free(&rt);
+   return out;
+}
+
+static ID3D11SamplerState *cmp_sampler(unsigned func, int linear, unsigned clamp, int white)
+{
+   static const D3D11_TEXTURE_ADDRESS_MODE modes[8] = {
+      D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_MIRROR, D3D11_TEXTURE_ADDRESS_CLAMP,
+      D3D11_TEXTURE_ADDRESS_MIRROR_ONCE, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE_ADDRESS_BORDER,
+      D3D11_TEXTURE_ADDRESS_BORDER, D3D11_TEXTURE_ADDRESS_BORDER };
+   D3D11_SAMPLER_DESC d;
+   ID3D11SamplerState *smp = NULL;
+   memset(&d, 0, sizeof(d));
+   d.Filter = linear ? D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT : D3D11_FILTER_COMPARISON_MIN_MAG_MIP_POINT;
+   d.AddressU = d.AddressV = d.AddressW = modes[clamp & 7u];
+   d.ComparisonFunc = (D3D11_COMPARISON_FUNC)(func + 1);
+   d.BorderColor[0] = d.BorderColor[1] = d.BorderColor[2] = d.BorderColor[3] = white ? 1.f : 0.f;
+   d.MaxLOD = D3D11_FLOAT32_MAX;
+   if (FAILED(ID3D11Device_CreateSamplerState(s_dev, &d, &smp)))
+      return NULL;
+   return smp;
+}
+
+/* rslc's signed remainder of a negative dividend (the integer textures'
+ * repeat wraps, _iwrap) as C's, truncating, drawn */
+static void test_signed_remainder(const d3d11_shader *vs)
+{
+   static const char m[] =
+      "#version 450\n"
+      "layout(binding = 0, std140) uniform V { vec4 p; uvec4 q; };\n"
+      "layout(location = 0) out vec4 o;\n"
+      "void main()\n"
+      "{\n"
+      "   int i = int(p.x);\n"
+      "   o = vec4(float(((i % 8) + 8) % 8 + 16 * (i % 8) + 256 * (i / 3)));\n"
+      "}\n";
+   d3d11_shader ps;
+   char err[256];
+   float p[4];
+   int i, off = 0;
+   err[0] = '\0';
+   if (!d3d11_shader_make(s_d, &ps, D3D11_STAGE_PIXEL, false, m, sizeof(m) - 1, err, sizeof(err)))
+   {
+      printf("FAIL: signed remainder: rslc: %s\n", err);
+      s_failures++;
+      return;
+   }
+   for (i = -10; i <= 10; i++)
+   {
+      const int want = ((i % 8) + 8) % 8 + 16 * (i % 8) + 256 * (i / 3);
+      float got;
+      p[0] = (float)i;
+      p[1] = p[2] = p[3] = 0.f;
+      got = cmp_draw(vs, &ps, NULL, NULL, p, 0);
+      if (got != (float)want && off++ < 4)
+         printf("d3d11: %d %% 8 and / 3 drawn as %g, not %d\n", i, got, want);
+   }
+   CHECK(off == 0);
+   d3d11_shader_free(&ps);
+}
+
+static void test_compare_levels(void)
+{
+   static const float uvs[3][2] = { { 5.f / 32.f, 9.f / 32.f }, { -3.f / 32.f, 30.f / 32.f }, { 35.f / 32.f, 13.f / 32.f } };
+   static const float lods[8] = { -1.f, 0.f, 0.4f, 0.6f, 1.f, 1.5f, 2.25f, 9.f };
+   static const unsigned funcs[4] = { 1, 3, 6, 5 }; /* LESS, LEQUAL, GEQUAL, NOTEQUAL */
+   static const unsigned clamps[5] = { 0, 1, 2, 3, 6 };
+   char src[8192];
+   size_t n;
+   d3d11_shader vs, ps, ref;
+   d3d11_texture tex;
+   ID3D11ShaderResourceView *all, *level[CMP_LEVELS];
+   ID3D11SamplerState *plain = NULL;
+   D3D11_SAMPLER_DESC pd;
+   char err[512];
+   float texels[CMP_SIZE * CMP_SIZE];
+   unsigned l, x, y, fi, mf, ci, ui, li, checked = 0, off = 0;
+   n = (size_t)sprintf(src, "#version 450\nlayout(binding = 0) uniform sampler2D t_cmp;\n"
+         "layout(binding = 0, std140) uniform V { vec4 p; uvec4 q; };\nlayout(location = 0) out vec4 o;\n");
+   n += d3d_uniform_compare_level_source(src + n, sizeof(src) - n - 128, D3D_COMPARE_LEVEL_2D);
+   n += (size_t)sprintf(src + n, "void main()\n{\n   o = vec4(_cmpL2(t_cmp, p.xyz, p.w, q.x));\n}\n");
+   err[0] = '\0';
+   if (!d3d11_shader_make(s_d, &vs, D3D11_STAGE_VERTEX, false, s_vs_cover, sizeof(s_vs_cover) - 1, err, sizeof(err))
+         || !d3d11_shader_make(s_d, &ps, D3D11_STAGE_PIXEL, false, src, n, err, sizeof(err))
+         || !d3d11_shader_make(s_d, &ref, D3D11_STAGE_PIXEL, false, s_ps_cmp_ref, sizeof(s_ps_cmp_ref) - 1, err, sizeof(err)))
+   {
+      printf("FAIL: compared levels: rslc: %s\n", err);
+      s_failures++;
+      return;
+   }
+   test_signed_remainder(&vs);
+   CHECK(d3d11_texture_make(s_d, &tex, D3D11_DIM_2D, DXGI_FORMAT_R32_FLOAT, CMP_SIZE, CMP_SIZE, 1, CMP_LEVELS, 1));
+   for (l = 0; l < CMP_LEVELS; l++)
+   {
+      const unsigned size = CMP_SIZE >> l;
+      for (y = 0; y < size; y++)
+         for (x = 0; x < size; x++)
+            texels[y * size + x] = (float)((x * 5 + y * 3 + l * 7) % 16) / 16.f + 1.f / 32.f;
+      d3d11_texture_upload(s_d, &tex, l, 0, texels, size * 4, size * size * 4);
+   }
+   all = d3d11_texture_srv(s_d, &tex, 0, 0, 0, 1, false);
+   for (l = 0; l < CMP_LEVELS; l++)
+      level[l] = d3d11_texture_srv(s_d, &tex, l, 1, 0, 1, false);
+   memset(&pd, 0, sizeof(pd));
+   pd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+   pd.AddressU = pd.AddressV = pd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+   pd.MaxLOD = D3D11_FLOAT32_MAX;
+   ID3D11Device_CreateSamplerState(s_dev, &pd, &plain);
+   CHECK(all && level[0] && level[CMP_LEVELS - 1] && plain);
+   for (fi = 0; fi < 4 && all && plain; fi++)
+      for (mf = 0; mf < 3; mf++)
+         for (ci = 0; ci < 5; ci++)
+            for (ui = 0; ui < 3; ui++)
+               for (li = 0; li < 8; li++)
+               {
+                  /* magnifying point sampled and minifying linear, or the other way */
+                  const unsigned mag_lin = (fi + ui) & 1u, min_lin = mag_lin ^ 1u, white = (fi & 1u);
+                  const uint32_t word0 = clamps[ci] | (clamps[ci] << 3) | (mag_lin << 9) | (min_lin << 12) | (mf << 17)
+                        | ((white ? 2u : 0u) << 22) | (funcs[fi] << 26);
+                  const uint32_t w = d3d_uniform_swizzle(0, 0, 0, 1, word0);
+                  const float lod = lods[li];
+                  float lv, frac = 0.f, want, got, p[4];
+                  unsigned d0, d1;
+                  int lin;
+                  ID3D11SamplerState *smp;
+                  /* the level as Vulkan picks it: mip filter NONE as Cemu
+                   * makes it (its range 0 to 0.25) */
+                  lv = mf == 0 ? (lod < 0.f ? 0.f : lod > 0.25f ? 0.25f : lod) : (lod < 0.f ? 0.f : lod);
+                  lin = (int)(lv > 0.f ? min_lin : mag_lin);
+                  if (mf == 0)
+                     d0 = d1 = 0;
+                  else if (mf == 1)
+                  {
+                     d0 = lv <= 0.5f ? 0u : (unsigned)ceil(lv + 0.5f) - 1u;
+                     if (d0 > CMP_LEVELS - 1)
+                        d0 = CMP_LEVELS - 1;
+                     d1 = d0;
+                  }
+                  else
+                  {
+                     d0 = (unsigned)floor(lv);
+                     if (d0 >= CMP_LEVELS - 1)
+                        d0 = d1 = CMP_LEVELS - 1;
+                     else
+                     {
+                        d1 = d0 + 1;
+                        frac = lv - (float)d0;
+                     }
+                  }
+                  smp = cmp_sampler(funcs[fi], lin, clamps[ci], (int)white);
+                  if (!smp)
+                  {
+                     CHECK(smp != NULL);
+                     continue;
+                  }
+                  p[0] = uvs[ui][0];
+                  p[1] = uvs[ui][1];
+                  p[2] = 0.5f;
+                  p[3] = lod;
+                  want = cmp_draw(&vs, &ref, level[d0], smp, p, 0);
+                  if (d1 != d0)
+                     want = want * (1.f - frac) + cmp_draw(&vs, &ref, level[d1], smp, p, 0) * frac;
+                  got = cmp_draw(&vs, &ps, all, plain, p, w);
+                  ID3D11SamplerState_Release(smp);
+                  checked++;
+                  if (fabs(got - want) > 1.f / 128.f)
+                  {
+                     if (off++ < 8)
+                        printf("d3d11: compared level: func %u mip %u clamp %u uv %u lod %g: %g, not %g\n",
+                              funcs[fi], mf, clamps[ci], ui, lod, got, want);
+                  }
+               }
+   CHECK(off == 0);
+   printf("d3d11: %u compared lookups at a level made of fetches, %u differing from Direct3D's at the level\n", checked, off);
+   if (plain)
+      ID3D11SamplerState_Release(plain);
+   d3d11_texture_free(&tex);
+   d3d11_shader_free(&vs);
+   d3d11_shader_free(&ps);
+   d3d11_shader_free(&ref);
+}
+
 int d3d11_present_tests(ID3D11Device *dev, ID3D11DeviceContext *ctx, d3d11_device *d);
 int d3d11_bind_tests(ID3D11Device *dev, d3d11_device *d);
 int d3d11_buffer_tests(ID3D11Device *dev, d3d11_device *d);
@@ -1473,6 +1745,7 @@ int main(void)
       test_vertex_formats();
       test_up_and_winding();
       test_draw_base();
+      test_compare_levels();
       test_latte_formats();
       test_copies();
       s_failures += d3d11_present_tests(s_dev, s_ctx, s_d);

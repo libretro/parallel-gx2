@@ -295,6 +295,7 @@ struct LatteDecompilerShaderContext
 		// textures
 		std::bitset<LATTE_NUM_MAX_TEX_UNITS> texUnitUsesTexelCoordinates;
 		std::bitset<LATTE_NUM_MAX_TEX_UNITS> texUnitSampled; // read texels (not only its size or LOD)
+		std::bitset<LATTE_NUM_MAX_TEX_UNITS> texUnitCompareLevel; // SAMPLE_C_L (compareLevelByFetch)
 		bool hasCubeMapTexture; // set to true if a cubemap texture is used
 		bool hasGradientLookup; // set to true if texture lookup with custom gradients is used
 		// misc

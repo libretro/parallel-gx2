@@ -1269,8 +1269,8 @@ static void CompileD3D(const std::string& source, rslc_stage stage, int* compile
 			// Vulkan's dialect samples integer textures; Direct3D's fetches them
 			gap |= (compiled == s_d3dCompiled || compiled == s_pointsD3D) && std::strstr(err, "a texture of integers sampled through a sampler") != nullptr;
 			// as the renderers decompile: no point sprites left, no texture
-			// of integers sampled
-			if (compiled == s_d3dFull && std::strstr(err, kD3DGaps[0]))
+			// of integers sampled, no compared lookup at a level
+			if (compiled == s_d3dFull)
 				gap = false;
 			if (!gap)
 			{
@@ -4686,6 +4686,7 @@ static void CompileAsD3D(const std::vector<uint32>& program, const VSCase* k, bo
 	options.uniformVarsFirst = true;
 	options.vertexIdsFromDrawStart = true;
 	options.pointsByGeometry = true;
+	options.compareLevelByFetch = true;
 	LatteDecompilerOutput_t out{};
 	rslc_stage stage = RSLC_STAGE_FRAGMENT;
 	if (!k)
@@ -6534,12 +6535,12 @@ int main(int argc, char** argv)
 		else if (err[0])
 			std::printf("FAIL: the motion pixel stage at %u: %s\n", loc, err);
 	}
-	// as the Direct3D renderers decompile: all but compared lookups at a
-	// level other than zero (Direct3D 11's bytecode has none)
-	std::printf("decompiler: %d stages decompiled as the Direct3D renderers do as Direct3D bytecode (%d not yet: compared levels), %d as DXIL (%d not yet)\n",
+	// as the Direct3D renderers decompile: every one, compared lookups at a
+	// level made of fetches (compareLevelByFetch)
+	std::printf("decompiler: %d stages decompiled as the Direct3D renderers do as Direct3D bytecode (%d not), %d as DXIL (%d not)\n",
 		s_d3dFull[0], s_d3dFullGap[0], s_d3dFull[1], s_d3dFullGap[1]);
-	CHECK(s_d3dFull[0] > 20 * s_d3dFullGap[0]);
-	CHECK(s_d3dFull[1] > 20 * s_d3dFullGap[1]);
+	CHECK(s_d3dFull[0] > 0 && s_d3dFullGap[0] == 0);
+	CHECK(s_d3dFull[1] > 0 && s_d3dFullGap[1] == 0);
 	// the swizzle-in-shader decompiles compile for Direct3D too, but for
 	// the same gaps
 	std::printf("decompiler: %d with the swizzle in the shader as Direct3D bytecode (%d not yet), %d as DXIL (%d not yet)\n",

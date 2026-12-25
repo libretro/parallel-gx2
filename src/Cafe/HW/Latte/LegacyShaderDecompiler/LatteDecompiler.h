@@ -332,6 +332,12 @@ struct LatteDecompilerOptions
 	// gl_PointCoord from an input there (a point's centre where no point is
 	// drawn so: other primitives, a geometry shader's points)
 	bool pointsByGeometry{ false };
+	// Direct3D, whose compared lookups have no level but zero: a 1D's, 2D's
+	// or 2D array's SAMPLE_C_L made of fetches of the texture through a
+	// plain sampler of its binding (<unit>_cmp), compared and filtered as
+	// the unit's sampler would from uf_tex<N>Swizzle
+	// (d3d_uniform_compare_level_source)
+	bool compareLevelByFetch{ false };
 	// Vulkan-specific
 	bool useTFViaSSBO{ false };
 	struct

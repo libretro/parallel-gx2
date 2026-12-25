@@ -2260,6 +2260,23 @@ char* _getTexGPRAccess(LatteDecompilerShaderContext* shaderContext, sint32 gprIn
 	return tempBuffer;
 }
 
+// compareLevelByFetch: the unit's SAMPLE_C_L made of fetches, a 1D's, 2D's
+// or 2D array's (_cmpL1, _cmpL2, _cmpL2A of <unit>_cmp)
+static const char* _compareLevelByFetch(LatteDecompilerShaderContext* shaderContext, sint32 unit)
+{
+	if (!shaderContext->options->compareLevelByFetch || !shaderContext->options->textureSwizzleInShader
+		|| !shaderContext->analyzer.texUnitCompareLevel.test(unit) || !shaderContext->shader->textureUsesDepthCompare[unit]
+		|| shaderContext->shader->textureIsIntegerFormat[unit])
+		return nullptr;
+	switch (shaderContext->shader->textureUnitDim[unit])
+	{
+	case Latte::E_DIM::DIM_1D: return "_cmpL1(";
+	case Latte::E_DIM::DIM_2D: return "_cmpL2(";
+	case Latte::E_DIM::DIM_2D_ARRAY: return "_cmpL2A(";
+	default: return nullptr;
+	}
+}
+
 void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, LatteDecompilerTEXInstruction* texInstruction)
 {
 	StringBuf* src = shaderContext->shaderSource;
@@ -2353,6 +2370,7 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 	const bool texIsInt = shaderContext->shader->textureIsIntegerFormat[texUnit];
 	const bool texCompare = texOpcode == GPU7_TEX_INST_SAMPLE_C || texOpcode == GPU7_TEX_INST_SAMPLE_C_L || texOpcode == GPU7_TEX_INST_SAMPLE_C_LZ;
 	const bool texGather = texOpcode == GPU7_TEX_INST_FETCH4;
+	const char* const cmpByFetch = texOpcode == GPU7_TEX_INST_SAMPLE_C_L && !hasOffset ? _compareLevelByFetch(shaderContext, texUnit) : nullptr;
 	const uint32 texCallStart = src->getLen();
 	if (swizzleInShader && !texGather)
 		src->add(texCompare ? "_swzC(" : texIsInt ? "_swzU(" : "_swzF(");
@@ -2418,6 +2436,8 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 		// sample with LOD value set in gpr.w (replaces computed LOD value)
 		if (hasOffset)
 			src->add("textureLodOffset(");
+		else if (cmpByFetch)
+			src->add(cmpByFetch);
 		else
 			src->add("textureLod(");
 	}
@@ -2450,7 +2470,8 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 		cemu_assert_unimplemented();
 		src->add("texture(");
 	}
-	src->addFmt("{}{}, ", _getTextureUnitVariablePrefixName(shaderContext->shader->shaderType), texInstruction->textureFetch.textureIndex);
+	src->addFmt("{}{}{}, ", _getTextureUnitVariablePrefixName(shaderContext->shader->shaderType), texInstruction->textureFetch.textureIndex,
+		cmpByFetch ? "_cmp" : "");
 
 	// for textureGather() add shift (todo: depends on rounding mode set in sampler registers?)
 	if (texOpcode == GPU7_TEX_INST_FETCH4)
@@ -2689,7 +2710,7 @@ void _emitTEXSampleTextureCode(LatteDecompilerShaderContext* shaderContext, Latt
 				"(uf_tex{0}Swizzle & 7u) == 5u ? {2}(1{3}) : {2}(0{3})", texUnit, call,
 				texIsInt ? "uvec4" : "vec4", texIsInt ? "u" : ".0");
 		}
-		else if (texIntFetch)
+		else if (texIntFetch || cmpByFetch)
 			src->addFmt(", uf_tex{0}Swizzle), uf_tex{0}Swizzle", texUnit);
 		else
 			src->addFmt("), uf_tex{}Swizzle", texUnit);

@@ -1,7 +1,7 @@
 /* Direct3D's runtimes take the stages rslc wrote for them: every .dxbc in a
  * folder made a Direct3D 11 shader, its vertex stages an input layout too,
  * and every .dxil a Direct3D 12 pipeline - a vertex stage alone, a pixel
- * stage behind a vertex stage that writes every varying - under one root
+ * or geometry stage behind a vertex stage that writes every varying - under one root
  * signature with every register the stages use. A Direct3D 12 pipeline is
  * refused when its DXIL does not validate or its hash is not the one the
  * runtime works out, so a pass says rslc's container is sound.
@@ -204,10 +204,38 @@ static size_t vs_all_source(char *src)
    return n;
 }
 
-static int compile_vs_all(enum rslc_dst dst, struct rslc_result *out)
+/* A vertex stage writing what @in, a geometry stage's input signature,
+ * reads: each varying at its location (its TEXCOORD index) as the type it
+ * is read as, written into @src, its length returned */
+static size_t vs_for_source(char *src, const struct signature *in)
 {
-   char src[2048];
-   size_t len = vs_all_source(src);
+   size_t n = 0;
+   unsigned i;
+   n += sprintf(src + n, "#version 450\n");
+   for (i = 0; i < in->count; i++)
+   {
+      const struct sig_element *e = &in->e[i];
+      if (e->system_value || strcmp(e->name, "TEXCOORD") || e->index >= 32)
+         continue;
+      n += sprintf(src + n, "layout(location = %u) %sout %s o%u;\n", e->index,
+            e->component_type == 3 ? "" : "flat ",
+            e->component_type == 1 ? "uvec4" : e->component_type == 2 ? "ivec4" : "vec4", e->index);
+   }
+   n += sprintf(src + n, "void main()\n{\n   vec4 z = vec4(float(gl_VertexIndex));\n   gl_Position = z;\n");
+   for (i = 0; i < in->count; i++)
+   {
+      const struct sig_element *e = &in->e[i];
+      if (e->system_value || strcmp(e->name, "TEXCOORD") || e->index >= 32)
+         continue;
+      n += sprintf(src + n, "   o%u = %s(z);\n", e->index,
+            e->component_type == 1 ? "uvec4" : e->component_type == 2 ? "ivec4" : "vec4");
+   }
+   n += sprintf(src + n, "}\n");
+   return n;
+}
+
+static int compile_vs(const char *src, size_t len, enum rslc_dst dst, struct rslc_result *out)
+{
    char err[256];
    struct rslc_opts opts;
    memset(&opts, 0, sizeof(opts));
@@ -220,10 +248,17 @@ static int compile_vs_all(enum rslc_dst dst, struct rslc_result *out)
    opts.err_cap = sizeof(err);
    if (!rslc_compile(src, len, RSLC_STAGE_VERTEX, &opts, out))
    {
-      printf("FAIL: the vertex stage for the pixel stages: %s\n", err);
+      printf("FAIL: a vertex stage in front of another: %s\n", err);
       return 0;
    }
    return 1;
+}
+
+static int compile_vs_all(enum rslc_dst dst, struct rslc_result *out)
+{
+   char src[2048];
+   size_t len = vs_all_source(src);
+   return compile_vs(src, len, dst, out);
 }
 
 /* ------------------------------------------------------------------ */
@@ -332,6 +367,10 @@ static void probe_d3d12(ID3D12Device *dev, ID3D12RootSignature *rs, const struct
    HRESULT hr;
    unsigned i;
    const int is_vs = !strncmp(name, "vs", 2);
+   struct rslc_result vs_gs;
+   char src_vs[4096];
+   size_t len_vs;
+   int made_vs = 0;
    memset(&d, 0, sizeof(d));
    d.pRootSignature = rs;
    d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
@@ -379,10 +418,52 @@ static void probe_d3d12(ID3D12Device *dev, ID3D12RootSignature *rs, const struct
             d.RTVFormats[i] = DXGI_FORMAT_R8G8B8A8_UNORM;
    }
    else
-      return; /* DXIL has no geometry stage yet */
+   {
+      /* a geometry stage behind the vertex stage that writes every varying,
+       * drawing nothing, of the primitive its PSV0 says it takes */
+      unsigned psv_size, prim;
+      const unsigned char *psv = find_chunk(b, len, "PSV0", &psv_size);
+      if (!psv || psv_size < 8)
+      {
+         printf("FAIL: %s has no PSV0\n", name);
+         s_failures++;
+         return;
+      }
+      prim = rd32(psv + 4); /* GSInfo.InputPrimitive, a D3D_PRIMITIVE */
+      switch (prim)
+      {
+         case 1: d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT; break;
+         case 2: case 6: d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE; break;
+         case 3: case 7: break;
+         default:
+            printf("FAIL: %s takes primitive %u\n", name, prim);
+            s_failures++;
+            return;
+      }
+      /* its inputs as it reads them (a Latte geometry stage's are the
+       * vertex stage's integers) */
+      get_signature(b, len, 0, &in);
+      len_vs = vs_for_source(src_vs, &in);
+      if (!compile_vs(src_vs, len_vs, RSLC_DST_DXIL, &vs_gs))
+      {
+         s_failures++;
+         return;
+      }
+      made_vs = 1;
+      d.VS.pShaderBytecode = vs_gs.spirv;
+      d.VS.BytecodeLength = vs_gs.spirv_len * 4;
+      d.GS.pShaderBytecode = b;
+      d.GS.BytecodeLength = len;
+   }
    hr = ID3D12Device_CreateGraphicsPipelineState(dev, &d, &IID_ID3D12PipelineState, (void **)&pso);
    if (pso)
       ID3D12PipelineState_Release(pso);
+   if (made_vs)
+   {
+      struct rslc_opts defaults;
+      memset(&defaults, 0, sizeof(defaults));
+      rslc_result_free(&vs_gs, &defaults);
+   }
    if (FAILED(hr))
    {
       printf("FAIL: Direct3D 12 refuses %s: 0x%08lx\n", name, (unsigned long)hr);
@@ -411,7 +492,7 @@ int main(int argc, char **argv)
    char pattern[MAX_PATH];
    WIN32_FIND_DATAA fd;
    HANDLE h;
-   int n11 = 0, n12 = 0;
+   int n11 = 0, n12 = 0, n12_gs = 0;
    if (argc < 2)
    {
       printf("usage: d3d_probe <folder>\n");
@@ -486,16 +567,17 @@ int main(int argc, char **argv)
       {
          probe_d3d12(dev12, rs, &vs_all, fd.cFileName, b, len);
          n12++;
+         n12_gs += !strncmp(fd.cFileName, "gs", 2);
       }
       free(b);
    } while (FindNextFileA(h, &fd));
    FindClose(h);
 
-   printf("d3d_probe: %d stages made by Direct3D 11, %d by Direct3D 12 (%s)\n",
-         n11, n12, hardware ? "the device's" : "WARP");
-   if (!n11 || !n12)
+   printf("d3d_probe: %d stages made by Direct3D 11, %d by Direct3D 12, %d of them geometry (%s)\n",
+         n11, n12, n12_gs, hardware ? "the device's" : "WARP");
+   if (!n11 || !n12 || !n12_gs)
    {
-      printf("FAIL: a runtime was given nothing\n");
+      printf("FAIL: a runtime was given nothing, or Direct3D 12 no geometry stage\n");
       s_failures++;
    }
    {

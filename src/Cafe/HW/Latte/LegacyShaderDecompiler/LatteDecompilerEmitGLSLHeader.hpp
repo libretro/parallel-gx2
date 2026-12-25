@@ -294,6 +294,15 @@ namespace LatteDecompiler
 			src->addFmt(" {}{};", _getTextureUnitVariablePrefixName(shaderContext->shaderType), i);
 			
 			src->add(_CRLF);
+			// compareLevelByFetch: the same texture through a plain sampler
+			if (const char* call = _compareLevelByFetch(shaderContext, i))
+			{
+				src->addFmt("TEXTURE_LAYOUT({}, {}, {}) uniform {} {}{}_cmp;" _CRLF,
+					(sint32)shaderContext->output->resourceMappingGL.textureUnitToBindingPoint[i], (sint32)shaderContext->output->resourceMappingVK.setIndex,
+					(sint32)shaderContext->output->resourceMappingVK.textureUnitToBindingPoint[i],
+					call[5] == '1' ? "sampler1D" : call[6] == 'A' ? "sampler2DArray" : "sampler2D",
+					_getTextureUnitVariablePrefixName(shaderContext->shaderType), i);
+			}
 		}
 	}
 
@@ -689,6 +698,21 @@ namespace LatteDecompiler
 				"uvec4 _swzU(uvec4 v, uint s) { return uvec4(_swzSelU(v, s & 7u), _swzSelU(v, (s >> 3u) & 7u), _swzSelU(v, (s >> 6u) & 7u), _swzSelU(v, (s >> 9u) & 7u)); }" _CRLF
 				// a comparison's result is red, with green and blue zero and alpha one
 				"float _swzC(float r, uint s) { return _swzSel(vec4(r, 0.0, 0.0, 1.0), s & 7u); }" _CRLF);
+			// a compared lookup at a level made of fetches (compareLevelByFetch)
+			unsigned cmpDims = 0;
+			for (sint32 i = 0; i < LATTE_NUM_MAX_TEX_UNITS; i++)
+			{
+				if (!decompilerContext->output->textureUnitMask[i])
+					continue;
+				if (const char* call = _compareLevelByFetch(decompilerContext, i))
+					cmpDims |= call[5] == '1' ? D3D_COMPARE_LEVEL_1D : call[6] == 'A' ? D3D_COMPARE_LEVEL_2D_ARRAY : D3D_COMPARE_LEVEL_2D;
+			}
+			if (cmpDims)
+			{
+				char cmpSource[8192];
+				if (d3d_uniform_compare_level_source(cmpSource, sizeof(cmpSource), cmpDims))
+					decompilerContext->shaderSource->add(cmpSource);
+			}
 			// Direct3D samples no integer texture: the texel a point sample
 			// would take, wrapped by the unit's clamp modes (uf_tex<N>Swizzle
 			// bits 12 to 14 across, 15 to 17 down: 0 repeat, 1 mirror, 3/5/7
