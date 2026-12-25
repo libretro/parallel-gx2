@@ -990,6 +990,17 @@ jobs:
           make -C test/base64 clean
           SANITIZER=address,undefined ./test/base64/run_tests.sh
 
+      - name: "Toy portals"
+        # the emulated Infinity base, Dimensions pad and Skylanders portal
+        # in C (C89) against their engines as they were in C++; plain, under
+        # ASan + UBSan and under TSan
+        run: |
+          ./test/toy_portals/run_tests.sh
+          make -C test/toy_portals clean
+          SANITIZER=address,undefined ./test/toy_portals/run_tests.sh
+          make -C test/toy_portals clean
+          SANITIZER=thread ./test/toy_portals/run_tests.sh
+
       - name: "G.721 and the Xbox 360 portal"
         # the C (C89) the Xbox 360 Skylander portal's speaker is encoded
         # in, against the codec as it was, and the portal's framing; plain
@@ -1347,6 +1358,10 @@ jobs:
         # on Windows' own threads, where MinGW frees a thread_local's
         # storage before its destructor runs (thread_end.h)
         run: CC=gcc CXX=g++ EXE=.exe ./test/thread_end/run_tests.sh
+
+      - name: "Toy portals"
+        # the C portals against their engines as they were, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/toy_portals/run_tests.sh
 
       - name: "G.721 and the Xbox 360 portal"
         # the C codec against the codec as it was, built by MinGW

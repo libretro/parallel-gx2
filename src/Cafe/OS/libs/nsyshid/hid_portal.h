@@ -74,6 +74,22 @@ bool hid_portal_read(hid_portal_t *p, unsigned char out[HID_PORTAL_REPORT]);
 /* wakes every read waiting, and every one to come returns at once */
 void hid_portal_close(hid_portal_t *p);
 
+/* The configuration descriptor every emulated portal gives: one HID
+ * interface with an interrupt endpoint in (0x81) and out (0x02) of 64
+ * bytes, its words big-endian as the title reads them */
+#define HID_PORTAL_DESCRIPTOR 0x29
+void hid_portal_descriptor(unsigned char out[HID_PORTAL_DESCRIPTOR]);
+
+/* the low byte of the sum of data's first len bytes */
+unsigned char hid_portal_checksum(const unsigned char *data, unsigned len);
+
+/* told what a portal did with a command it dropped or did not know */
+typedef void (*hid_portal_log_t)(const char *portal, const char *what,
+      unsigned value);
+/* before any portal starts */
+void hid_portal_set_log(hid_portal_log_t log);
+void hid_portal_log(const char *portal, const char *what, unsigned value);
+
 #ifdef HID_PORTAL_TEST_HOOKS
 /* between a submit's queueing its command and counting it in */
 extern void (*hid_portal_test_queued)(hid_portal_t *p);

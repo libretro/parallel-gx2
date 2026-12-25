@@ -89,6 +89,9 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/OS/libs/camera/cam_state.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/hid_core.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/hid_portal.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/portal_dimensions.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/portal_infinity.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/portal_skylander.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/sky_x360.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/g721/g721.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/async_cb.c \

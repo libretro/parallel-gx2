@@ -32,6 +32,12 @@ namespace nsyshid
 		delete static_cast<DeviceHolder*>(obj);
 	}
 
+	// what the emulated portals say of commands dropped or not known
+	static void LogPortal(const char* portal, const char* what, unsigned value)
+	{
+		cemuLog_logDebug(LogType::Force, "{}: {} {:02x}", portal, what, value);
+	}
+
 	static Device* SlotDevice(int slot)
 	{
 		return static_cast<DeviceHolder*>(hid_core_obj(slot))->device.get();
@@ -834,12 +840,13 @@ namespace nsyshid
 			if (reason == coreinit::RplEntryReason::Loaded)
 			{
 				hid_core_set_release(ReleaseDeviceHolder);
+				hid_portal_set_log(LogPortal);
 				hid_core_clients_reset();
 				CancelDelayedCompletions();
 				// the emulated portals' queues before any transfer can reach them
-				g_skyportal.Start();
-				g_infinitybase.Start();
-				g_dimensionstoypad.Start();
+				portal_sky_start();
+				portal_inf_start();
+				portal_dim_start();
 				hid_core_start(RunRequest);
 				AttachDefaultBackends();
 			}
@@ -848,14 +855,14 @@ namespace nsyshid
 				// the next title starts with no devices and no transfers; a
 				// read waiting on an emulated portal returns before its worker
 				// is joined
-				g_skyportal.Close();
-				g_infinitybase.Close();
-				g_dimensionstoypad.Close();
+				portal_sky_close();
+				portal_inf_close();
+				portal_dim_close();
 				hid_core_stop();
 				CancelDelayedCompletions();
-				g_skyportal.Stop();
-				g_infinitybase.Stop();
-				g_dimensionstoypad.Stop();
+				portal_sky_stop();
+				portal_inf_stop();
+				portal_dim_stop();
 				DetachAllBackends();
 				hid_core_clients_reset();
 			}

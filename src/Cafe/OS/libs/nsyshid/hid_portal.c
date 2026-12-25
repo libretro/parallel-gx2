@@ -117,3 +117,42 @@ void hid_portal_close(hid_portal_t *p)
    retro_atomic_store_release_int(&p->closed, 1);
    retro_eventcount_notify(&p->wake);
 }
+
+void hid_portal_descriptor(unsigned char out[HID_PORTAL_DESCRIPTOR])
+{
+   static const unsigned char desc[HID_PORTAL_DESCRIPTOR] = {
+      /* configuration: total length, 1 interface, value 1, bus powered,
+       * 500 mA */
+      9, 0x02, 0x00, 0x29, 1, 1, 0, 0x80, 0xFA,
+      /* interface 0: 2 endpoints, HID */
+      9, 0x04, 0, 0, 2, 3, 0, 0, 0,
+      /* HID 1.11, 1 report descriptor of 0x1D bytes */
+      9, 0x21, 0x01, 0x11, 0x00, 0x01, 0x22, 0x00, 0x1D,
+      /* interrupt in 0x81 and out 0x02, 64 bytes, every 1 ms */
+      7, 0x05, 0x81, 0x03, 0x00, 0x40, 0x01,
+      7, 0x05, 0x02, 0x03, 0x00, 0x40, 0x01
+   };
+   memcpy(out, desc, sizeof(desc));
+}
+
+unsigned char hid_portal_checksum(const unsigned char *data, unsigned len)
+{
+   unsigned sum = 0;
+   unsigned i;
+   for (i = 0; i < len; i++)
+      sum += data[i];
+   return (unsigned char)sum;
+}
+
+static hid_portal_log_t hid_portal_log_fn;
+
+void hid_portal_set_log(hid_portal_log_t log)
+{
+   hid_portal_log_fn = log;
+}
+
+void hid_portal_log(const char *portal, const char *what, unsigned value)
+{
+   if (hid_portal_log_fn)
+      hid_portal_log_fn(portal, what, value);
+}

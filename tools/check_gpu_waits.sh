@@ -221,6 +221,14 @@ for f in src/Cafe/OS/libs/nsyshid/Skylander.cpp src/Cafe/OS/libs/nsyshid/Infinit
 		echo "$f: a USB transfer sleeps by the clock again"; fail=1
 	fi
 done
+# nor do the portals' C engines, nor the queue they answer through, wait on
+# a clock
+for f in src/Cafe/OS/libs/nsyshid/hid_portal.c src/Cafe/OS/libs/nsyshid/portal_infinity.c \
+	src/Cafe/OS/libs/nsyshid/portal_dimensions.c src/Cafe/OS/libs/nsyshid/portal_skylander.c; do
+	if grep -qE '(retro_sleep|usleep|nanosleep|Sleep|thrd_sleep)[[:space:]]*\(' $f; then
+		echo "$f: a portal waits on a clock"; fail=1
+	fi
+done
 if ! body src/Cafe/OS/libs/nsyshid/nsyshid.cpp 'static void RunRequest\(' | grep -q CompleteTransferLater; then
 	echo "nsyshid.cpp: a transfer the device answers later no longer completes on an alarm"; fail=1
 fi
