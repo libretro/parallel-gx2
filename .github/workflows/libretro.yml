@@ -131,6 +131,11 @@ jobs:
         # inside a file (the precompiled header's stub broke the Windows build)
         run: ./tools/check_build_paths.sh
 
+      - name: "A renderer's teardown frees nothing used after it"
+        # an FBO deleted twice, a device freed before the texture cache's
+        # unload (the Direct3D 12 and deko3d renderers)
+        run: ./tools/check_renderer_teardown.sh
+
       - name: "A clone without submodules builds"
         # make fetches them, where the build used to stop at fmt/core.h
         run: ./tools/check_submodule_fetch.sh
@@ -1394,9 +1399,10 @@ jobs:
         # a Wii U program (test/title_frames/title) run in the core built
         # above by a frontend of the test's on WARP: its frame as Vulkan
         # draws it (the targets a scissor made shorter copied into the
-        # surface, the frame presented from a target still bound); the
-        # teardown is checked on Linux
-        run: TITLE_FRAMES_SKIP_TEARDOWN=1 CC=gcc ./test/title_frames/run_tests.sh
+        # surface, the frame presented from a target still bound), and the
+        # core unloaded after it (an FBO freed twice, textures freed through
+        # a device already gone, thread_end_deinit hung in winpthreads)
+        run: CC=gcc ./test/title_frames/run_tests.sh
 
       - name: "Upload artifact"
         uses: actions/upload-artifact@v6

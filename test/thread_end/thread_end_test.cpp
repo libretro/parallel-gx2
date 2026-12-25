@@ -11,7 +11,11 @@
 //    and made again on the next use;
 //  - at most THREAD_END_MAX a thread, the rest refused (kept, never freed);
 //  - thread_end_deinit: the caller's run, nothing kept after, and kept
-//    again once thread_end_init starts it over.
+//    again once thread_end_init starts it over;
+//  - a thread the C runtime did not make (CreateThread) has its functions
+//    run as it ends, and the end returns, and starts over, with one alive
+//    that registered (the core's end hung under wine in winpthreads' key
+//    deletion with a driver's threads alive).
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +23,10 @@
 #include <vector>
 
 #include "util/helpers/ThreadOwned.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 static int s_failures = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); s_failures++; } } while (0)
@@ -166,6 +174,74 @@ static void DeinitAndInit()
 	CHECK(s_live == 0);
 }
 
+#ifdef _WIN32
+static HANDLE s_hold;
+static HANDLE s_registered;
+
+static DWORD WINAPI Foreign(LPVOID)
+{
+	CHECK(thread_end_register(Ran, (void*)5, nullptr));
+	SetEvent(s_registered);
+	WaitForSingleObject(s_hold, INFINITE);
+	return 0;
+}
+
+static HANDLE StartForeign()
+{
+	HANDLE t = CreateThread(nullptr, 0, Foreign, nullptr, 0, nullptr);
+	CHECK(t != nullptr);
+	WaitForSingleObject(s_registered, INFINITE);
+	return t;
+}
+
+static DWORD WINAPI Watchdog(LPVOID)
+{
+	if (WaitForSingleObject(s_hold, 60000) == WAIT_TIMEOUT)
+	{
+		std::printf("FAIL: thread_end_deinit or _init blocked\n");
+		std::fflush(stdout);
+		ExitProcess(1);
+	}
+	return 0;
+}
+
+static void ForeignThreads()
+{
+	HANDLE t;
+	HANDLE dog;
+	s_hold = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+	s_registered = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+	CHECK(thread_end_init());
+	// one made outside the C runtime: run as it ends, with its argument
+	s_ran = 0;
+	s_argSum = 0;
+	t = StartForeign();
+	SetEvent(s_hold);
+	WaitForSingleObject(t, INFINITE);
+	CloseHandle(t);
+	CHECK(s_ran == 1);
+	CHECK(s_argSum == 5);
+	// the end, and a start over, with one alive that registered
+	ResetEvent(s_hold);
+	dog = CreateThread(nullptr, 0, Watchdog, nullptr, 0, nullptr);
+	t = StartForeign();
+	s_ran = 0;
+	thread_end_deinit();
+	CHECK(thread_end_init());
+	// its list from before the end is not run when it ends after it
+	SetEvent(s_hold);
+	WaitForSingleObject(t, INFINITE);
+	WaitForSingleObject(dog, INFINITE);
+	CloseHandle(t);
+	CloseHandle(dog);
+	CHECK(s_ran == 0);
+	thread_end_deinit();
+	CHECK(thread_end_init());
+	CloseHandle(s_hold);
+	CloseHandle(s_registered);
+}
+#endif
+
 int main()
 {
 	// no thread_end_init: made at the first registration
@@ -174,6 +250,9 @@ int main()
 	RunNow();
 	Full();
 	DeinitAndInit();
+#ifdef _WIN32
+	ForeignThreads();
+#endif
 	if (s_failures)
 	{
 		std::printf("thread_end_test: %d failure(s)\n", s_failures);

@@ -60,20 +60,6 @@ RendererD3D12::RendererD3D12(ID3D12Device* device, ID3D12CommandQueue* queue) : 
 RendererD3D12::~RendererD3D12()
 {
 	Shutdown();
-}
-
-void RendererD3D12_DeletePipelines();
-
-void RendererD3D12::Shutdown()
-{
-	D3D12Job::Shutdown();
-	if (m_d)
-		RendererD3D12_DeletePipelines();
-	if (m_present)
-	{
-		d3d12_present_free(m_present);
-		m_present = nullptr;
-	}
 	if (!m_d)
 	{
 		m_ready = false;
@@ -99,6 +85,22 @@ void RendererD3D12::Shutdown()
 	d3d12_device_free(m_d);
 	m_d = nullptr;
 	m_ready = false;
+}
+
+void RendererD3D12_DeletePipelines();
+
+// The device stays until the destructor: the texture cache, unloaded after
+// this, frees its textures' views and resources through it
+void RendererD3D12::Shutdown()
+{
+	D3D12Job::Shutdown();
+	if (m_d)
+		RendererD3D12_DeletePipelines();
+	if (m_present)
+	{
+		d3d12_present_free(m_present);
+		m_present = nullptr;
+	}
 }
 
 DXGI_FORMAT RendererD3D12::GetHostFormat(Latte::E_GX2SURFFMT format, bool isDepth, bool* isAlternate) const
@@ -149,9 +151,9 @@ LatteCachedFBO* RendererD3D12::rendertarget_createCachedFBO(uint64 key)
 
 void RendererD3D12::rendertarget_deleteCachedFBO(LatteCachedFBO* fbo)
 {
+	// LatteMRT::DeleteCachedFBO deletes it after this
 	if (fbo == m_fbo)
 		m_fbo = nullptr;
-	delete (CachedFBOD3D12*)fbo;
 }
 
 void RendererD3D12::rendertarget_bindFramebufferObject(LatteCachedFBO* cfbo)

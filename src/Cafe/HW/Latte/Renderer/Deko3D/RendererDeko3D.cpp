@@ -56,14 +56,6 @@ RendererDeko3D::RendererDeko3D(DkDevice device) : Renderer(RendererAPI::Deko3D)
 RendererDeko3D::~RendererDeko3D()
 {
 	Shutdown();
-}
-
-void RendererDeko3D_DeleteRectShaders();
-
-void RendererDeko3D::Shutdown()
-{
-	RendererShaderDeko3D::Shutdown();
-	RendererDeko3D_DeleteRectShaders();
 	if (m_present)
 	{
 		dk_present_free(m_present);
@@ -92,6 +84,16 @@ void RendererDeko3D::Shutdown()
 		m_d = nullptr;
 	}
 	m_ready = false;
+}
+
+void RendererDeko3D_DeleteRectShaders();
+
+// The device stays until the destructor: the texture cache, unloaded after
+// this, frees its textures' memory through it
+void RendererDeko3D::Shutdown()
+{
+	RendererShaderDeko3D::Shutdown();
+	RendererDeko3D_DeleteRectShaders();
 }
 
 DkImageFormat RendererDeko3D::GetHostFormat(Latte::E_GX2SURFFMT format, bool isDepth, bool* isAlternate) const
@@ -141,9 +143,9 @@ LatteCachedFBO* RendererDeko3D::rendertarget_createCachedFBO(uint64 key)
 
 void RendererDeko3D::rendertarget_deleteCachedFBO(LatteCachedFBO* fbo)
 {
+	// LatteMRT::DeleteCachedFBO deletes it after this
 	if (fbo == m_fbo)
 		m_fbo = nullptr;
-	delete (CachedFBODeko3D*)fbo;
 }
 
 void RendererDeko3D::rendertarget_bindFramebufferObject(LatteCachedFBO* cfbo)

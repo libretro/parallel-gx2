@@ -4,6 +4,9 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## Unreleased
 
+- The core unloads after a Direct3D 11, Direct3D 12 or deko3d run: their FBO delete no longer frees the FBO the texture cache frees after it, and their devices stay until the renderer's destructor, past the texture cache's unload, which frees its textures through them (Direct3D 12 faulted on the device already gone).
+- The core's end no longer hangs on Windows: what a thread keeps for itself is in a TLS index run by the core's own TLS callback as each thread ends, not a winpthreads key, whose deletion waited for good under wine with the driver's threads alive. The Windows title test now unloads the core too.
+
 - The Switch job builds the deko3d renderer again: it leaves out the Switch 2's units, which want uam2's runtime library, and its program calls `dk_device_new` as it is now.
 
 - Direct3D 11, Direct3D 12 and deko3d mark the targets a draw sequence wrote, as the other renderers do: the texture cache now copies a target the scissor made shorter into the whole surface it overlaps, and reads a target back where the title reads it. A title drawing its top half under a scissor showed nothing there on Direct3D.

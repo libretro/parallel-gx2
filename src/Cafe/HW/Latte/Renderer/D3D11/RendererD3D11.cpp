@@ -37,14 +37,6 @@ RendererD3D11::RendererD3D11(ID3D11Device* device, ID3D11DeviceContext* context)
 RendererD3D11::~RendererD3D11()
 {
 	Shutdown();
-}
-
-void RendererD3D11_DeleteRectShaders();
-
-void RendererD3D11::Shutdown()
-{
-	RendererShaderD3D11::Shutdown();
-	RendererD3D11_DeleteRectShaders();
 	ReleaseContext();
 	if (m_present)
 	{
@@ -68,6 +60,16 @@ void RendererD3D11::Shutdown()
 		m_d = nullptr;
 	}
 	m_ready = false;
+}
+
+void RendererD3D11_DeleteRectShaders();
+
+// The device and the context stay until the destructor: the texture cache,
+// unloaded after this, frees its textures and readbacks through them
+void RendererD3D11::Shutdown()
+{
+	RendererShaderD3D11::Shutdown();
+	RendererD3D11_DeleteRectShaders();
 }
 
 DXGI_FORMAT RendererD3D11::GetHostFormat(Latte::E_GX2SURFFMT format, bool isDepth, bool* isAlternate) const
@@ -121,9 +123,9 @@ LatteCachedFBO* RendererD3D11::rendertarget_createCachedFBO(uint64 key)
 
 void RendererD3D11::rendertarget_deleteCachedFBO(LatteCachedFBO* fbo)
 {
+	// LatteMRT::DeleteCachedFBO deletes it after this
 	if (fbo == m_fbo)
 		m_fbo = nullptr;
-	delete (CachedFBOD3D11*)fbo;
 }
 
 void RendererD3D11::rendertarget_bindFramebufferObject(LatteCachedFBO* cfbo)
