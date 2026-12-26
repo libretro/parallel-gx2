@@ -1055,6 +1055,16 @@ jobs:
           make -C test/mp_queue clean
           SANITIZER=address,undefined ./test/mp_queue/run_tests.sh
 
+      - name: "Guest atomics"
+        # the guest's OS*Atomic in C (C89) against the C++ they replace,
+        # and four threads on one word; plain, under ASan + UBSan and TSan
+        run: |
+          ./test/guest_atomic/run_tests.sh
+          make -C test/guest_atomic clean
+          SANITIZER=address,undefined ./test/guest_atomic/run_tests.sh
+          make -C test/guest_atomic clean
+          SANITIZER=thread ./test/guest_atomic/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1472,6 +1482,10 @@ jobs:
       - name: "MP task queues"
         # the C task queues against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/mp_queue/run_tests.sh
+
+      - name: "Guest atomics"
+        # the C atomics against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/guest_atomic/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

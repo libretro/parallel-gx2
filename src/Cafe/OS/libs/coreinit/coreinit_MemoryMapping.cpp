@@ -38,13 +38,13 @@ namespace coreinit
 	{
 		if (align == 0)
 			align = 1;
-		if (align != 0 && align != 1)
-			assert_dbg();
 		cemu_assert_debug(address == nullptr); // todo - support for allocation with fixed address
-
-		address = _OSAllocVirtAddr(size, align);
-		debug_printf("OSAllocVirtAddr(): Allocated virtual memory at 0x%08x\n", address.GetMPTR());
-		return MEMPTR<void>(address);
+		if ((align & (align - 1)) != 0)
+		{
+			cemuLog_log(LogType::APIErrors, "OSAllocVirtAddr(): Alignment 0x{:x} is not a power of two", align);
+			return nullptr;
+		}
+		return MEMPTR<void>(_OSAllocVirtAddr(size, align)).GetPtr();
 	}
 
 	uint32 OSFreeVirtAddr(MEMPTR<void> address)
@@ -57,22 +57,24 @@ namespace coreinit
 
 	uint32 OSMapMemory(MPTR virtualAddress, MPTR physicalAddress, uint32 size, uint32 mode)
 	{
-		if (virtualAddress < VIRT_RANGE_ADDR || virtualAddress >= (VIRT_RANGE_ADDR + VIRT_RANGE_SIZE))
+		// within the range: outside it lies memory the core maps itself
+		if (!virt_range_holds(&s_virtRange, virtualAddress, size))
 		{
-			cemuLog_log(LogType::APIErrors, "OSMapMemory: Virtual address out of bounds\n");
+			cemuLog_log(LogType::APIErrors, "OSMapMemory: 0x{:08x} (0x{:x} bytes) is not within the virtual range\n", virtualAddress, size);
 			return 0;
 		}
 
-		uint8* virtualPtr = memory_getPointerFromVirtualOffset(virtualAddress);
-
-		MemMapper::PAGE_PERMISSION pageProtect = MemMapper::PAGE_PERMISSION::P_NONE;
+		MemMapper::PAGE_PERMISSION pageProtect;
 		if (mode == OS_MAP_READ_ONLY)
 			pageProtect = MemMapper::PAGE_PERMISSION::P_READ;
 		else if (mode == OS_MAP_READ_WRITE)
 			pageProtect = MemMapper::PAGE_PERMISSION::P_RW;
 		else
-			cemu_assert_unimplemented();
-		void* allocationResult = MemMapper::AllocateMemory(virtualPtr, size, pageProtect, true);
+		{
+			cemuLog_log(LogType::APIErrors, "OSMapMemory: Unknown mode {}\n", mode);
+			return 0;
+		}
+		void* allocationResult = MemMapper::AllocateMemory(memory_getPointerFromVirtualOffset(virtualAddress), size, pageProtect, true);
 		if (!allocationResult)
 		{
 			cemuLog_log(LogType::Force, "OSMapMemory failed");
@@ -83,14 +85,12 @@ namespace coreinit
 
 	uint32 OSUnmapMemory(MPTR virtualAddress, uint32 size)
 	{
-		if (virtualAddress < VIRT_RANGE_ADDR || virtualAddress >= (VIRT_RANGE_ADDR + VIRT_RANGE_SIZE))
-			cemu_assert_suspicious();
-
-		cemu_assert((size % MemMapper::GetPageSize()) == 0);
-
-		uint8* virtualPtr = memory_getPointerFromVirtualOffset(virtualAddress);
-
-		MemMapper::FreeMemory(virtualPtr, size, true);
+		if (!virt_range_holds(&s_virtRange, virtualAddress, size) || (size % MemMapper::GetPageSize()) != 0)
+		{
+			cemuLog_log(LogType::APIErrors, "OSUnmapMemory: 0x{:08x} (0x{:x} bytes) is not whole pages within the virtual range\n", virtualAddress, size);
+			return 0;
+		}
+		MemMapper::FreeMemory(memory_getPointerFromVirtualOffset(virtualAddress), size, true);
 		return 1;
 	}
 

@@ -1,121 +1,81 @@
 #include "Cafe/OS/common/OSCommon.h"
-#include <atomic>
 #include "coreinit_Atomic.h"
+#include "guest_atomic.h"
+
+// The guest's OS*Atomic over guest_atomic.c, on the word in guest memory
 
 namespace coreinit
 {
 	/* 32bit atomic operations */
 
-	uint32 OSSwapAtomic(std::atomic<uint32be>* mem, uint32 newValue)
+	uint32 OSSwapAtomic(uint32be* mem, uint32 newValue)
 	{
-		uint32be _newValue = newValue;
-		uint32be previousValue = mem->exchange(_newValue);
-		return previousValue;
+		return gatomic_swap32(mem, newValue);
 	}
 
-	bool OSCompareAndSwapAtomic(std::atomic<uint32be>* mem, uint32 compareValue, uint32 swapValue)
+	bool OSCompareAndSwapAtomic(uint32be* mem, uint32 compareValue, uint32 swapValue)
 	{
 		// seen in GTA3 homebrew port
-		uint32be _compareValue = compareValue;
-		uint32be _swapValue = swapValue;
-		return mem->compare_exchange_strong(_compareValue, _swapValue);
+		return gatomic_cas32(mem, compareValue, swapValue, nullptr);
 	}
 
-	bool OSCompareAndSwapAtomicEx(std::atomic<uint32be>* mem, uint32 compareValue, uint32 swapValue, uint32be* previousValue)
+	bool OSCompareAndSwapAtomicEx(uint32be* mem, uint32 compareValue, uint32 swapValue, uint32be* previousValue)
 	{
 		// seen in GTA3 homebrew port
-		uint32be _compareValue = compareValue;
-		uint32be _swapValue = swapValue;
-		bool r = mem->compare_exchange_strong(_compareValue, _swapValue);
-		*previousValue = _compareValue;
+		uint32 prev = 0;
+		const bool r = gatomic_cas32(mem, compareValue, swapValue, &prev);
+		*previousValue = prev;
 		return r;
 	}
 
-	uint32 OSAddAtomic(std::atomic<uint32be>* mem, uint32 adder)
+	uint32 OSAddAtomic(uint32be* mem, uint32 adder)
 	{
-        // used by SDL Wii U port
-		uint32be knownValue;
-		while (true)
-		{
-			knownValue = mem->load();
-			uint32be newValue = knownValue + adder;
-			if (mem->compare_exchange_strong(knownValue, newValue))
-				break;
-		}
-		return knownValue;
+		// used by SDL Wii U port
+		return gatomic_add32(mem, adder);
 	}
 
 	/* 64bit atomic operations */
 
-	uint64 OSSwapAtomic64(std::atomic<uint64be>* mem, uint64 newValue)
+	uint64 OSSwapAtomic64(uint64be* mem, uint64 newValue)
 	{
-		uint64be _newValue = newValue;
-		uint64be previousValue = mem->exchange(_newValue);
-		return previousValue;
+		return gatomic_swap64(mem, newValue);
 	}
 
-	uint64 OSSetAtomic64(std::atomic<uint64be>* mem, uint64 newValue)
+	uint64 OSSetAtomic64(uint64be* mem, uint64 newValue)
 	{
-		return OSSwapAtomic64(mem, newValue);
+		return gatomic_swap64(mem, newValue);
 	}
 
-	uint64 OSGetAtomic64(std::atomic<uint64be>* mem)
+	uint64 OSGetAtomic64(uint64be* mem)
 	{
-		return mem->load();
+		return gatomic_get64(mem);
 	}
 
-	uint64 OSAddAtomic64(std::atomic<uint64be>* mem, uint64 adder)
+	uint64 OSAddAtomic64(uint64be* mem, uint64 adder)
 	{
-		uint64be knownValue;
-		while (true)
-		{
-			knownValue = mem->load();
-			uint64be newValue = knownValue + adder;
-			if (mem->compare_exchange_strong(knownValue, newValue))
-				break;
-		}
-		return knownValue;
+		return gatomic_add64(mem, adder);
 	}
 
-	uint64 OSAndAtomic64(std::atomic<uint64be>* mem, uint64 val)
+	uint64 OSAndAtomic64(uint64be* mem, uint64 val)
 	{
-		uint64be knownValue;
-		while (true)
-		{
-			knownValue = mem->load();
-			uint64be newValue = knownValue & val;
-			if (mem->compare_exchange_strong(knownValue, newValue))
-				break;
-		}
-		return knownValue;
+		return gatomic_and64(mem, val);
 	}
 
-	uint64 OSOrAtomic64(std::atomic<uint64be>* mem, uint64 val)
+	uint64 OSOrAtomic64(uint64be* mem, uint64 val)
 	{
-		uint64be knownValue;
-		while (true)
-		{
-			knownValue = mem->load();
-			uint64be newValue = knownValue | val;
-			if (mem->compare_exchange_strong(knownValue, newValue))
-				break;
-		}
-		return knownValue;
+		return gatomic_or64(mem, val);
 	}
 
-	bool OSCompareAndSwapAtomic64(std::atomic<uint64be>* mem, uint64 compareValue, uint64 swapValue)
+	bool OSCompareAndSwapAtomic64(uint64be* mem, uint64 compareValue, uint64 swapValue)
 	{
-		uint64be _compareValue = compareValue;
-		uint64be _swapValue = swapValue;
-		return mem->compare_exchange_strong(_compareValue, _swapValue);
+		return gatomic_cas64(mem, compareValue, swapValue, nullptr);
 	}
 
-	bool OSCompareAndSwapAtomicEx64(std::atomic<uint64be>* mem, uint64 compareValue, uint64 swapValue, uint64be* previousValue)
+	bool OSCompareAndSwapAtomicEx64(uint64be* mem, uint64 compareValue, uint64 swapValue, uint64be* previousValue)
 	{
-		uint64be _compareValue = compareValue;
-		uint64be _swapValue = swapValue;
-		bool r = mem->compare_exchange_strong(_compareValue, _swapValue);
-		*previousValue = _compareValue;
+		uint64 prev = 0;
+		const bool r = gatomic_cas64(mem, compareValue, swapValue, &prev);
+		*previousValue = prev;
 		return r;
 	}
 
@@ -126,7 +86,7 @@ namespace coreinit
 		cafeExportRegister("coreinit", OSCompareAndSwapAtomic, LogType::Placeholder);
 		cafeExportRegister("coreinit", OSCompareAndSwapAtomicEx, LogType::Placeholder);
 		cafeExportRegister("coreinit", OSAddAtomic, LogType::Placeholder);
-		
+
 		// 64bit atomic operations
 		cafeExportRegister("coreinit", OSSetAtomic64, LogType::Placeholder);
 		cafeExportRegister("coreinit", OSGetAtomic64, LogType::Placeholder);

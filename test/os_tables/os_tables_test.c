@@ -62,6 +62,27 @@ static void test_basic(void)
    CHECK(virt_range_alloc(&s_r, PAGE, 1) == AT(8));
 }
 
+/* what may be mapped or unmapped: within the range, at least a byte */
+static void test_holds(void)
+{
+   virt_range_init(&s_r, BASE, SIZE, PAGE);
+   CHECK(virt_range_holds(&s_r, BASE, 1));
+   CHECK(virt_range_holds(&s_r, BASE, SIZE));
+   CHECK(virt_range_holds(&s_r, BASE + SIZE - 0x1000, 0x1000));
+   CHECK(!virt_range_holds(&s_r, BASE, 0));
+   CHECK(!virt_range_holds(&s_r, BASE - 0x1000, 0x1000));
+   CHECK(!virt_range_holds(&s_r, BASE - 0x1000, 0x2000));
+   CHECK(!virt_range_holds(&s_r, BASE + SIZE - 0x1000, 0x1001));
+   CHECK(!virt_range_holds(&s_r, BASE + SIZE, 1));
+   /* past 4 GiB, which a 32-bit sum would wrap */
+   CHECK(!virt_range_holds(&s_r, BASE + 0x1000, 0xFFFFF000u));
+   CHECK(!virt_range_holds(&s_r, 0xFFFFF000u, 0x2000));
+   /* a range cut at the most pages it keeps */
+   virt_range_init(&s_r, BASE, 0x80000000u, 0x1000);
+   CHECK(virt_range_holds(&s_r, BASE, VIRT_RANGE_MAX_PAGES * 0x1000));
+   CHECK(!virt_range_holds(&s_r, BASE, VIRT_RANGE_MAX_PAGES * 0x1000 + 1));
+}
+
 static void test_words(void)
 {
    uint32_t a;
@@ -544,6 +565,7 @@ static void test_host_thread_table(void)
 int main(void)
 {
    test_basic();
+   test_holds();
    test_words();
    test_race();
    test_threads();

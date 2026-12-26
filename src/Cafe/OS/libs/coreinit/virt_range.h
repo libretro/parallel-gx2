@@ -33,6 +33,9 @@ void virt_range_init(virt_range_t *r, uint32_t base, uint32_t size, uint32_t pag
 uint32_t virt_range_alloc(virt_range_t *r, uint32_t size, uint32_t align);
 /* false unless addr is where an allocation begins; freed once */
 bool virt_range_free(virt_range_t *r, uint32_t addr);
+/* whether [addr, addr + size), at least a byte, lies in the range (what
+ * may be mapped there or unmapped) */
+bool virt_range_holds(const virt_range_t *r, uint32_t addr, uint32_t size);
 
 RETRO_END_DECLS
 

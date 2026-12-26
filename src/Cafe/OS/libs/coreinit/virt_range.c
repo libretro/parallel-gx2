@@ -132,3 +132,9 @@ bool virt_range_free(virt_range_t *r, uint32_t addr)
    clear_pages(r, s, s + (uint32_t)n);
    return true;
 }
+
+bool virt_range_holds(const virt_range_t *r, uint32_t addr, uint32_t size)
+{
+   const uint64_t end = (uint64_t)r->base + (uint64_t)r->pages * r->page_size;
+   return size != 0 && addr >= r->base && (uint64_t)addr + size <= end;
+}
