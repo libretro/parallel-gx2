@@ -24,6 +24,11 @@ static retro_atomic_64_t *w64(void *mem)
    return (retro_atomic_64_t*)mem;
 }
 
+uint32_t gatomic_load32(void *mem)
+{
+   return BE32((uint32_t)retro_atomic_load_acquire_int(w32(mem)));
+}
+
 uint32_t gatomic_swap32(void *mem, uint32_t v)
 {
    return BE32((uint32_t)retro_atomic_exchange_int(w32(mem), (int)BE32(v)));

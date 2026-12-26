@@ -64,7 +64,7 @@ int main()
 			break;
 		}
 		case 3: same = oracle_add32(a, (uint32_t)v) == gatomic_add32(b, (uint32_t)v); break;
-		case 4: same = oracle_get64(a) == gatomic_get64(b); break;
+		case 4: same = oracle_get64(a) == gatomic_get64(b) && be32(a) == gatomic_load32(b); break;
 		case 5: same = oracle_set64(a, v) == gatomic_swap64(b, v); break;
 		case 6: same = oracle_swap64(a, v) == gatomic_swap64(b, v); break;
 		case 7: same = oracle_add64(a, v) == gatomic_add64(b, v); break;

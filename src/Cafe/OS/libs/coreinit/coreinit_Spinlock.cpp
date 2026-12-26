@@ -3,6 +3,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Spinlock.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/OS/libs/coreinit/coreinit.h"
+#include "Cafe/OS/libs/coreinit/guest_spinlock.h"
 
 namespace coreinit
 {
@@ -29,46 +30,62 @@ namespace coreinit
 		__OSUnlockScheduler();
 	}
 
+	// the owner and the count are guest_spinlock.c's; the waits, the boost and
+	// the interrupt mask are here
+	static_assert(sizeof(OSSpinLock) == GSPIN_SIZE);
+
+	static uint32 _me(OSThread_t* thread)
+	{
+		return MEMPTR<OSThread_t>(thread).GetMPTR();
+	}
+
+	static uint8* _lock(OSSpinLock* spinlock)
+	{
+		return (uint8*)spinlock;
+	}
+
 	void OSInitSpinLock(OSSpinLock* spinlock)
 	{
-		spinlock->userData = spinlock;
-		spinlock->ownerThread = nullptr;
-		spinlock->count = 0;
-		spinlock->interruptMask = 1;
+		gspin_init(_lock(spinlock), MEMPTR<OSSpinLock>(spinlock).GetMPTR());
+	}
+
+	// taken by the current thread, yielding while another has it, until the
+	// timeout (0: none) passes; false then
+	static bool _OSSpinLockTake(OSSpinLock* spinlock, OSThread_t* currentThread, bool withTimeout, uint64 timeout, bool pause)
+	{
+		const uint32 me = _me(currentThread);
+		int r = gspin_try(_lock(spinlock), me);
+		if (r == GSPIN_AGAIN)
+			return true;
+		const uint64 timeoutValue = withTimeout ? OSGetSystemTime() + coreinit::EspressoTime::ConvertNsToTimerTicks(timeout) : 0;
+		while (r == GSPIN_BUSY)
+		{
+			if (pause)
+				_mm_pause();
+			else
+				OSYieldThread();
+			if (withTimeout && OSGetSystemTime() >= timeoutValue)
+				return false;
+			r = gspin_try(_lock(spinlock), me);
+		}
+		if (r == GSPIN_TAKEN)
+			__OSBoostThread(currentThread);
+		return true;
 	}
 
 	bool OSAcquireSpinLock(OSSpinLock* spinlock)
 	{
-		OSThread_t* currentThread = OSGetCurrentThread();
-		if (spinlock->ownerThread == currentThread)
-		{
-			spinlock->count += 1;
-			return true;
-		}
-		else
-		{
-			// loop until lock acquired
-			while (!spinlock->ownerThread.atomic_compare_exchange(nullptr, currentThread))
-			{
-				OSYieldThread();
-			}
-		}
-		__OSBoostThread(currentThread);
-		return true;
+		return _OSSpinLockTake(spinlock, OSGetCurrentThread(), false, 0, false);
 	}
 
 	bool OSTryAcquireSpinLock(OSSpinLock* spinlock)
 	{
 		OSThread_t* currentThread = OSGetCurrentThread();
-		if (spinlock->ownerThread == currentThread)
-		{
-			spinlock->count += 1;
-			return true;
-		}
-		// try acquire once
-		if (!spinlock->ownerThread.atomic_compare_exchange(nullptr, currentThread))
+		const int r = gspin_try(_lock(spinlock), _me(currentThread));
+		if (r == GSPIN_BUSY)
 			return false;
-		__OSBoostThread(currentThread);
+		if (r == GSPIN_TAKEN)
+			__OSBoostThread(currentThread);
 		return true;
 	}
 
@@ -76,42 +93,24 @@ namespace coreinit
 	{
 		// used by CoD: Ghosts
 		cemu_assert_debug((timeout >> 63) == 0); // negative?
-
-		OSThread_t* currentThread = OSGetCurrentThread();
-		if (spinlock->ownerThread == currentThread)
-		{
-			spinlock->count += 1;
-			return true;
-		}
-		else
-		{
-			// loop until lock acquired or timeout occurred
-			uint64 timeoutValue = OSGetSystemTime() + coreinit::EspressoTime::ConvertNsToTimerTicks(timeout);
-			while (!spinlock->ownerThread.atomic_compare_exchange(nullptr, currentThread))
-			{
-				OSYieldThread();
-				if (OSGetSystemTime() >= timeoutValue)
-				{
-					return false;
-				}
-			}
-		}
-		__OSBoostThread(currentThread);
-		return true;
+		return _OSSpinLockTake(spinlock, OSGetCurrentThread(), true, timeout, false);
 	}
 
 	bool OSReleaseSpinLock(OSSpinLock* spinlock)
 	{
 		OSThread_t* currentThread = OSGetCurrentThread();
-		cemu_assert_debug(spinlock->ownerThread == currentThread);
-		if (spinlock->count != 0)
+		const int r = gspin_release(_lock(spinlock), _me(currentThread));
+		if (r == GSPIN_NOT_OWNER)
 		{
-			spinlock->count -= 1;
-			return true;
+			// the old code spun here for good
+			cemuLog_logOnce(LogType::APIErrors, "OSReleaseSpinLock(): Lock is not held by the calling thread");
+			return false;
 		}
-		// release spinlock
-		while (!spinlock->ownerThread.atomic_compare_exchange(currentThread, nullptr));
-		__OSDeboostThread(currentThread);
+		if (r == GSPIN_LAST)
+		{
+			gspin_give(_lock(spinlock), _me(currentThread));
+			__OSDeboostThread(currentThread);
+		}
 		return true;
 	}
 
@@ -120,20 +119,17 @@ namespace coreinit
 		// frequently used by VC DS
 		OSThread_t* currentThread = OSGetCurrentThread();
 		cemu_assert_debug(currentThread != nullptr);
-		if (spinlock->ownerThread == currentThread)
-		{
-			spinlock->count += 1;
+		const uint32 me = _me(currentThread);
+		int r = gspin_try(_lock(spinlock), me);
+		if (r == GSPIN_AGAIN)
 			return true;
-		}
-		else
+		if (r == GSPIN_BUSY)
 		{
 			// loop until lock acquired
 			if (coreinit::__CemuIsMulticoreMode())
 			{
-				while (!spinlock->ownerThread.atomic_compare_exchange(nullptr, currentThread))
-				{
+				while ((r = gspin_try(_lock(spinlock), me)) == GSPIN_BUSY)
 					_mm_pause();
-				}
 			}
 			else
 			{
@@ -141,58 +137,40 @@ namespace coreinit
 				// to avoid an infinite loop we have no choice but to yield the thread even it is in an uninterruptible state
 				if( !OSIsInterruptEnabled() )
 					cemuLog_logOnce(LogType::APIErrors, "OSUninterruptibleSpinLock_Acquire(): Lock is occupied which requires a wait but current thread is already in an uninterruptible state (Avoid cascaded OSDisableInterrupts and/or OSUninterruptibleSpinLock)");
-				while (!spinlock->ownerThread.atomic_compare_exchange(nullptr, currentThread))
-				{
+				while ((r = gspin_try(_lock(spinlock), me)) == GSPIN_BUSY)
 					OSYieldThread();
-				}
 			}
 		}
 		__OSBoostThread(currentThread);
 		spinlock->interruptMask = OSDisableInterrupts();
-		cemu_assert_debug(spinlock->ownerThread == currentThread);
 		return true;
 	}
 
 	bool OSUninterruptibleSpinLock_TryAcquire(OSSpinLock* spinlock)
 	{
 		OSThread_t* currentThread = OSGetCurrentThread();
-		if (spinlock->ownerThread == currentThread)
-		{
-			spinlock->count += 1;
-			return true;
-		}
-		// try acquire once
-		if (!spinlock->ownerThread.atomic_compare_exchange(nullptr, currentThread))
+		const int r = gspin_try(_lock(spinlock), _me(currentThread));
+		if (r == GSPIN_BUSY)
 			return false;
-		__OSBoostThread(currentThread);
-		spinlock->interruptMask = OSDisableInterrupts();
+		if (r == GSPIN_TAKEN)
+		{
+			__OSBoostThread(currentThread);
+			spinlock->interruptMask = OSDisableInterrupts();
+		}
 		return true;
 	}
 
 	bool OSUninterruptibleSpinLock_TryAcquireWithTimeout(OSSpinLock* spinlock, uint64 timeout)
 	{
 		cemu_assert_debug((timeout >> 63) == 0); // negative?
-
 		OSThread_t* currentThread = OSGetCurrentThread();
-		if (spinlock->ownerThread == currentThread)
-		{
-			spinlock->count += 1;
+		const int first = gspin_try(_lock(spinlock), _me(currentThread));
+		if (first == GSPIN_AGAIN)
 			return true;
-		}
-		else
-		{
-			// loop until lock acquired or timeout occurred
-			uint64 timeoutValue = OSGetSystemTime() + coreinit::EspressoTime::ConvertNsToTimerTicks(timeout);
-			while (!spinlock->ownerThread.atomic_compare_exchange(nullptr, currentThread))
-			{
-				OSYieldThread();
-				if (OSGetSystemTime() >= timeoutValue)
-				{
-					return false;
-				}
-			}
-		}
-		__OSBoostThread(currentThread);
+		if (first == GSPIN_BUSY && !_OSSpinLockTake(spinlock, currentThread, true, timeout, false))
+			return false;
+		if (first == GSPIN_TAKEN)
+			__OSBoostThread(currentThread);
 		spinlock->interruptMask = OSDisableInterrupts();
 		return true;
 	}
@@ -200,16 +178,19 @@ namespace coreinit
 	bool OSUninterruptibleSpinLock_Release(OSSpinLock* spinlock)
 	{
 		OSThread_t* currentThread = OSGetCurrentThread();
-		cemu_assert_debug(spinlock->ownerThread == currentThread);
-		if (spinlock->count != 0)
+		const int r = gspin_release(_lock(spinlock), _me(currentThread));
+		if (r == GSPIN_NOT_OWNER)
 		{
-			spinlock->count -= 1;
-			return true;
+			// the old code restored the interrupts and spun here for good
+			cemuLog_logOnce(LogType::APIErrors, "OSUninterruptibleSpinLock_Release(): Lock is not held by the calling thread");
+			return false;
 		}
+		if (r == GSPIN_INNER)
+			return true;
 		// release spinlock
 		OSRestoreInterrupts(spinlock->interruptMask);
 		spinlock->interruptMask = 1;
-		while (!spinlock->ownerThread.atomic_compare_exchange(currentThread, nullptr));
+		gspin_give(_lock(spinlock), _me(currentThread));
 		__OSDeboostThread(currentThread);
 		return true;
 	}

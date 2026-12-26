@@ -130,9 +130,12 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/ghs_rt.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_heap.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_list.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_spinlock.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/ipc_buf.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/locked_cache.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/msg_queue.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/os_screen.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/os_screen_font.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/mp_queue.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/os_calendar.c \
 	$(CORE_DIR)/src/util/helpers/obj_pool.c \

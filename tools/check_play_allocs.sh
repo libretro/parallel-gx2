@@ -1114,9 +1114,7 @@ src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp UpdateSystemMessageQueue
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp HandleReceivedSystemMessage
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp __PPCExit
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp miscInit
-src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp _OSScreen_Clear
 src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp _updateCurrentDrawScreen
-src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp _getOSScreenFontCharIndex
 src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp InitializeOSScreen
 src/Cafe/OS/libs/coreinit/coreinit_OverlayArena.cpp InitializeOverlayArena
 src/Cafe/OS/libs/coreinit/coreinit_Scheduler.cpp InitializeSchedulerLock
@@ -3390,6 +3388,7 @@ src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp OSScreenClearBufferEx
 src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp OSScreenFlipBuffersEx
 src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp OSScreenPutPixelEx
 src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp OSScreenPutFontEx
+src/Cafe/OS/libs/coreinit/coreinit_OSScreen.cpp _screen
 src/Cafe/OS/libs/coreinit/coreinit_OverlayArena.cpp OSIsEnabledOverlayArena
 src/Cafe/OS/libs/coreinit/coreinit_OverlayArena.cpp OSEnableOverlayArena
 src/Cafe/OS/libs/coreinit/coreinit_Scheduler.cpp __OSLockScheduler
@@ -3417,6 +3416,9 @@ src/Cafe/OS/libs/coreinit/coreinit_Spinlock.cpp OSReleaseSpinLock
 src/Cafe/OS/libs/coreinit/coreinit_Spinlock.cpp OSUninterruptibleSpinLock_Acquire
 src/Cafe/OS/libs/coreinit/coreinit_Spinlock.cpp OSUninterruptibleSpinLock_TryAcquire
 src/Cafe/OS/libs/coreinit/coreinit_Spinlock.cpp OSUninterruptibleSpinLock_TryAcquireWithTimeout
+src/Cafe/OS/libs/coreinit/coreinit_Spinlock.cpp _OSSpinLockTake
+src/Cafe/OS/libs/coreinit/coreinit_Spinlock.cpp _lock
+src/Cafe/OS/libs/coreinit/coreinit_Spinlock.cpp _me
 src/Cafe/OS/libs/coreinit/coreinit_Spinlock.cpp OSUninterruptibleSpinLock_Release
 src/Cafe/OS/libs/coreinit/coreinit_Synchronization.cpp OSInitEvent
 src/Cafe/OS/libs/coreinit/coreinit_Synchronization.cpp OSInitEventEx

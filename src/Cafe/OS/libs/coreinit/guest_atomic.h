@@ -12,6 +12,7 @@
 
 RETRO_BEGIN_DECLS
 
+uint32_t gatomic_load32(void *mem);
 uint32_t gatomic_swap32(void *mem, uint32_t v);
 /* prev (if not NULL): the word as it was, whether or not it was swapped */
 bool gatomic_cas32(void *mem, uint32_t expected, uint32_t v, uint32_t *prev);

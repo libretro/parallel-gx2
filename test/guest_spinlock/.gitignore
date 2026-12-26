@@ -1,0 +1,3 @@
+spinlock_test
+*.exe
+obj/
