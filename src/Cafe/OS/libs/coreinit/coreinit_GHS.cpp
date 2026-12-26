@@ -5,6 +5,7 @@
 #include "Cafe/OS/RPL/rpl.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Scheduler.h"
 #include "os_claims.h"
+#include "ghs_rt.h"
 
 // MinGW's CRT spells its own stdin/stdout/stderr table as
 // "#define _iob __iob_func()", which turns the GHS runtime's unrelated _iob
@@ -24,7 +25,7 @@ namespace coreinit
 		uint32be flags; // permissions and channel
 	};
 
-	#define GHS_FOPEN_MAX	100
+	static_assert(sizeof(iobbuf) == GHS_IOB_SIZE);
 
 	struct GHSAccessibleData
 	{
@@ -52,11 +53,6 @@ namespace coreinit
 	SysAllocator<coreinit::OSMutex, GHS_FOPEN_MAX> _flockMutexArray;
 	retro_atomic_int_t _flockMutexMask[GHS_FOPEN_MAX]; // 1 if the mutex in _flockMutexArray is reserved
 
-	#define IOB_FLAG_IN				(0x1)
-	#define IOB_FLAG_OUT			(0x2)
-
-	#define IOB_FLAG_CHANNEL(__x)	((__x)<<18)
-
 	void PrepareGHSRuntime()
 	{
 		g_ghs_data->ghs_environ = nullptr;
@@ -67,12 +63,7 @@ namespace coreinit
 			retro_atomic_int_init(&_flockMutexMask[i], 0);
 		coreinit::OSInitMutex(g_ghsMutex.GetPtr());
 		// init stdin/stdout/stderr
-		g_ghs_data->_iob[0].flags = IOB_FLAG_IN;
-		g_ghs_data->_iob[1].flags = IOB_FLAG_OUT;
-		g_ghs_data->_iob[1].flags = IOB_FLAG_OUT;
-		g_ghs_data->_iob[0].flags |= IOB_FLAG_CHANNEL(0);
-		g_ghs_data->_iob[1].flags |= IOB_FLAG_CHANNEL(1);
-		g_ghs_data->_iob[2].flags |= IOB_FLAG_CHANNEL(2);
+		ghs_iob_init(memory_base, memory_getVirtualOffsetFromPointer(g_ghs_data->_iob));
 		__ghs_flock_create(__ghs_flock_ptr(g_ghs_data->_iob + 0));
 		__ghs_flock_create(__ghs_flock_ptr(g_ghs_data->_iob + 1));
 		__ghs_flock_create(__ghs_flock_ptr(g_ghs_data->_iob + 2));
@@ -89,8 +80,10 @@ namespace coreinit
 		sint32 mutexIndex = os_claim_first(_flockMutexMask, GHS_FOPEN_MAX);
 		if (mutexIndex == -1)
 		{
+			// one past the table: locking it does nothing
 			cemuLog_log(LogType::Force, "__ghs_flock_create(): No flock available");
-			cemu_assert(false); // no available mutex
+			flock->mutexIndex = GHS_FOPEN_MAX;
+			return;
 		}
 		coreinit::OSInitMutexEx(_flockMutexArray.GetPtr() + mutexIndex, NULL);
 		// update flock to point to the reserved mutex
@@ -100,7 +93,8 @@ namespace coreinit
 	void __ghs_flock_destroy(uint32 index)
 	{
 		cemu_assert_debug(index > 2); // stdin/stdout/stderr should never be released?
-		cemu_assert(index < GHS_FOPEN_MAX);
+		if (index >= GHS_FOPEN_MAX)
+			return;
 		const bool wasReserved = os_claim_release(_flockMutexMask, GHS_FOPEN_MAX, (int)index);
 		cemu_assert_debug(wasReserved);
 		(void)wasReserved;
@@ -108,20 +102,21 @@ namespace coreinit
 
 	ghs_flock* __ghs_flock_ptr(iobbuf* iob)
 	{
-		size_t streamIndex = iob - g_ghs_data->_iob;
-		return (ghs_flock*)&(g_ghs_data->_iob_lock[streamIndex]);
+		const uint32 slot = ghs_flock_slot(memory_getVirtualOffsetFromPointer(g_ghs_data->_iob),
+			memory_getVirtualOffsetFromPointer(g_ghs_data->_iob_lock), MEMPTR<void>(iob).GetMPTR());
+		return (ghs_flock*)memory_getPointerFromVirtualOffset(slot);
 	}
 
 	void __ghs_flock_file(uint32 index)
 	{
-		cemu_assert(index < GHS_FOPEN_MAX);
-		OSLockMutex(_flockMutexArray.GetPtr() + index);
+		if (index < GHS_FOPEN_MAX)
+			OSLockMutex(_flockMutexArray.GetPtr() + index);
 	}
 
 	void __ghs_funlock_file(uint32 index)
 	{
-		cemu_assert(index < GHS_FOPEN_MAX);
-		OSUnlockMutex(_flockMutexArray.GetPtr() + index);
+		if (index < GHS_FOPEN_MAX)
+			OSUnlockMutex(_flockMutexArray.GetPtr() + index);
 	}
 
 	void __ghsLock()
@@ -209,14 +204,6 @@ namespace coreinit
 		coreinit::OSUnlockMutex(mtx->mutexPtr.GetPtr());
 	}
 
-	struct OSTLSBlock
-	{
-		MPTR addr;
-		uint32 ukn04;
-	};
-
-	static_assert(sizeof(OSTLSBlock) == 8);
-
 	struct TLS_Index
 	{
 		uint16 ukn00;
@@ -224,46 +211,36 @@ namespace coreinit
 		MPTR   ukn04;
 	};
 
+	static uint32 _tlsAlloc(void*, uint32 size, uint32 align)
+	{
+		return coreinit_allocFromSysArea(size, align);
+	}
+
+	static bool _tlsSection(void*, uint32 module, const uint8_t** data, uint32* size)
+	{
+		uint8* tlsData = nullptr;
+		sint32 tlsSize = 0;
+		if (!RPLLoader_GetTLSDataByTLSIndex((sint16)module, &tlsData, &tlsSize) || tlsSize <= 0)
+			return false;
+		*data = tlsData;
+		*size = (uint32)tlsSize;
+		return true;
+	}
+
+	// the thread's table of TLS blocks over ghs_rt.c
 	void* __tls_get_addr(TLS_Index* tlsIndex)
 	{
 		OSThread_t* currentThread = coreinit::OSGetCurrentThread();
-
-		if (_swapEndianU16(tlsIndex->tlsModuleIndex) == 0)
-			assert_dbg();
-
-		// check if we need to allocate additional TLS blocks for this thread
-		if (_swapEndianU16(tlsIndex->tlsModuleIndex) >= _swapEndianU32(currentThread->numAllocatedTLSBlocks))
-		{
-			uint32 allocSize = (RPLLoader_GetMaxTLSModuleIndex() + 1) * sizeof(OSTLSBlock); // __OSDynLoad_gTLSHeader.ukn00 * 8;
-			MPTR allocMem = coreinit_allocFromSysArea(allocSize, 4);
-			memset(memory_getPointerFromVirtualOffset(allocMem), 0, allocSize);
-			if (_swapEndianU32(currentThread->numAllocatedTLSBlocks) != 0)
-			{
-				// keep previously allocated blocks
-				memcpy(memory_getPointerFromVirtualOffset(allocMem), memory_getPointerFromVirtualOffset(_swapEndianU32(currentThread->tlsBlocksMPTR)), _swapEndianU32(currentThread->numAllocatedTLSBlocks) * 8);
-			}
-			currentThread->tlsBlocksMPTR = _swapEndianU32(allocMem);
-			currentThread->numAllocatedTLSBlocks = _swapEndianU16(RPLLoader_GetMaxTLSModuleIndex() + 1);
-		}
-		// look up TLS address based on moduleIndex
-		OSTLSBlock* tlsBlock = (OSTLSBlock*)memory_getPointerFromVirtualOffsetAllowNull(_swapEndianU32(currentThread->tlsBlocksMPTR) + sizeof(OSTLSBlock) * (uint32)_swapEndianU16(tlsIndex->tlsModuleIndex));
-		if (tlsBlock->addr != _swapEndianU32(MPTR_NULL))
-		{
-			//osLib_returnFromFunction(hCPU, _swapEndianU32(tlsBlock->addr)+_swapEndianU32(tlsIndex->ukn04));
-			return memory_getPointerFromVirtualOffset(_swapEndianU32(tlsBlock->addr) + _swapEndianU32(tlsIndex->ukn04));
-		}
-		// alloc data for TLS block
-		uint8* tlsSectionData = nullptr;
-		sint32 tlsSize = 0;
-
-		bool r = RPLLoader_GetTLSDataByTLSIndex((sint16)_swapEndianU16(tlsIndex->tlsModuleIndex), &tlsSectionData, &tlsSize);
-		cemu_assert(r);
-		cemu_assert(tlsSize != 0);
-
-		MPTR tlsData = coreinit_allocFromSysArea(tlsSize, 32);
-		memcpy(memory_getPointerFromVirtualOffset(tlsData), tlsSectionData, tlsSize);
-		tlsBlock->addr = _swapEndianU32(tlsData);
-		return memory_getPointerFromVirtualOffset(_swapEndianU32(tlsBlock->addr) + _swapEndianU32(tlsIndex->ukn04));
+		ghs_tls_env_t env;
+		env.alloc = _tlsAlloc;
+		env.section = _tlsSection;
+		env.user = nullptr;
+		env.max_module = RPLLoader_GetMaxTLSModuleIndex();
+		const uint32 addr = ghs_tls_get_addr(memory_base, (uint8_t*)&currentThread->numAllocatedTLSBlocks,
+			(uint8_t*)&currentThread->tlsBlocksMPTR, _swapEndianU16(tlsIndex->tlsModuleIndex), _swapEndianU32(tlsIndex->ukn04), &env);
+		if (!addr)
+			cemuLog_log(LogType::Force, "__tls_get_addr(): No TLS data for module {}", _swapEndianU16(tlsIndex->tlsModuleIndex));
+		return memory_getPointerFromVirtualOffsetAllowNull(addr);
 	}
 
 	void InitializeGHS()

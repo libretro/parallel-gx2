@@ -859,7 +859,6 @@ src/Cafe/OS/libs/coreinit/coreinit_Callbacks.cpp _coreinitCallbackThread
 src/Cafe/OS/libs/coreinit/coreinit_Callbacks.cpp coreinitAsyncCallback_addWithLock
 src/Cafe/OS/libs/coreinit/coreinit_Callbacks.cpp coreinitAsyncCallback_add
 src/Cafe/OS/libs/coreinit/coreinit_Callbacks.cpp InitializeAsyncCallback
-src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp codeGenArea_memoryWriteCallback
 src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp ICInvalidateRange
 src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp coreinitExport_OSCodegenCopy
 src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp codeGenHandleICBI
@@ -951,6 +950,8 @@ src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp __ghs_mtx_lock
 src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp __ghs_mtx_unlock
 src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp __tls_get_addr
 src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp InitializeGHS
+src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp _tlsSection
+src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp _tlsAlloc
 src/Cafe/OS/libs/coreinit/coreinit_HWInterface.cpp _GetRegisterPhysicalAddress
 src/Cafe/OS/libs/coreinit/coreinit_HWInterface.cpp _GetSysRegisterPhysicalAddress
 src/Cafe/OS/libs/coreinit/coreinit_HWInterface.cpp InitializeHWInterface
@@ -3119,6 +3120,7 @@ src/Cafe/OS/libs/coreinit/coreinit_Atomic.cpp OSAndAtomic64
 src/Cafe/OS/libs/coreinit/coreinit_Atomic.cpp OSOrAtomic64
 src/Cafe/OS/libs/coreinit/coreinit_Atomic.cpp OSCompareAndSwapAtomic64
 src/Cafe/OS/libs/coreinit/coreinit_Atomic.cpp OSCompareAndSwapAtomicEx64
+src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp _invalidateLine
 src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp OSGetCodegenVirtAddrRangeInternal
 src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp OSSwitchSecCodeGenMode
 src/Cafe/OS/libs/coreinit/coreinit_DynLoad.cpp OSDynLoad_SetAllocator

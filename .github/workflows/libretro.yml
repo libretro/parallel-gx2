@@ -1065,6 +1065,22 @@ jobs:
           make -C test/guest_atomic clean
           SANITIZER=thread ./test/guest_atomic/run_tests.sh
 
+      - name: "GHS runtime"
+        # the GHS runtime's TLS blocks and streams in C (C89) against the
+        # C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/ghs_rt/run_tests.sh
+          make -C test/ghs_rt clean
+          SANITIZER=address,undefined ./test/ghs_rt/run_tests.sh
+
+      - name: "Code generation area"
+        # the guest's code generation area in C (C89) against the C++ it
+        # replaces; plain and under ASan + UBSan
+        run: |
+          ./test/codegen_area/run_tests.sh
+          make -C test/codegen_area clean
+          SANITIZER=address,undefined ./test/codegen_area/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1486,6 +1502,14 @@ jobs:
       - name: "Guest atomics"
         # the C atomics against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/guest_atomic/run_tests.sh
+
+      - name: "GHS runtime"
+        # the C runtime support against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/ghs_rt/run_tests.sh
+
+      - name: "Code generation area"
+        # the C area against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/codegen_area/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
