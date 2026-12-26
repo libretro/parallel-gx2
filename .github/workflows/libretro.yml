@@ -1173,6 +1173,15 @@ jobs:
           make -C test/os_dynload clean
           SANITIZER=address,undefined ./test/os_dynload/run_tests.sh
 
+      - name: "sysapp arguments"
+        # sysapp's argument walk, title ids and UPIDs in C (C89) against
+        # the C++ they replace, broken copy data among them; plain and
+        # under ASan + UBSan
+        run: |
+          ./test/sys_args/run_tests.sh
+          make -C test/sys_args clean
+          SANITIZER=address,undefined ./test/sys_args/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1646,6 +1655,11 @@ jobs:
       - name: "OSDynLoad names and records"
         # the C names and records against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/os_dynload/run_tests.sh
+
+      - name: "sysapp arguments"
+        # the C walk, title ids and UPIDs against the C++ they replace,
+        # built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/sys_args/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

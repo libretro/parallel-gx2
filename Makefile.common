@@ -376,6 +376,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_user/snd_user.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/swkbd/swkbd.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/sysapp/sysapp.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/sysapp/sys_args.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/vpad/vpad.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/zlib125/zlib125.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/zlib125/zlib125_stream.cpp \

@@ -2010,6 +2010,7 @@ src/Cafe/OS/libs/swkbd/swkbd.cpp swkbd_finishInput
 src/Cafe/OS/libs/swkbd/swkbd.cpp swkbd_inputStringChanged
 src/Cafe/OS/libs/swkbd/swkbd.cpp swkbd_keyInput
 src/Cafe/OS/libs/swkbd/swkbd.cpp GetModule
+src/Cafe/OS/libs/sysapp/sysapp.cpp _sysArgsEach
 src/Cafe/OS/libs/sysapp/sysapp.cpp appendDataToBuffer
 src/Cafe/OS/libs/sysapp/sysapp.cpp _serializeArgsToBuffer
 src/Cafe/OS/libs/sysapp/sysapp.cpp SYSPackArgs
