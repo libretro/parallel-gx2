@@ -126,10 +126,12 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/os_claims.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/codegen_area.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/fast_mutex.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/fg_bucket.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_atomic.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/ghs_rt.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_heap.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_list.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_mem.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_printf.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_spinlock.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/hw_regs.c \

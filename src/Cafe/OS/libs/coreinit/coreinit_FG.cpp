@@ -1,53 +1,19 @@
 #include "Cafe/OS/common/OSCommon.h"
-#include <memory>
 
-#define FG_BUCKET_AREA_FREE					0	// free area available game
-#define FG_BUCKET_AREA_AUDIO_TRANSITION		1	// transition audio buffer
-#define FG_BUCKET_AREA2						2	// frame storage?	TV?
-#define FG_BUCKET_AREA3						3	// frame storage?	DRC?
-#define FG_BUCKET_AREA4						4	// frame storage?	TV?
-#define FG_BUCKET_AREA5						5	// frame storage?	DRC?
-#define FG_BUCKET_AREA_SAVE					6
-#define FG_BUCKET_AREA_COPY					7	// for OS copy data (clipboard and title switch parameters)
-
-#define FG_BUCKET_AREA_FREE_SIZE			0x2800000
-#define FG_BUCKET_AREA_SAVE_SIZE			0x1000
-#define FG_BUCKET_AREA_COPY_SIZE			0x400000
-
-#define FG_BUCKET_AREA_COUNT	8
+#include "Cafe/OS/libs/coreinit/fg_bucket.h"
 
 namespace coreinit
 {
 	MEMPTR<void> fgAddr = nullptr; // NULL if not in foreground
 	MEMPTR<uint8> fgSaveAreaAddr = nullptr;
 
-	struct
-	{
-		uint32 id;
-		uint32 startOffset;
-		uint32 size;
-	}fgAreaEntries[FG_BUCKET_AREA_COUNT] =
-	{
-		{ 0, 0, 0x2800000 },
-		{ 7, 0x2800000, 0x400000 },
-		{ 1, 0x2C00000, 0x900000 },
-		{ 2, 0x3500000, 0x3C0000 },
-		{ 3, 0x38C0000, 0x1C0000 },
-		{ 4, 0x3A80000, 0x3C0000 },
-		{ 5, 0x3E40000, 0x1BF000 },
-		{ 6, 0x3FFF000, 0x1000 }
-	};
-
+	// the areas' layout and the save and copy areas in fg_bucket.c
 	MEMPTR<uint8> GetFGMemByArea(uint32 areaId)
 	{
-		if (fgAddr == nullptr)
+		uint32 offset;
+		if (fgAddr == nullptr || !fg_area(areaId, &offset, nullptr))
 			return nullptr;
-		for (sint32 i = 0; i < FG_BUCKET_AREA_COUNT; i++)
-		{
-			if (fgAreaEntries[i].id == areaId)
-				return MEMPTR<uint8>(fgAddr.GetPtr<uint8>() + fgAreaEntries[i].startOffset);
-		}
-		return nullptr;
+		return MEMPTR<uint8>(fgAddr.GetPtr<uint8>() + offset);
 	}
 
 
@@ -62,11 +28,14 @@ namespace coreinit
 		return true;
 	}
 
+	// either out pointer may be null
 	bool OSGetForegroundBucketFreeArea(MEMPTR<void>* offset, uint32be* size)
 	{
-		uint8* freeAreaAddr = GetFGMemByArea(FG_BUCKET_AREA_FREE).GetPtr();
-		*offset = freeAreaAddr;
-		*size = FG_BUCKET_AREA_FREE_SIZE;
+		uint8* freeAreaAddr = GetFGMemByArea(FG_AREA_FREE).GetPtr();
+		if (offset)
+			*offset = freeAreaAddr;
+		if (size)
+			*size = FG_FREE_SIZE;
 		// return true if in foreground
 		return (fgAddr != nullptr);
 	}
@@ -85,44 +54,30 @@ namespace coreinit
 	{
 		uint32be fgSize;
 		OSGetForegroundBucket(&fgAddr, &fgSize);
-		uint8* freeAreaPtr = GetFGMemByArea(FG_BUCKET_AREA_FREE).GetPtr();
-		memset(freeAreaPtr, 0, FG_BUCKET_AREA_FREE_SIZE);
-		uint8* saveAreaPtr = GetFGMemByArea(FG_BUCKET_AREA_SAVE).GetPtr();
+		uint8* freeAreaPtr = GetFGMemByArea(FG_AREA_FREE).GetPtr();
+		memset(freeAreaPtr, 0, FG_FREE_SIZE);
+		uint8* saveAreaPtr = GetFGMemByArea(FG_AREA_SAVE).GetPtr();
 		fgSaveAreaAddr = saveAreaPtr;
-		if (*(uint32be*)saveAreaPtr != (uint32be)'Save')
-		{
-			// clear save area
-			memset(saveAreaPtr, 0, FG_BUCKET_AREA_SAVE_SIZE);
-			// clear copy area
-			memset(GetFGMemByArea(FG_BUCKET_AREA_COPY).GetPtr(), 0, FG_BUCKET_AREA_COPY_SIZE);
-			// init save area
-			*(uint32be*)(saveAreaPtr + 0x00) = 'Save';
-			*(uint32be*)(saveAreaPtr + 0x08) |= 0x300;
-		}
+		fg_save_init(saveAreaPtr, GetFGMemByArea(FG_AREA_COPY).GetPtr());
 	}
 
 	void __OSClearCopyData()
 	{
-		uint8* fgCopyArea = GetFGMemByArea(FG_BUCKET_AREA_COPY).GetPtr();
+		uint8* fgCopyArea = GetFGMemByArea(FG_AREA_COPY).GetPtr();
 		if (fgCopyArea)
-		{
-			*(uint32be*)(fgCopyArea + 0x00) = 0;
-		}
+			fg_copy_clear(fgCopyArea);
 	}
 
+	// at most the area's, whatever the guest wrote to its count
 	uint32 __OSGetCopyDataSize()
 	{
-		uint8* fgCopyArea = GetFGMemByArea(FG_BUCKET_AREA_COPY).GetPtr();
-		if (fgCopyArea)
-		{
-			return *(uint32be*)(fgCopyArea + 0x00);
-		}
-		return 0;
+		uint8* fgCopyArea = GetFGMemByArea(FG_AREA_COPY).GetPtr();
+		return fgCopyArea ? fg_copy_size(fgCopyArea) : 0;
 	}
 
 	uint8* __OSGetCopyDataPtr()
 	{
-		uint8* fgCopyArea = GetFGMemByArea(FG_BUCKET_AREA_COPY).GetPtr();
+		uint8* fgCopyArea = GetFGMemByArea(FG_AREA_COPY).GetPtr();
 		if (fgCopyArea)
 			return fgCopyArea + 4;
 		return nullptr;
@@ -130,36 +85,21 @@ namespace coreinit
 
 	bool __OSAppendCopyData(uint8* data, sint32 length)
 	{
-		uint8* fgCopyArea = GetFGMemByArea(FG_BUCKET_AREA_COPY).GetPtr();
-		if (fgCopyArea == nullptr)
-			return false;
-		uint32 currentOffset = *(uint32be*)(fgCopyArea + 0x00);
-		if ((currentOffset + length) > FG_BUCKET_AREA_COPY_SIZE - 4)
-		{
-			return false;
-		}
-		memcpy(fgCopyArea + currentOffset + 4, data, length);
-		*(uint32be*)(fgCopyArea + 0x00) += length;
-		return true;
+		uint8* fgCopyArea = GetFGMemByArea(FG_AREA_COPY).GetPtr();
+		return fgCopyArea && fg_copy_append(fgCopyArea, data, length);
 	}
 
+	// can only make copy data smaller
 	bool __OSResizeCopyData(sint32 length)
 	{
-		uint8* fgCopyArea = GetFGMemByArea(FG_BUCKET_AREA_COPY).GetPtr();
-		if (fgCopyArea == nullptr)
-			return false;
-		sint32 currentOffset = (sint32) * (uint32be*)(fgCopyArea + 0x00);
-		if (length < currentOffset)
-		{
-			// can only make copy data smaller
-			*(uint32be*)(fgCopyArea + 0x00) = length;
-			return true;
-		}
-		return false;
+		uint8* fgCopyArea = GetFGMemByArea(FG_AREA_COPY).GetPtr();
+		return fgCopyArea && fg_copy_resize(fgCopyArea, length);
 	}
 
 	bool OSCopyFromClipboard(void* data, uint32be* size)
 	{
+		if (!size)
+			return false;
 		uint32 cSize = *size;
 		if (cSize == 0 && data == nullptr)
 			return false;

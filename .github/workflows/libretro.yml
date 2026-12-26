@@ -1124,6 +1124,23 @@ jobs:
           make -C test/hw_regs clean
           SANITIZER=address,undefined ./test/hw_regs/run_tests.sh
 
+      - name: "Foreground bucket"
+        # the foreground bucket's areas and copy data in C (C89) against
+        # the C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/fg_bucket/run_tests.sh
+          make -C test/fg_bucket clean
+          SANITIZER=address,undefined ./test/fg_bucket/run_tests.sh
+
+      - name: "Guest memory calls"
+        # coreinit's cache-line calls, range check and copies in C (C89)
+        # against the C++ they replace, and past the end of a 4 GiB guest
+        # space; plain and under ASan + UBSan
+        run: |
+          ./test/guest_mem/run_tests.sh
+          make -C test/guest_mem clean
+          SANITIZER=address,undefined ./test/guest_mem/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1573,6 +1590,14 @@ jobs:
       - name: "Register interfaces"
         # the C addresses against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/hw_regs/run_tests.sh
+
+      - name: "Foreground bucket"
+        # the C bucket against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/fg_bucket/run_tests.sh
+
+      - name: "Guest memory calls"
+        # the C memory calls against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/guest_mem/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

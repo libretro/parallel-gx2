@@ -1091,6 +1091,7 @@ src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp InitializeMP
 src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp _guestAddr
 src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp _MPRunTaskFunction
 src/Cafe/OS/libs/coreinit/coreinit_Memory.cpp InitializeMemory
+src/Cafe/OS/libs/coreinit/coreinit_Memory.cpp _flushLines
 src/Cafe/OS/libs/coreinit/coreinit_MemoryMapping.cpp _OSAllocVirtAddr
 src/Cafe/OS/libs/coreinit/coreinit_MemoryMapping.cpp _OSFreeVirtAddr
 src/Cafe/OS/libs/coreinit/coreinit_MemoryMapping.cpp InitializeMemoryMapping
