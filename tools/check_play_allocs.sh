@@ -990,18 +990,11 @@ src/Cafe/OS/libs/coreinit/coreinit_IPC.cpp IOS_Ioctlv
 src/Cafe/OS/libs/coreinit/coreinit_IPC.cpp IOS_IoctlvAsync
 src/Cafe/OS/libs/coreinit/coreinit_IPC.cpp MapIPCExports
 src/Cafe/OS/libs/coreinit/coreinit_IPC.cpp InitializeIPC
-src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp FIFOInit
-src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp FIFOPush
-src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp FIFOPop
-src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp getUpwardsAlignedAddr
-src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp getDownwardsAlignedAddr
 src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp IPCBufPoolCreate
 src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp IPCBufPoolAllocate
 src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp IPCBufPoolFree
-src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp coreinitExport_IPCBufPoolCreate
-src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp coreinitExport_IPCBufPoolAllocate
-src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp coreinitExport_IPCBufPoolFree
 src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp InitializeIPCBuf
+src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp _guestAddr
 src/Cafe/OS/libs/coreinit/coreinit_Init.cpp _AddArg
 src/Cafe/OS/libs/coreinit/coreinit_Init.cpp _GetArgLength
 src/Cafe/OS/libs/coreinit/coreinit_Init.cpp InitCafeHeaps
@@ -3278,7 +3271,6 @@ src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMGetFillValForHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMFindContainHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMCreateUserHeapHandle
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMGetFirstListObject
-src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMList_SetSingleObject
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMInitList
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMAppendListObject
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMPrependListObject
@@ -3287,6 +3279,7 @@ src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMGetNextListObject
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMGetPrevListObject
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMGetNthListObject
 src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp MEMDefaultHeap_Init
+src/Cafe/OS/libs/coreinit/coreinit_MEM.cpp _guestAddr
 src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp MEMInitBlockHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp MEMDestroyBlockHeap
 src/Cafe/OS/libs/coreinit/coreinit_MEM_BlockHeap.cpp MEMGetAllocatableSizeForBlockHeapEx

@@ -7,6 +7,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_MEM_FrmHeap.h"
 #include "coreinit_DynLoad.h"
 #include "os_claims.h"
+#include "guest_list.h"
 
 // the system area is a block of memory that exists only in the emulator. It is used to simplify dynamic memory allocation for system data
 // this partially overlaps with the system heap from coreinit_SysHeap.cpp -> Use SysHeap for everything
@@ -58,10 +59,10 @@ void coreinit_freeToSysArea(MPTR mem)
 
 namespace coreinit
 {
-#define MEM_MAX_HEAP_TABLE (0x20)
-
-	sint32 g_heapTableCount = 0;
-	MEMHeapBase* g_heapTable[MEM_MAX_HEAP_TABLE] = {};
+	// the heaps made, by guest address, under the global heap lock
+	mem_heap_table_t g_heapTable;
+	static_assert(offsetof(MEMHeapBase, link) == MEM_HEAP_LINK && offsetof(MEMHeapBase, childList) == MEM_HEAP_CHILDREN);
+	static_assert(sizeof(MEMList) == MEM_LIST_SIZE);
 
 	bool g_slockInitialized = false;
 	bool g_listsInitialized = false;
@@ -74,75 +75,35 @@ namespace coreinit
 	SysAllocator<OSSpinLock> gHeapGlobalLock;
 	MEMHeapBase* gDefaultHeap;
 
+	static uint32 _guestAddr(const void* p)
+	{
+		return MEMPTR<void>((void*)p).GetMPTR();
+	}
+
 	bool MEMHeapTable_Add(MEMHeapBase* heap)
 	{
-		if (g_heapTableCount >= MEM_MAX_HEAP_TABLE)
-			return false;
-		g_heapTable[g_heapTableCount] = heap;
-		g_heapTableCount++;
-		return true;
+		OSUninterruptibleSpinLock_Acquire(&gHeapGlobalLock);
+		const bool r = mem_heap_table_add(&g_heapTable, _guestAddr(heap));
+		OSUninterruptibleSpinLock_Release(&gHeapGlobalLock);
+		return r;
 	}
 
 	bool MEMHeapTable_Remove(MEMHeapBase* heap)
 	{
-		if (g_heapTableCount == 0)
-			return false;
-
-		if (g_heapTableCount > MEM_MAX_HEAP_TABLE)
-			return false;
-
-		for (sint32 i = 0; i < g_heapTableCount; ++i)
-		{
-			if (g_heapTable[i] == heap)
-			{
-				g_heapTable[i] = nullptr;
-				g_heapTableCount--;
-
-				if (g_heapTableCount == 0)
-					return true;
-
-				if (i >= g_heapTableCount)
-					return true;
-
-				cemu_assert_debug(i < MEM_MAX_HEAP_TABLE);
-				for (; i < g_heapTableCount; ++i)
-				{
-					g_heapTable[i] = g_heapTable[i + 1];
-				}
-
-				cemu_assert_debug(i < MEM_MAX_HEAP_TABLE);
-				g_heapTable[i] = nullptr;
-
-				return true;
-			}
-		}
-
-		return false;
+		OSUninterruptibleSpinLock_Acquire(&gHeapGlobalLock);
+		const bool r = mem_heap_table_remove(&g_heapTable, _guestAddr(heap));
+		OSUninterruptibleSpinLock_Release(&gHeapGlobalLock);
+		return r;
 	}
 
 	MEMHeapBase* _MEMList_FindContainingHeap(MEMList* list, MEMHeapBase* heap)
 	{
-		for (MEMHeapBase* obj = (MEMHeapBase*)MEMGetFirstListObject(list); obj; obj = (MEMHeapBase*)MEMGetNextListObject(list, obj))
-		{
-			if (obj->heapStart.GetPtr() <= heap && heap < obj->heapEnd.GetPtr())
-			{
-				const MEMHeapHandle containHeap = _MEMList_FindContainingHeap(&obj->childList, heap);
-				return containHeap ? containHeap : obj;
-			}
-		}
-
-		return nullptr;
+		return (MEMHeapBase*)MEMPTR<void>(mem_heap_containing(memory_base, (const uint8*)list, _guestAddr(heap))).GetPtr();
 	}
 
 	bool MEMList_ContainsHeap(MEMList* list, MEMHeapBase* heap)
 	{
-		for (MEMHeapBase* obj = (MEMHeapBase*)MEMGetFirstListObject(list); obj; obj = (MEMHeapBase*)MEMGetNextListObject(list, obj))
-		{
-			if (obj == heap)
-				return true;
-		}
-
-		return false;
+		return mem_list_contains(memory_base, (const uint8*)list, _guestAddr(heap));
 	}
 
 	MEMList* MEMList_FindContainingHeap(MEMHeapBase* head)
@@ -256,7 +217,8 @@ namespace coreinit
 	uint32 MEMSetFillValForHeap(HEAP_FILL_TYPE type, uint32 value)
 	{
 		uint32 idx = (uint32)type;
-		cemu_assert(idx < gHeapFillValues.size());
+		if (idx >= gHeapFillValues.size())
+			return 0;
 		OSUninterruptibleSpinLock_Acquire(&gHeapGlobalLock);
 		const uint32 oldValue = gHeapFillValues[idx];
 		gHeapFillValues[idx] = value;
@@ -267,7 +229,8 @@ namespace coreinit
 	uint32 MEMGetFillValForHeap(HEAP_FILL_TYPE type)
 	{
 		uint32 idx = (uint32)type;
-		cemu_assert(idx < gHeapFillValues.size());
+		if (idx >= gHeapFillValues.size())
+			return 0;
 		OSUninterruptibleSpinLock_Acquire(&gHeapGlobalLock);
 		const uint32 value = gHeapFillValues[idx];
 		OSUninterruptibleSpinLock_Release(&gHeapGlobalLock);
@@ -332,144 +295,46 @@ namespace coreinit
 
 	/* MEM Heap list */
 
-#define GET_MEM_LINK(__obj__,__offset__) ((MEMLink*)((uintptr_t)__obj__ + (uint16)__offset__))
+	// over guest_list.c; lists at host addresses, objects in guest memory
 
 	void* MEMGetFirstListObject(MEMList* list)
 	{
 		return MEMGetNextListObject(list, nullptr);
 	}
 
-	void MEMList_SetSingleObject(MEMList* list, void* object)
-	{
-		cemu_assert_debug(list != nullptr);
-		cemu_assert_debug(object != nullptr);
-
-		MEMLink* link = GET_MEM_LINK(object, list->offset);
-		link->prev = nullptr;
-		link->next = nullptr;
-
-		list->numObjects = list->numObjects + 1;
-		list->head = object;
-		list->tail = object;
-	}
-
 	void MEMInitList(MEMList* list, uint32 offset)
 	{
-		cemu_assert_debug(list != nullptr);
-		cemu_assert(offset <= 0xFFFF);
-		memset(list, 0x00, sizeof(MEMLink));
-		list->offset = (uint16)offset;
+		mem_list_init((uint8*)list, offset);
 	}
 
 	void MEMAppendListObject(MEMList* list, void* object)
 	{
-		cemu_assert_debug(list != nullptr);
-		cemu_assert_debug(object != nullptr);
-
-		if (list->head)
-		{
-			list->numObjects = list->numObjects + 1;
-
-			MEMLink* link = GET_MEM_LINK(object, list->offset);
-			link->prev = list->tail;
-			link->next = nullptr;
-
-			MEMLink* tailLink = GET_MEM_LINK(list->tail.GetPtr(), list->offset);
-			tailLink->next = object;
-
-			list->tail = object;
-		}
-		else
-			MEMList_SetSingleObject(list, object);
+		mem_list_append(memory_base, (uint8*)list, _guestAddr(object));
 	}
 
 	void MEMPrependListObject(MEMList* list, void* object)
 	{
-		cemu_assert_debug(list != nullptr);
-		cemu_assert_debug(object != nullptr);
-
-		MEMPTR<void> headObject = list->head;
-		if (headObject)
-		{
-			list->numObjects = list->numObjects + 1;
-
-			MEMLink* link = GET_MEM_LINK(object, list->offset);
-			link->prev = nullptr;
-			link->next = headObject;
-
-			MEMLink* headLink = GET_MEM_LINK(headObject.GetPtr(), list->offset);
-			headLink->prev = object;
-
-			list->head = object;
-		}
-		else
-			MEMList_SetSingleObject(list, object);
+		mem_list_prepend(memory_base, (uint8*)list, _guestAddr(object));
 	}
 
 	void MEMRemoveListObject(MEMList* list, void* object)
 	{
-		cemu_assert_debug(list != nullptr);
-		cemu_assert_debug(object != nullptr);
-
-		MEMLink* link = GET_MEM_LINK(object, list->offset);
-
-		MEMPTR<void> prevObject = link->prev;
-		if (prevObject)
-		{
-			MEMLink* prevLink = GET_MEM_LINK(prevObject.GetPtr(), list->offset);
-			prevLink->next = link->next;
-		}
-		else
-			list->head = link->next;
-
-		MEMPTR<void> nextObject = link->next;
-		if (nextObject)
-		{
-			MEMLink* nextLink = GET_MEM_LINK(nextObject.GetPtr(), list->offset);
-			nextLink->prev = prevObject;
-		}
-		else
-			list->tail = prevObject;
-
-		link->prev = nullptr;
-		link->next = nullptr;
-
-		list->numObjects = list->numObjects - 1;
+		mem_list_remove(memory_base, (uint8*)list, _guestAddr(object));
 	}
 
 	void* MEMGetNextListObject(MEMList* list, void* object)
 	{
-		cemu_assert_debug(list != nullptr);
-
-		if (!object)
-			return list->head.GetPtr();
-
-		MEMLink* result = GET_MEM_LINK(object, list->offset);
-		return result->next.GetPtr();
+		return MEMPTR<void>(mem_list_next(memory_base, (const uint8*)list, _guestAddr(object))).GetPtr();
 	}
 
 	void* MEMGetPrevListObject(MEMList* list, void* object)
 	{
-		cemu_assert_debug(list != nullptr);
-
-		if (!object)
-			return list->tail.GetPtr();
-
-		MEMLink* result = GET_MEM_LINK(object, list->offset);
-		return result->prev.GetPtr();
+		return MEMPTR<void>(mem_list_prev(memory_base, (const uint8*)list, _guestAddr(object))).GetPtr();
 	}
 
 	void* MEMGetNthListObject(MEMList* list, uint32 index)
 	{
-		cemu_assert_debug(list != nullptr);
-
-		void* result = MEMGetNextListObject(list, nullptr);
-		for (uint32 i = 0; i != index; ++i)
-		{
-			result = MEMGetNextListObject(list, result);
-		}
-
-		return result;
+		return MEMPTR<void>(mem_list_nth(memory_base, (const uint8*)list, index)).GetPtr();
 	}
 
 	/* Default allocators */
@@ -641,7 +506,7 @@ namespace coreinit
         for (auto& it : sHeapBaseHandle)
             it = nullptr;
 
-        g_heapTableCount = 0;
+        memset(&g_heapTable, 0, sizeof(g_heapTable));
         g_slockInitialized = false;
         g_listsInitialized = false;
         gDefaultHeap = nullptr;

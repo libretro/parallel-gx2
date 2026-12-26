@@ -1015,6 +1015,22 @@ jobs:
           make -C test/os_calendar clean
           SANITIZER=address,undefined ./test/os_calendar/run_tests.sh
 
+      - name: "Guest lists"
+        # MEMList and the heaps' lists and table in C (C89) against the C++
+        # they replace; plain and under ASan + UBSan
+        run: |
+          ./test/guest_list/run_tests.sh
+          make -C test/guest_list clean
+          SANITIZER=address,undefined ./test/guest_list/run_tests.sh
+
+      - name: "IPC buffer pool"
+        # the guest's IPC buffer pool in C (C89) against the C++ it
+        # replaces; plain and under ASan + UBSan
+        run: |
+          ./test/ipc_buf/run_tests.sh
+          make -C test/ipc_buf clean
+          SANITIZER=address,undefined ./test/ipc_buf/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1412,6 +1428,14 @@ jobs:
       - name: "Guest calendar"
         # the C calendar against the C++ it replaces, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/os_calendar/run_tests.sh
+
+      - name: "Guest lists"
+        # the C lists against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/guest_list/run_tests.sh
+
+      - name: "IPC buffer pool"
+        # the C pool against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/ipc_buf/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

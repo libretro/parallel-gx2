@@ -34,7 +34,7 @@ namespace coreinit
 		// full size is 0x6C
 	};
 
-	static_assert(sizeof(IPCBufPool_t) == 0x6C);
+	static_assert(sizeof(IPCBufPool_t) == 0x6C); // laid out by ipc_buf.c
 
 	uint8* IPCBufPoolAllocate(IPCBufPool_t* ipcBufPool, uint32 size);
 	IPCBufPool_t* IPCBufPoolCreate(uint8* bufferArea, uint32 bufferSize, uint32 entrySize, uint32be* entryCountOutput, uint32 uknR7);
