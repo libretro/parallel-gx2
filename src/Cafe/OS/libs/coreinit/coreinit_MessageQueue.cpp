@@ -1,5 +1,8 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MessageQueue.h"
+#include "Cafe/OS/libs/coreinit/msg_queue.h"
+
+// the ring in msg_queue.c; its waits here, under the scheduler's lock
 
 namespace coreinit
 {
@@ -9,15 +12,16 @@ namespace coreinit
 	SysAllocator<OSMessageQueue> g_systemMessageQueue;
 	SysAllocator<OSMessage, 16> _systemMessageQueueArray;
 
+	static_assert(sizeof(OSMessageQueue) == MSGQ_SIZE && sizeof(OSMessage) == MSGQ_MESSAGE);
+
+	static uint32 _guestAddr(const void* p)
+	{
+		return MEMPTR<void>((void*)p).GetMPTR();
+	}
+
 	void OSInitMessageQueueEx(OSMessageQueue* msgQueue, OSMessage* msgArray, uint32 msgCount, void* userData)
 	{
-		msgQueue->magic = 'mSgQ';
-		msgQueue->userData = userData;
-		msgQueue->msgArray = msgArray;
-		msgQueue->msgCount = msgCount;
-		msgQueue->firstIndex = 0;
-		msgQueue->usedCount = 0;
-		msgQueue->ukn08 = 0;
+		msgq_init((uint8*)msgQueue, _guestAddr(msgArray), msgCount, _guestAddr(userData));
 		OSInitThreadQueueEx(&msgQueue->threadQueueReceive, msgQueue);
 		OSInitThreadQueueEx(&msgQueue->threadQueueSend, msgQueue);
 	}
@@ -33,85 +37,46 @@ namespace coreinit
 		if(isSystemMessageQueue)
 			UpdateSystemMessageQueue();
 		__OSLockScheduler(msgQueue);
-		while (msgQueue->usedCount == (uint32be)0)
+		while (msgq_empty((const uint8*)msgQueue))
 		{
-			if ((flags & OS_MESSAGE_BLOCK))
-			{
-				msgQueue->threadQueueReceive.queueAndWait(OSGetCurrentThread());
-			}
-			else
+			if (!(flags & OS_MESSAGE_BLOCK))
 			{
 				__OSUnlockScheduler(msgQueue);
 				return false;
 			}
+			msgQueue->threadQueueReceive.queueAndWait(OSGetCurrentThread());
 		}
-		// copy message
-		sint32 messageIndex = msgQueue->firstIndex;
-		OSMessage* readMsg = &(msgQueue->msgArray[messageIndex]);
-		memcpy(msg, readMsg, sizeof(OSMessage));
-		msgQueue->firstIndex = ((uint32)msgQueue->firstIndex + 1) % (uint32)(msgQueue->msgCount);
-		msgQueue->usedCount = (uint32)msgQueue->usedCount - 1;
+		const bool taken = msgq_take(memory_base, (uint8*)msgQueue, (uint8*)msg);
 		// wake up any thread waiting to add a message
-		if (!msgQueue->threadQueueSend.isEmpty())
+		if (taken && !msgQueue->threadQueueSend.isEmpty())
 			msgQueue->threadQueueSend.wakeupSingleThreadWaitQueue(true);
 		__OSUnlockScheduler(msgQueue);
-		if(isSystemMessageQueue)
+		if (taken && isSystemMessageQueue)
 			HandleReceivedSystemMessage(msg);
-		return true;
+		return taken;
 	}
 
 	bool OSPeekMessage(OSMessageQueue* msgQueue, OSMessage* msg)
 	{
 		__OSLockScheduler(msgQueue);
-		if ((msgQueue->usedCount == (uint32be)0))
-		{
-			__OSUnlockScheduler(msgQueue);
-			return false;
-		}
-		// copy message
-		sint32 messageIndex = msgQueue->firstIndex;
-		if (msg)
-		{
-			OSMessage* readMsg = &(msgQueue->msgArray[messageIndex]);
-			memcpy(msg, readMsg, sizeof(OSMessage));
-		}
+		const bool r = msgq_peek(memory_base, (const uint8*)msgQueue, (uint8*)msg);
 		__OSUnlockScheduler(msgQueue);
-		return true;
+		return r;
 	}
 
 	sint32 OSSendMessage(OSMessageQueue* msgQueue, OSMessage* msg, uint32 flags)
 	{
 		__OSLockScheduler();
-		while (msgQueue->usedCount >= msgQueue->msgCount)
+		while (msgq_full((const uint8*)msgQueue))
 		{
-			if ((flags & OS_MESSAGE_BLOCK))
-			{
-				msgQueue->threadQueueSend.queueAndWait(OSGetCurrentThread());																  
-			}
-			else
+			if (!(flags & OS_MESSAGE_BLOCK))
 			{
 				__OSUnlockScheduler();
 				return 0;
 			}
+			msgQueue->threadQueueSend.queueAndWait(OSGetCurrentThread());
 		}
-		// add message
-		if ((flags & OS_MESSAGE_HIGH_PRIORITY))
-		{
-			// decrease firstIndex
-			sint32 newFirstIndex = (sint32)((sint32)msgQueue->firstIndex + (sint32)msgQueue->msgCount - 1) % (sint32)msgQueue->msgCount;
-			msgQueue->firstIndex = newFirstIndex;
-			// insert message at new first index
-			msgQueue->usedCount = (uint32)msgQueue->usedCount + 1;
-			OSMessage* newMsg = &(msgQueue->msgArray[newFirstIndex]);
-			memcpy(newMsg, msg, sizeof(OSMessage));
-		}
-		else
-		{
-			sint32 messageIndex = (uint32)(msgQueue->firstIndex + msgQueue->usedCount) % (uint32)msgQueue->msgCount;
-			msgQueue->usedCount = (uint32)msgQueue->usedCount + 1;
-			OSMessage* newMsg = &(msgQueue->msgArray[messageIndex]);
-			memcpy(newMsg, msg, sizeof(OSMessage));
-		}
+		msgq_put(memory_base, (uint8*)msgQueue, (const uint8*)msg, (flags & OS_MESSAGE_HIGH_PRIORITY) != 0);
 		// wake up any thread waiting to read a message
 		if (!msgQueue->threadQueueReceive.isEmpty())
 			msgQueue->threadQueueReceive.wakeupSingleThreadWaitQueue(true);

@@ -128,6 +128,8 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_heap.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/guest_list.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/ipc_buf.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/locked_cache.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/msg_queue.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/coreinit/os_calendar.c \
 	$(CORE_DIR)/src/util/helpers/obj_pool.c \
 	$(CORE_DIR)/src/util/IniParser/ini_file.c \

@@ -1031,6 +1031,22 @@ jobs:
           make -C test/ipc_buf clean
           SANITIZER=address,undefined ./test/ipc_buf/run_tests.sh
 
+      - name: "Locked cache"
+        # a core's locked cache in C (C89) against the C++ it replaces;
+        # plain and under ASan + UBSan
+        run: |
+          ./test/locked_cache/run_tests.sh
+          make -C test/locked_cache clean
+          SANITIZER=address,undefined ./test/locked_cache/run_tests.sh
+
+      - name: "Message queue"
+        # the ring of the guest's message queue in C (C89) against the C++
+        # it replaces; plain and under ASan + UBSan
+        run: |
+          ./test/msg_queue/run_tests.sh
+          make -C test/msg_queue clean
+          SANITIZER=address,undefined ./test/msg_queue/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1436,6 +1452,14 @@ jobs:
       - name: "IPC buffer pool"
         # the C pool against the C++ it replaces, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/ipc_buf/run_tests.sh
+
+      - name: "Locked cache"
+        # the C locked cache against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/locked_cache/run_tests.sh
+
+      - name: "Message queue"
+        # the C ring against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/msg_queue/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

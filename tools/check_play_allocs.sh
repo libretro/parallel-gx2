@@ -1012,6 +1012,7 @@ src/Cafe/OS/libs/coreinit/coreinit_LockedCache.cpp coreinitExport_LCLoadDMABlock
 src/Cafe/OS/libs/coreinit/coreinit_LockedCache.cpp coreinitExport_LCStoreDMABlocks
 src/Cafe/OS/libs/coreinit/coreinit_LockedCache.cpp coreinitExport_LCWaitDMAQueue
 src/Cafe/OS/libs/coreinit/coreinit_LockedCache.cpp InitializeLC
+src/Cafe/OS/libs/coreinit/coreinit_LockedCache.cpp _lc
 src/Cafe/OS/libs/coreinit/coreinit_MCP.cpp MCP_Open
 src/Cafe/OS/libs/coreinit/coreinit_MCP.cpp MCP_Close
 src/Cafe/OS/libs/coreinit/coreinit_MCP.cpp coreinitExport_MCP_Open
@@ -3359,6 +3360,7 @@ src/Cafe/OS/libs/coreinit/coreinit_MessageQueue.cpp OSInitMessageQueue
 src/Cafe/OS/libs/coreinit/coreinit_MessageQueue.cpp OSReceiveMessage
 src/Cafe/OS/libs/coreinit/coreinit_MessageQueue.cpp OSPeekMessage
 src/Cafe/OS/libs/coreinit/coreinit_MessageQueue.cpp OSSendMessage
+src/Cafe/OS/libs/coreinit/coreinit_MessageQueue.cpp _guestAddr
 src/Cafe/OS/libs/coreinit/coreinit_MessageQueue.cpp OSGetSystemMessageQueue
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp OSReport
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp OSVReport
