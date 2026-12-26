@@ -1,5 +1,6 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
+#include "Cafe/OS/libs/coreinit/guest_queue.h"
 
 namespace coreinit
 {
@@ -40,90 +41,40 @@ namespace coreinit
 		// todo - if waking up a thread on the same core with higher priority, reschedule
 	}
 
+	static_assert(offsetof(OSThread_t, effectivePriority) == GQ_THREAD_PRIORITY);
+
+	// the queue's links in guest_queue.c: adding a thread at either end of
+	// it or removing one not in it changes nothing
+	static uint32 _guestAddr(const void* p)
+	{
+		return memory_getVirtualOffsetFromPointer((void*)p);
+	}
+
 	void OSThreadQueueInternal::addThread(OSThread_t* thread, OSThreadLink* threadLink)
 	{
 		cemu_assert_debug(__OSHasSchedulerLock());
-		size_t linkOffset = getLinkOffset(thread, threadLink);
-		// insert after tail
-		if (tail.IsNull())
-		{
-			threadLink->next = nullptr;
-			threadLink->prev = nullptr;
-			head = thread;
-			tail = thread;
-		}
-		else
-		{
-			threadLink->next = nullptr;
-			threadLink->prev = tail;
-			_getThreadLink(tail.GetPtr(), linkOffset)->next = thread;
-			tail = thread;
-		}
-		_debugCheckChain(thread, threadLink);
+		const bool added = gq_add(memory_base, _guestAddr(this), _guestAddr(thread), (uint32)getLinkOffset(thread, threadLink));
+		cemu_assert_debug(added);
 	}
 
 	void OSThreadQueueInternal::addThreadByPriority(OSThread_t* thread, OSThreadLink* threadLink)
 	{
-		cemu_assert_debug(tail.IsNull() == head.IsNull()); // either must be set or none at all
 		cemu_assert_debug(__OSHasSchedulerLock());
-		size_t linkOffset = getLinkOffset(thread, threadLink);
-		if (tail.IsNull())
-		{
-			threadLink->next = nullptr;
-			threadLink->prev = nullptr;
-			head = thread;
-			tail = thread;
-		}
-		else
-		{
-			// insert towards tail based on priority
-			OSThread_t* threadItr = tail.GetPtr();
-			while (threadItr && threadItr->effectivePriority > thread->effectivePriority)
-				threadItr = _getThreadLink(threadItr, linkOffset)->prev.GetPtr();
-			if (threadItr == nullptr)
-			{
-				// insert in front
-				threadLink->next = head;
-				threadLink->prev = nullptr;
-				_getThreadLink(head.GetPtr(), linkOffset)->prev = thread;
-				head = thread;
-			}
-			else
-			{
-				threadLink->prev = threadItr;
-				threadLink->next = _getThreadLink(threadItr, linkOffset)->next;
-				if (_getThreadLink(threadItr, linkOffset)->next)
-				{
-					OSThread_t* threadAfterItr = _getThreadLink(threadItr, linkOffset)->next.GetPtr();
-					_getThreadLink(threadAfterItr, linkOffset)->prev = thread;
-					_getThreadLink(threadItr, linkOffset)->next = thread;
-				}
-				else
-				{
-					tail = thread;
-					_getThreadLink(threadItr, linkOffset)->next = thread;
-				}
-			}
-		}
-		_debugCheckChain(thread, threadLink);
+		const bool added = gq_add_by_priority(memory_base, _guestAddr(this), _guestAddr(thread), (uint32)getLinkOffset(thread, threadLink), GQ_THREAD_PRIORITY);
+		cemu_assert_debug(added);
 	}
 
 	void OSThreadQueueInternal::removeThread(OSThread_t* thread, OSThreadLink* threadLink)
 	{
 		cemu_assert_debug(__OSHasSchedulerLock());
-		size_t linkOffset = getLinkOffset(thread, threadLink);
-		_debugCheckChain(thread, threadLink);
-		if (threadLink->prev)
-			_getThreadLink(threadLink->prev.GetPtr(), linkOffset)->next = threadLink->next;
-		else
-			head = threadLink->next;
-		if (threadLink->next)
-			_getThreadLink(threadLink->next.GetPtr(), linkOffset)->prev = threadLink->prev;
-		else
-			tail = threadLink->prev;
+		const bool removed = gq_remove(memory_base, _guestAddr(this), _guestAddr(thread), (uint32)getLinkOffset(thread, threadLink));
+		cemu_assert_debug(removed);
+	}
 
-		threadLink->next = nullptr;
-		threadLink->prev = nullptr;
+	OSThread_t* OSThreadQueueInternal::takeFirstFromQueue(size_t linkOffset)
+	{
+		cemu_assert_debug(__OSHasSchedulerLock());
+		return MEMPTR<OSThread_t>(gq_take_first(memory_base, _guestAddr(this), (uint32)linkOffset)).GetPtr();
 	}
 
 	// counterpart for queueAndWait

@@ -1141,6 +1141,22 @@ jobs:
           make -C test/guest_mem clean
           SANITIZER=address,undefined ./test/guest_mem/run_tests.sh
 
+      - name: "Thread queues"
+        # coreinit's thread queues in C (C89) against the C++ they replace;
+        # plain and under ASan + UBSan
+        run: |
+          ./test/guest_queue/run_tests.sh
+          make -C test/guest_queue clean
+          SANITIZER=address,undefined ./test/guest_queue/run_tests.sh
+
+      - name: "System info"
+        # OSGetSystemInfo's record in C (C89) against the C++ it replaces;
+        # plain and under ASan + UBSan
+        run: |
+          ./test/os_sysinfo/run_tests.sh
+          make -C test/os_sysinfo clean
+          SANITIZER=address,undefined ./test/os_sysinfo/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1598,6 +1614,14 @@ jobs:
       - name: "Guest memory calls"
         # the C memory calls against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/guest_mem/run_tests.sh
+
+      - name: "Thread queues"
+        # the C queues against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/guest_queue/run_tests.sh
+
+      - name: "System info"
+        # the C record against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/os_sysinfo/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

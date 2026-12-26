@@ -1129,6 +1129,7 @@ src/Cafe/OS/libs/coreinit/coreinit_Thread.cpp SetThreadAffinityToCore
 src/Cafe/OS/libs/coreinit/coreinit_Thread.cpp coreinitExport_OSExitThreadDepr
 src/Cafe/OS/libs/coreinit/coreinit_Thread.cpp _OSSleepTicks_alarmHandler
 src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp OSThreadQueueInternal::queueAndWait
+src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp _guestAddr
 src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp OSThreadQueueInternal::queueOnly
 src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp OSThreadQueueInternal::cancelWait
 src/Cafe/OS/libs/coreinit/coreinit_ThreadQueue.cpp OSThreadQueueInternal::addThread
