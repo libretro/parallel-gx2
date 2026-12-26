@@ -78,9 +78,9 @@ namespace coreinit
 		/* +0x00 */ uint32be state;
 		/* +0x04 */ uint32be funcResult;
 		/* +0x08 */ uint32be coreIndex;
-		/* +0x0C */ sint64be runtime;
+		/* +0x10 */ sint64be runtime; // aligned to 8, as the console has it
 	};
-	static_assert(sizeof(MPTaskQInfo) == 0x14);
+	static_assert(sizeof(MPTaskInfo) == 0x18);
 
 	void MPInitTask(MPTask* task, void* func, void* data, uint32 size);
 	bool MPTermTask(MPTask* task);

@@ -1088,6 +1088,8 @@ src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp MPDequeTask
 src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp MPDequeTasks
 src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp MPResetTaskQ
 src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp InitializeMP
+src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp _guestAddr
+src/Cafe/OS/libs/coreinit/coreinit_MPQueue.cpp _MPRunTaskFunction
 src/Cafe/OS/libs/coreinit/coreinit_Memory.cpp InitializeMemory
 src/Cafe/OS/libs/coreinit/coreinit_MemoryMapping.cpp _OSAllocVirtAddr
 src/Cafe/OS/libs/coreinit/coreinit_MemoryMapping.cpp _OSFreeVirtAddr
