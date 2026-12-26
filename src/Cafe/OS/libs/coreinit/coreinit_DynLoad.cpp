@@ -6,6 +6,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_MEM.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Scheduler.h"
+#include "Cafe/OS/libs/coreinit/os_dynload.h"
 
 namespace coreinit
 {
@@ -55,17 +56,56 @@ namespace coreinit
 		_osDynLoadTLSFuncFree = freeFunc;
 	}
 
+	// either out pointer may be null
 	uint32 OSDynLoad_GetAllocator(betype<MPTR>* funcAlloc, betype<MPTR>* funcFree)
 	{
-		*funcAlloc = _osDynLoadFuncAlloc;
-		*funcFree = _osDynLoadFuncFree;
+		if (funcAlloc)
+			*funcAlloc = _osDynLoadFuncAlloc;
+		if (funcFree)
+			*funcFree = _osDynLoadFuncFree;
 		return 0;
 	}
 
 	void OSDynLoad_GetTLSAllocator(betype<MPTR>* funcAlloc, betype<MPTR>* funcFree)
 	{
-		*funcAlloc = _osDynLoadTLSFuncAlloc;
-		*funcFree = _osDynLoadTLSFuncFree;
+		if (funcAlloc)
+			*funcAlloc = _osDynLoadTLSFuncAlloc;
+		if (funcFree)
+			*funcFree = _osDynLoadTLSFuncFree;
+	}
+
+	static_assert(sizeof(OSDynLoad_NotifyData) == OS_DYNLOAD_INFO_SIZE);
+
+	// the record of a module, in os_dynload.c
+	static void _moduleInfo(OSDynLoad_NotifyData* out, RPLModule* module)
+	{
+		os_dynload_info((uint8*)out, module->ppcName.GetMPTR(),
+			module->regionMappingBase_text.GetMPTR(), module->regionOrigAddr_text, module->regionSize_text,
+			module->regionMappingBase_data, module->regionOrigAddr_data, module->regionSize_data);
+	}
+
+	// the module's record to each notify callback, from the title's
+	// allocator: none from it and the callbacks are not told. The module is
+	// found again for each, as a callback may unload it; by its name, or
+	// by its handle with none
+	static void _notify(const char* name, uint32be* moduleHandle, uint32 moduleHandleValue, sint32 reason)
+	{
+		for (sint32 i = 0; i < s_notifyCallbackCount; i++)
+		{
+			const NotifyCallbackEntry cb = s_notifyCallbacks[i];
+			RPLModule* module = RPLLoader_GetModuleByName(name ? std::string_view(name) : RPLLoader_GetModuleNameByHandle(moduleHandleValue));
+			if (!module)
+				break;
+			MEMPTR<OSDynLoad_NotifyData> notifyData = (OSDynLoad_NotifyData*)OSDynLoad_AllocatorAlloc(sizeof(OSDynLoad_NotifyData), 4);
+			if (!notifyData)
+				break;
+			_moduleInfo(notifyData.GetPtr(), module);
+			if (moduleHandle)
+				PPCCoreCallback(cb.callback, moduleHandle, cb.userContext.GetMPTR(), reason, notifyData.GetMPTR());
+			else
+				PPCCoreCallback(cb.callback, moduleHandleValue, cb.userContext.GetMPTR(), reason, notifyData.GetMPTR());
+			OSDynLoad_AllocatorFree(notifyData);
+		}
 	}
 
 	void* OSDynLoad_AllocatorAlloc(sint32 size, sint32 alignment)
@@ -92,30 +132,13 @@ namespace coreinit
 
 	uint32 OSDynLoad_AcquireInternal(const char* libName, uint32be* moduleHandleOut, bool checkOnly)
 	{
+		if (!libName || !moduleHandleOut)
+			return 0xFFFCFFE9; // module not found
 		DynLoadLock lock;
-		// truncate path
-		sint32 fileNameStartIndex = 0;
-		sint32 tempLen = (sint32)strlen(libName);
-		for (sint32 i = tempLen - 1; i >= 0; i--)
-		{
-			if (libName[i] == '/')
-			{
-				fileNameStartIndex = i + 1;
-				break;
-			}
-		}
-		// truncate file extension
+		// the module's name, without its path or extension (cut to the
+		// buffer, where a long one was copied past it)
 		char tempLibName[512];
-		strcpy(tempLibName, libName + fileNameStartIndex);
-		tempLen = (sint32)strlen(tempLibName);
-		for (sint32 i = tempLen - 1; i >= 0; i--)
-		{
-			if (tempLibName[i] == '.')
-			{
-				tempLibName[i] = '\0';
-				break;
-			}
-		}
+		os_module_name(libName, tempLibName, sizeof(tempLibName));
 		// search for loaded modules with matching name
 		uint32 rplHandle = RPLLoader_GetHandleByModuleName(libName);
 		if (rplHandle == RPL_INVALID_HANDLE && !RPLLoader_HasDependency(libName))
@@ -141,34 +164,7 @@ namespace coreinit
 			return 0xFFFCFFE9; // module not found
 		}
 
-		for (sint32 i = 0; i < s_notifyCallbackCount; i++)
-		{
-			const NotifyCallbackEntry cb = s_notifyCallbacks[i];
-			MEMPTR<OSDynLoad_NotifyData> notifyData;
-			notifyData = (OSDynLoad_NotifyData*)OSDynLoad_AllocatorAlloc(sizeof(OSDynLoad_NotifyData), 4);
-			RPLModule* module = RPLLoader_GetModuleByName(tempLibName);
-
-			if (!module) 
-				break;
-
-			notifyData->name = module->ppcName.GetMPTR();
-
-			notifyData->textAddr = module->regionMappingBase_text.GetBEValue();
-			notifyData->textOffset = module->regionMappingBase_text.GetMPTR() - module->regionOrigAddr_text;
-			notifyData->textSize = module->regionSize_text;
-
-			notifyData->dataAddr = module->regionMappingBase_data;
-			notifyData->dataOffset = module->regionMappingBase_data - module->regionOrigAddr_data;
-			notifyData->dataSize = module->regionSize_data;
-
-			notifyData->readAddr = module->regionMappingBase_data;
-			notifyData->readOffset = module->regionMappingBase_data - module->regionOrigAddr_data;
-			notifyData->readSize = module->regionSize_data;
-
-			PPCCoreCallback(cb.callback, moduleHandleOut, cb.userContext.GetMPTR(), 1, notifyData.GetMPTR());
-			OSDynLoad_AllocatorFree(notifyData);
-
-		}
+		_notify(tempLibName, moduleHandleOut, 0, 1);
 		return 0;
 	}
 
@@ -183,34 +179,7 @@ namespace coreinit
 			return;
 		DynLoadLock lock;
 
-		for (sint32 i = 0; i < s_notifyCallbackCount; i++)
-		{
-			const NotifyCallbackEntry cb = s_notifyCallbacks[i];
-			MEMPTR<OSDynLoad_NotifyData> notifyData;
-			notifyData = (OSDynLoad_NotifyData*)OSDynLoad_AllocatorAlloc(sizeof(OSDynLoad_NotifyData), 4);
-			RPLModule* module = RPLLoader_GetModuleByName(RPLLoader_GetModuleNameByHandle(moduleHandle));
-
-			if (!module) 
-				break;
-
-			notifyData->name = module->ppcName.GetMPTR();
-
-			notifyData->textAddr = module->regionMappingBase_text.GetBEValue();
-			notifyData->textOffset = module->regionMappingBase_text.GetMPTR() - module->regionOrigAddr_text;
-			notifyData->textSize = module->regionSize_text;
-
-			notifyData->dataAddr = module->regionMappingBase_data;
-			notifyData->dataOffset = module->regionMappingBase_data - module->regionOrigAddr_data;
-			notifyData->dataSize = module->regionSize_data;
-
-			notifyData->readAddr = module->regionMappingBase_data;
-			notifyData->readOffset = module->regionMappingBase_data - module->regionOrigAddr_data;
-			notifyData->readSize = module->regionSize_data;
-
-			PPCCoreCallback(cb.callback, moduleHandle, cb.userContext.GetMPTR(), 2, notifyData.GetMPTR());
-			OSDynLoad_AllocatorFree(notifyData);
-
-		}
+		_notify(nullptr, nullptr, moduleHandle, 2);
 
 		RPLLoader_RemoveDependency(moduleHandle);
 		RPLLoader_UpdateDependencies();
@@ -272,9 +241,13 @@ namespace coreinit
 	{
 		if (count == 0)
 			return 1;
+		if (!outInfos)
+			return 0;
 		DynLoadLock lock;
 		auto modules = RPLLoader_GetModuleList();
-		for (uint32 i = first; i < first + count; i++)
+		// first + count past 32 bits: as far as they go
+		const uint32 end = (uint64)first + count > 0xFFFFFFFFull ? 0xFFFFFFFFu : first + count;
+		for (uint32 i = first; i < end; i++)
 		{
 			auto& outEntry = outInfos[i - first];
 			if (i >= modules.size())
@@ -282,19 +255,7 @@ namespace coreinit
 				memset(&outEntry, 0, sizeof(OSDynLoad_NotifyData));
 				continue;
 			}
-			outEntry.name = modules[i]->ppcName.GetMPTR();
-
-			outEntry.textAddr = modules[i]->regionMappingBase_text.GetBEValue();
-			outEntry.textOffset = modules[i]->regionMappingBase_text.GetMPTR() - modules[i]->regionOrigAddr_text;
-			outEntry.textSize = modules[i]->regionSize_text;
-
-			outEntry.dataAddr = modules[i]->regionMappingBase_data;
-			outEntry.dataOffset = modules[i]->regionMappingBase_data - modules[i]->regionOrigAddr_data;
-			outEntry.dataSize = modules[i]->regionSize_data;
-
-			outEntry.readAddr = modules[i]->regionMappingBase_data;
-			outEntry.readOffset = modules[i]->regionMappingBase_data - modules[i]->regionOrigAddr_data;
-			outEntry.readSize = modules[i]->regionSize_data;
+			_moduleInfo(&outEntry, modules[i]);
 		}
 
 		return 1;

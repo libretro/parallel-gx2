@@ -1157,6 +1157,22 @@ jobs:
           make -C test/os_sysinfo clean
           SANITIZER=address,undefined ./test/os_sysinfo/run_tests.sh
 
+      - name: "Title arguments"
+        # the title's arguments in C (C89) against the C++ they replace,
+        # and those past argv or its storage; plain and under ASan + UBSan
+        run: |
+          ./test/os_args/run_tests.sh
+          make -C test/os_args clean
+          SANITIZER=address,undefined ./test/os_args/run_tests.sh
+
+      - name: "OSDynLoad names and records"
+        # OSDynLoad's module names and records in C (C89) against the C++
+        # they replace; plain and under ASan + UBSan
+        run: |
+          ./test/os_dynload/run_tests.sh
+          make -C test/os_dynload clean
+          SANITIZER=address,undefined ./test/os_dynload/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1622,6 +1638,14 @@ jobs:
       - name: "System info"
         # the C record against the C++ it replaces, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/os_sysinfo/run_tests.sh
+
+      - name: "Title arguments"
+        # the C arguments against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/os_args/run_tests.sh
+
+      - name: "OSDynLoad names and records"
+        # the C names and records against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/os_dynload/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

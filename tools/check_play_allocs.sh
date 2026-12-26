@@ -873,6 +873,8 @@ src/Cafe/OS/libs/coreinit/coreinit_Coroutine.cpp coreinitExport_OSSwitchCoroutin
 src/Cafe/OS/libs/coreinit/coreinit_Coroutine.cpp coreinitExport_OSSwitchFiberEx
 src/Cafe/OS/libs/coreinit/coreinit_Coroutine.cpp InitializeCoroutine
 src/Cafe/OS/libs/coreinit/coreinit_DynLoad.cpp InitializeDynLoad
+src/Cafe/OS/libs/coreinit/coreinit_DynLoad.cpp _moduleInfo
+src/Cafe/OS/libs/coreinit/coreinit_DynLoad.cpp _notify
 src/Cafe/OS/libs/coreinit/coreinit_FG.cpp GetFGMemByArea
 src/Cafe/OS/libs/coreinit/coreinit_FG.cpp coreinitExport_OSGetForegroundBucket
 src/Cafe/OS/libs/coreinit/coreinit_FG.cpp InitForegroundBucket
@@ -995,8 +997,6 @@ src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp IPCBufPoolAllocate
 src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp IPCBufPoolFree
 src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp InitializeIPCBuf
 src/Cafe/OS/libs/coreinit/coreinit_IPCBuf.cpp _guestAddr
-src/Cafe/OS/libs/coreinit/coreinit_Init.cpp _AddArg
-src/Cafe/OS/libs/coreinit/coreinit_Init.cpp _GetArgLength
 src/Cafe/OS/libs/coreinit/coreinit_Init.cpp InitCafeHeaps
 src/Cafe/OS/libs/coreinit/coreinit_Init.cpp CoreInitEntry
 src/Cafe/OS/libs/coreinit/coreinit_LockedCache.cpp coreinitExport_LCGetMaxSize

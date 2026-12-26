@@ -1,0 +1,3 @@
+dynload_test
+*.exe
+obj/

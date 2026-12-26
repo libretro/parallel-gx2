@@ -12,6 +12,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_FG.h"
 #include "Cafe/CafeSystem.h"
 #include "Cafe/GraphicPack/GraphicPack2.h"
+#include "Cafe/OS/libs/coreinit/os_args.h"
 
 extern MPTR _entryPoint;
 extern RPLModule* applicationRPX;
@@ -22,6 +23,9 @@ typedef struct
 	uint32be argc;
 	char argStorage[0x1000];
 }coreinitInit_t;
+
+static_assert(sizeof(coreinitInit_t) == OS_ARGS_SIZE);
+static_assert(offsetof(coreinitInit_t, argc) == OS_ARGS_ARGC && offsetof(coreinitInit_t, argStorage) == OS_ARGS_STORAGE);
 
 coreinitInit_t* _coreinitInfo = nullptr;
 
@@ -36,34 +40,6 @@ void OSFreeToSystem(MPTR mem)
 }
 
 extern std::string _pathToExecutable;
-sint32 argStorageIndex;
-
-void _AddArg(const char* arg, sint32 len)
-{
-	uint32 argc = _coreinitInfo->argc;
-
-	char* argStorageStr = _coreinitInfo->argStorage + argStorageIndex;
-	memcpy(argStorageStr, arg, len);
-	argStorageStr[len] = '\0';
-	argStorageIndex += (sint32)strlen(arg) + 1;
-
-	_coreinitInfo->argv[argc] = _swapEndianU32(memory_getVirtualOffsetFromPointer(argStorageStr));
-	_coreinitInfo->argc = argc+1;
-}
-
-sint32 _GetArgLength(const char* arg)
-{
-	sint32 c = 0;
-	while (*arg)
-	{
-		if (*arg == ' ')
-			break; // end at whitespace
-		cemu_assert_debug(*arg != '\"' && *arg != '\''); // todo
-		arg++;
-		c++;
-	}
-	return c;
-}
 
 static std::string GetLaunchArgs()
 {
@@ -85,63 +61,12 @@ static std::string GetLaunchArgs()
 
 void CafeInit()
 {
-	// extract executable filename
-	sint32 rpxPathStart = (sint32)_pathToExecutable.size() - 1;
-	if (rpxPathStart > 0)
-	{
-		while (rpxPathStart > 0 && _pathToExecutable[rpxPathStart-1] != '/')
-			rpxPathStart--;
-	}
-	else
-	{
-		rpxPathStart = 0;
-	}
-	
-	std::string_view rpxFileName(_pathToExecutable.data() + rpxPathStart, _pathToExecutable.size() - rpxPathStart);
-
-	argStorageIndex = 0;
-	_coreinitInfo->argc = 0;
-	_AddArg(rpxFileName.data(), rpxFileName.size());
-	strcpy((char*)_coreinitInfo->argStorage, std::string(rpxFileName).c_str());
-
 	std::string _argStr = GetLaunchArgs();
 	CafeSystem::UnsetOverrideArgs(); // make sure next launch doesn't accidentally use the same arguments
-	const char* argString = _argStr.c_str();
-	// attach parameters from arg string
-	if (argString && argString[0] != '\0')
-	{
-		const char* t = strstr(argString, ".rpx");
-		if (t)
-		{
-			t += 4;
-			while (*t)
-			{
-				// skip all whitespace
-				while (*t)
-				{
-					if (*t == ' ')
-					{
-						t++;
-					}
-					else
-						break;
-				}
-				// get length of arg
-				sint32 argLength = _GetArgLength(t);
-				if (argLength > 0)
-				{
-					// add arg
-					_AddArg(t, argLength);
-					// next
-					t += argLength;
-				}
-			}
-		}
-		else
-		{
-			cemuLog_logDebug(LogType::Force, "Unable to find end of rpx file name in arg string");
-		}
-	}
+	// the file name and the arguments in os_args.c: those past argv's 32
+	// or its 4 KiB are left out, where they were written past the block
+	if (!os_args_build((uint8*)_coreinitInfo, memory_getVirtualOffsetFromPointer(_coreinitInfo), _pathToExecutable.c_str(), _argStr.c_str()))
+		cemuLog_log(LogType::Force, "The title's arguments do not all fit: those past 32 or 4 KiB are left out");
 	// setup UGQR
 	PPCInterpreter_t* hCPU = PPCInterpreter_getCurrentInstance();
 	hCPU->spr.UGQR[0 + 2] = 0x00040004;
