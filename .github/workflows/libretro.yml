@@ -1099,6 +1099,31 @@ jobs:
           make -C test/guest_spinlock clean
           SANITIZER=thread ./test/guest_spinlock/run_tests.sh
 
+      - name: "Guest printf"
+        # the guest's printf, va_list and console lines in C (C89) against
+        # the C++ they replace, and formats, strings and va_lists running to
+        # the end of a 4 GiB guest space; plain and under ASan + UBSan
+        run: |
+          ./test/guest_printf/run_tests.sh
+          make -C test/guest_printf clean
+          SANITIZER=address,undefined ./test/guest_printf/run_tests.sh
+
+      - name: "Guest coroutines"
+        # the guest's coroutine save, load and init in C (C89) against the
+        # C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/os_coroutine/run_tests.sh
+          make -C test/os_coroutine clean
+          SANITIZER=address,undefined ./test/os_coroutine/run_tests.sh
+
+      - name: "Register interfaces"
+        # coreinit's register interfaces' addresses in C (C89) against the
+        # C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/hw_regs/run_tests.sh
+          make -C test/hw_regs clean
+          SANITIZER=address,undefined ./test/hw_regs/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1536,6 +1561,18 @@ jobs:
       - name: "Guest spinlock"
         # the C spinlock and threads on it, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/guest_spinlock/run_tests.sh
+
+      - name: "Guest printf"
+        # the C printf against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/guest_printf/run_tests.sh
+
+      - name: "Guest coroutines"
+        # the C coroutines against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/os_coroutine/run_tests.sh
+
+      - name: "Register interfaces"
+        # the C addresses against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/hw_regs/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

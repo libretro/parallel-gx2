@@ -4,59 +4,40 @@
 #include "Cafe/HW/Espresso/Interpreter/PPCInterpreterInternal.h"
 #include "Cafe/HW/MMU/MMU.h"
 #include "Cafe/OS/RPL/rpl.h"
+#include "Cafe/OS/libs/coreinit/os_coroutine.h"
 
 namespace coreinit
 {
-	static_assert(sizeof(OSCoroutine) == 0x180);
-
 	static uint32 s_PPCAddrOSSwitchCoroutineAfterOSLoadCoroutine = 0;
 
+	static_assert(sizeof(OSCoroutine) == OS_COROUTINE_SIZE);
+	static_assert(sizeof(FPR_t) == 16 && offsetof(FPR_t, fp0int) == 0 && offsetof(FPR_t, fp1int) == 8);
+
+	static uint64* _fprPairs(PPCInterpreter_t* hCPU)
+	{
+		return &hCPU->fpr[0].fp0int;
+	}
+
+	// a coroutine at 0 or past the guest's memory is not written
 	void coreinitExport_OSInitCoroutine(PPCInterpreter_t* hCPU)
 	{
-		OSCoroutine* coroutine = (OSCoroutine*)memory_getPointerFromVirtualOffset(hCPU->gpr[3]);
-		coroutine->lr = _swapEndianU32(hCPU->gpr[4]);
-		coroutine->r1 = _swapEndianU32(hCPU->gpr[5]);
+		if (!os_coroutine_init(memory_base, hCPU->gpr[3], hCPU->gpr[4], hCPU->gpr[5]))
+			cemuLog_logOnce(LogType::APIErrors, "OSInitCoroutine: coroutine 0x{:08x} is not in guest memory", hCPU->gpr[3]);
 		osLib_returnFromFunction(hCPU, 0);
 	}
 
-	void coreinitCoroutine_OSSaveCoroutine(OSCoroutine* coroutine, PPCInterpreter_t* hCPU)
+	void coreinitCoroutine_OSSaveCoroutine(MPTR coroutine, PPCInterpreter_t* hCPU)
 	{
-		coroutine->lr = _swapEndianU32(hCPU->spr.LR);
-		coroutine->cr = _swapEndianU32(ppc_getCR(hCPU));
-		coroutine->gqr1 = _swapEndianU32(hCPU->spr.UGQR[1]);
-		coroutine->r1 = _swapEndianU32(hCPU->gpr[1]);
-		coroutine->r2 = _swapEndianU32(hCPU->gpr[2]);
-		coroutine->r13 = _swapEndianU32(hCPU->gpr[13]);
-		for (sint32 i = 14; i < 32; i++)
-			coroutine->gpr[i - 14] = _swapEndianU32(hCPU->gpr[i]);
-		for (sint32 i = 14; i < 32; i++)
-		{
-			coroutine->fpr[i - 14] = _swapEndianU64(hCPU->fpr[i].fp0int);
-		}
-		for (sint32 i = 14; i < 32; i++)
-		{
-			coroutine->psr[i - 14] = _swapEndianU64(hCPU->fpr[i].fp1int);
-		}
+		os_coroutine_save(memory_base, coroutine, hCPU->spr.LR, ppc_getCR(hCPU), hCPU->spr.UGQR[1], hCPU->gpr, _fprPairs(hCPU));
 	}
 
-	void coreinitCoroutine_OSLoadCoroutine(OSCoroutine* coroutine, PPCInterpreter_t* hCPU)
+	void coreinitCoroutine_OSLoadCoroutine(MPTR coroutine, PPCInterpreter_t* hCPU)
 	{
-		hCPU->spr.LR = _swapEndianU32(coroutine->lr);
-		ppc_setCR(hCPU, _swapEndianU32(coroutine->cr));
-		hCPU->spr.UGQR[1] = _swapEndianU32(coroutine->gqr1);
-		hCPU->gpr[1] = _swapEndianU32(coroutine->r1);
-		hCPU->gpr[2] = _swapEndianU32(coroutine->r2);
-		hCPU->gpr[13] = _swapEndianU32(coroutine->r13);
-		for (sint32 i = 14; i < 32; i++)
-			hCPU->gpr[i] = _swapEndianU32(coroutine->gpr[i - 14]);
-		for (sint32 i = 14; i < 32; i++)
-		{
-			hCPU->fpr[i].fp0int = _swapEndianU64(coroutine->fpr[i - 14]);
-		}
-		for (sint32 i = 14; i < 32; i++)
-		{
-			hCPU->fpr[i].fp1int = _swapEndianU64(coroutine->psr[i - 14]);
-		}
+		uint32 cr;
+		uint32 gqr1;
+		os_coroutine_load(memory_base, coroutine, &hCPU->spr.LR, &cr, &gqr1, hCPU->gpr, _fprPairs(hCPU));
+		ppc_setCR(hCPU, cr);
+		hCPU->spr.UGQR[1] = gqr1;
 	}
 
 	void coreinitExport_OSSwitchCoroutine(PPCInterpreter_t* hCPU)
@@ -64,8 +45,15 @@ namespace coreinit
 		// OSSwitchCoroutine is a wrapper for OSSaveCoroutine + OSLoadCoroutine but it has side effects that we need to care about:
 		// r31 is saved and restored via the stack in OSSwitchCoroutine
 		// r4 is stored in the r31 field of coroutineCurrent. Injustice: Gods Among Us reads the r31 field and expects it to match coroutineCurrent (0x027183D4 @ EU v16)
-		OSCoroutine* coroutineCurrent = MEMPTR<OSCoroutine>(hCPU->gpr[3]);
-		OSCoroutine* coroutineNext = MEMPTR<OSCoroutine>(hCPU->gpr[4]);
+		// either coroutine at 0 or past the guest's memory: no switch
+		const MPTR coroutineCurrent = hCPU->gpr[3];
+		const MPTR coroutineNext = hCPU->gpr[4];
+		if (!os_coroutine_valid(coroutineCurrent) || !os_coroutine_valid(coroutineNext))
+		{
+			cemuLog_logOnce(LogType::APIErrors, "OSSwitchCoroutine: coroutine 0x{:08x} or 0x{:08x} is not in guest memory", coroutineCurrent, coroutineNext);
+			osLib_returnFromFunction(hCPU, 0);
+			return;
+		}
 		hCPU->gpr[1] -= 0x10;
 		memory_writeU32(hCPU->gpr[1]+0xC, hCPU->gpr[31]);
 		memory_writeU32(hCPU->gpr[1]+0x14, hCPU->spr.LR);

@@ -1,5 +1,6 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "coreinit_HWInterface.h"
+#include "hw_regs.h"
 
 namespace coreinit
 {
@@ -23,53 +24,28 @@ namespace coreinit
 
 	};
 
-	PAddr _GetRegisterPhysicalAddress(RegisterInterfaceId interfaceId, uint32 offset)
-	{
-		PAddr base = 0;
-		switch (interfaceId)
-		{
-		case RegisterInterfaceId::INTERFACE_VI_UKN:
-			base = 0x0C1E0000;
-			break;
-		default:
-			cemu_assert_debug(false); // todo
-			return 0;
-		}
-		return base + offset;
-	}
-
-
-	PAddr _GetSysRegisterPhysicalAddress(SysRegisterInterfaceId interfaceId, uint32 offset)
-	{
-		PAddr base = 0;
-		switch (interfaceId)
-		{
-		case SysRegisterInterfaceId::INTERFACE_3_ACR_VI:
-			base = 0x0D00021C;
-			break;
-		case SysRegisterInterfaceId::INTERFACE_6_SI:
-			base = 0x0D006400;
-			break;
-		default:
-			cemu_assert_debug(false); // todo
-			return 0;
-		}
-		return base + offset;
-	}
-
 	/* Userspace register interface */
 
+	// a register the interfaces do not have reads as 0
 	uint32 OSReadRegister32(RegisterInterfaceId interfaceId, uint32 offset)
 	{
-		PAddr regAddr = _GetRegisterPhysicalAddress(interfaceId, offset);
-		cemu_assert_debug(regAddr);
+		const PAddr regAddr = hw_regs_user((uint32)interfaceId, offset);
+		if (!regAddr)
+		{
+			cemuLog_logOnce(LogType::APIErrors, "OSReadRegister32: interface {} offset 0x{:x} not known", (uint32)interfaceId, offset);
+			return 0;
+		}
 		return MMU::ReadMMIO_32(regAddr);
 	}
 
 	uint16 OSReadRegister16(RegisterInterfaceId interfaceId, uint32 offset)
 	{
-		PAddr regAddr = _GetRegisterPhysicalAddress(interfaceId, offset);
-		cemu_assert_debug(regAddr);
+		const PAddr regAddr = hw_regs_user((uint32)interfaceId, offset);
+		if (!regAddr)
+		{
+			cemuLog_logOnce(LogType::APIErrors, "OSReadRegister16: interface {} offset 0x{:x} not known", (uint32)interfaceId, offset);
+			return 0;
+		}
 		return MMU::ReadMMIO_16(regAddr);
 	}
 
@@ -83,7 +59,7 @@ namespace coreinit
 		}
 	}
 
-	void OSWriteRegister32(uint16 newValue, RegisterInterfaceId interfaceId, uint32 offset)
+	void OSWriteRegister32(uint32 newValue, RegisterInterfaceId interfaceId, uint32 offset)
 	{
 		static bool s_dbg = false;
 		if (!s_dbg)
@@ -105,21 +81,27 @@ namespace coreinit
 
 	/* Kernel register interface */
 
+	// a register past the interface's sixteen, or of an interface not
+	// known, reads as 0 and is not written
 	uint32 __OSReadRegister32Ex(SysRegisterInterfaceId interfaceId, uint32 registerId)
 	{
-		uint32 offset = registerId * 4;
-		cemu_assert_debug(offset < 0x40);
-		PAddr regAddr = _GetSysRegisterPhysicalAddress(interfaceId, offset);
-		cemu_assert_debug(regAddr);
+		const PAddr regAddr = hw_regs_sys((uint32)interfaceId, registerId);
+		if (!regAddr)
+		{
+			cemuLog_logOnce(LogType::APIErrors, "__OSReadRegister32Ex: interface {} register {} not known", (uint32)interfaceId, registerId);
+			return 0;
+		}
 		return MMU::ReadMMIO_32(regAddr);
 	}
 
 	void __OSWriteRegister32Ex(SysRegisterInterfaceId interfaceId, uint32 registerId, uint32 newValue)
 	{
-		uint32 offset = registerId * 4;
-		cemu_assert_debug(offset < 0x40);
-		PAddr regAddr = _GetSysRegisterPhysicalAddress(interfaceId, offset);
-		cemu_assert_debug(regAddr);
+		const PAddr regAddr = hw_regs_sys((uint32)interfaceId, registerId);
+		if (!regAddr)
+		{
+			cemuLog_logOnce(LogType::APIErrors, "__OSWriteRegister32Ex: interface {} register {} not known", (uint32)interfaceId, registerId);
+			return;
+		}
 		MMU::WriteMMIO_32(regAddr, newValue);
 	}
 

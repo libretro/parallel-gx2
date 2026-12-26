@@ -865,6 +865,7 @@ src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp codeGenHandleICBI
 src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp codeGenShouldAvoid
 src/Cafe/OS/libs/coreinit/coreinit_CodeGen.cpp InitializeCodeGen
 src/Cafe/OS/libs/coreinit/coreinit_Coroutine.cpp coreinitExport_OSInitCoroutine
+src/Cafe/OS/libs/coreinit/coreinit_Coroutine.cpp _fprPairs
 src/Cafe/OS/libs/coreinit/coreinit_Coroutine.cpp coreinitCoroutine_OSSaveCoroutine
 src/Cafe/OS/libs/coreinit/coreinit_Coroutine.cpp coreinitCoroutine_OSLoadCoroutine
 src/Cafe/OS/libs/coreinit/coreinit_Coroutine.cpp coreinitExport_OSSwitchCoroutine
@@ -952,8 +953,6 @@ src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp __tls_get_addr
 src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp InitializeGHS
 src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp _tlsSection
 src/Cafe/OS/libs/coreinit/coreinit_GHS.cpp _tlsAlloc
-src/Cafe/OS/libs/coreinit/coreinit_HWInterface.cpp _GetRegisterPhysicalAddress
-src/Cafe/OS/libs/coreinit/coreinit_HWInterface.cpp _GetSysRegisterPhysicalAddress
 src/Cafe/OS/libs/coreinit/coreinit_HWInterface.cpp InitializeHWInterface
 src/Cafe/OS/libs/coreinit/coreinit_IM.cpp coreinitExport_IMIsAPDEnabledBySysSettings
 src/Cafe/OS/libs/coreinit/coreinit_IM.cpp coreinitExport_IMGetTimeBeforeAPD
@@ -1096,13 +1095,8 @@ src/Cafe/OS/libs/coreinit/coreinit_MemoryMapping.cpp _OSAllocVirtAddr
 src/Cafe/OS/libs/coreinit/coreinit_MemoryMapping.cpp _OSFreeVirtAddr
 src/Cafe/OS/libs/coreinit/coreinit_MemoryMapping.cpp InitializeMemoryMapping
 src/Cafe/OS/libs/coreinit/coreinit_MessageQueue.cpp InitializeMessageQueue
-src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp ppc_vcprintf_pad
-src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp ppc_vcprintf_str
-src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp ppc_vcprintf_char
-src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp GetHexDigit
-src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp ppc_vcprintf_integer
-src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp ppc_vcprintf_decimal64
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp ppc_vprintf
+src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp _flushConsoleLine
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp __os_snprintf
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp getLogBuffer
 src/Cafe/OS/libs/coreinit/coreinit_Misc.cpp getLogBufferName
