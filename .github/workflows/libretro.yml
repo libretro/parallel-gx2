@@ -1182,6 +1182,15 @@ jobs:
           make -C test/sys_args clean
           SANITIZER=address,undefined ./test/sys_args/run_tests.sh
 
+      - name: "GamePad buttons"
+        # the GamePad's presses, releases, stick directions and repeat in C
+        # (C89) against standalone's VPADController, and the touch position
+        # against the old one; plain and under ASan + UBSan
+        run: |
+          ./test/vpad_input/run_tests.sh
+          make -C test/vpad_input clean
+          SANITIZER=address,undefined ./test/vpad_input/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1660,6 +1669,10 @@ jobs:
         # the C walk, title ids and UPIDs against the C++ they replace,
         # built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/sys_args/run_tests.sh
+
+      - name: "GamePad buttons"
+        # the C buttons against standalone's, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/vpad_input/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

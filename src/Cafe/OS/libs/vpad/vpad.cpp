@@ -2,6 +2,7 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Cafe/OS/libs/vpad/vpad.h"
+#include "Cafe/OS/libs/vpad/vpad_input.h"
 #include "audio/IAudioAPI.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "config/ActiveSettings.h"
@@ -109,16 +110,10 @@ struct VPADTPCalibrationParam
 	float32be scaleY;
 } vpadTPCalibrationParam[VPAD_MAX_CONTROLLERS] = { {92, 254, (1280.0f / 3883.0f), (720.0f / 3694.0f)}, {92, 254, (1280.0f / 3883.0f), (720.0f / 3694.0f)} };
 
+// in vpad_input.c
 void _tpRawToResolution(sint32 x, sint32 y, sint32* outX, sint32* outY, sint32 width, sint32 height)
 {
-	x -= 92;
-	y = 4095.0 - y - 254;
-
-	x = std::max(x, 0);
-	y = std::max(y, 0);
-
-	*outX = (sint32)(((double)x / 3883.0) * (double)width);
-	*outY = (sint32)(((double)y / 3694.0) * (double)height);
+	vpad_tp_to_screen(x, y, width, height, outX, outY);
 }
 
 
@@ -235,8 +230,20 @@ namespace vpad
 		ppcDefineParamPtr(error, uint32be, 3);
 		cemuLog_log(LogType::InputAPI, "VPADRead({}, _, {})", channel, length);*/
 	
+		if (!status)
+		{
+			if (error)
+				*error = VPAD_READ_ERR_NO_CONTROLLER;
+			return 0;
+		}
 		// default init which should be always set
 		memset(status, 0x00, sizeof(VPADStatus_t));
+
+		// no motion: the GamePad lying still, as standalone gives it
+		status->dir.x = { 1, 0, 0 };
+		status->dir.y = { 0, 1, 0 };
+		status->dir.z = { 0, 0, 1 };
+		status->accXY = { 1.0f, 0.0f };
 
 		// default misc
 		status->batteryLevel = 0xC0; // full battery
@@ -315,6 +322,18 @@ namespace vpad
 			status->rightStick.x = rx;
 			status->rightStick.y = ry;
 
+			// the sticks' directions, the repeat and what was pressed and let
+			// go since the last read, in vpad_input.c, as VPADController does
+			// for standalone (none of them was set)
+			static vpad_buttons_t s_buttons;
+			const BtnRepeat& repeat = g_vpad.controller_data[0].btn_repeat;
+			const uint64 now = (uint64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+			vpad_sample_t sample;
+			vpad_buttons_step(&s_buttons, status->hold, lx, ly, rx, ry, repeat.delay, repeat.pulse, now, &sample);
+			status->hold = sample.hold;
+			status->trig = sample.trig;
+			status->release = sample.release;
+
 			// GamePad Motion, filled as VPADController::update_motion does
 			MotionSample motion;
 			if (libretro_get_gamepad_motion(motion))
@@ -366,6 +385,8 @@ namespace vpad
 	void VPADSetBtnRepeat(sint32 channel, float delay, float pulse)
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetBtnRepeat({}, {}, {})", channel, delay, pulse);
+		if ((uint32)channel >= VPAD_MAX_CONTROLLERS)
+			return;
 		if(pulse == 0)
 		{
 			g_vpad.controller_data[channel].btn_repeat.delay = 40000;
@@ -397,6 +418,8 @@ namespace vpad
 	{
 		cemuLog_log(LogType::InputAPI, "VPADSetSamplingCallback({}, 0x{:x})", channel, MEMPTR(callback).GetMPTR());
 		vpadbreak();
+		if ((uint32)channel >= VPAD_MAX_CONTROLLERS)
+			return nullptr;
 
 		void* result = g_vpad.controller_data[channel].sampling_callback;
 		g_vpad.controller_data[channel].sampling_callback = callback;
@@ -984,14 +1007,14 @@ void vpadExport_VPADSetTPCalibrationParam(PPCInterpreter_t* hCPU)
 	ppcDefineParamMEMPTR(params, VPADTPCalibrationParam, 1);
 
 	debugBreakpoint();
-	if (channel < VPAD_MAX_CONTROLLERS)
+	if (channel < VPAD_MAX_CONTROLLERS && params)
 	{
 		VPADTPCalibrationParam* calibrationParam = params.GetPtr();
 
-		cemuLog_log(LogType::InputAPI, "VPADSetTPCalibrationParam({}, {}, {}, {}, {})", channel, (uint16)calibrationParam->offsetX, (uint16)calibrationParam->offsetX, (float)calibrationParam->scaleX, (float)calibrationParam->scaleY);
+		cemuLog_log(LogType::InputAPI, "VPADSetTPCalibrationParam({}, {}, {}, {}, {})", channel, (uint16)calibrationParam->offsetX, (uint16)calibrationParam->offsetY, (float)calibrationParam->scaleX, (float)calibrationParam->scaleY);
 
 		vpadTPCalibrationParam[channel].offsetX = calibrationParam->offsetX;
-		vpadTPCalibrationParam[channel].offsetX = calibrationParam->offsetY;
+		vpadTPCalibrationParam[channel].offsetY = calibrationParam->offsetY;
 		vpadTPCalibrationParam[channel].scaleX = calibrationParam->scaleX;
 		vpadTPCalibrationParam[channel].scaleY = calibrationParam->scaleY;
 	}
@@ -1007,7 +1030,12 @@ void vpadExport_VPADGetTPCalibrationParam(PPCInterpreter_t* hCPU)
 {
 	ppcDefineParamU32(channel, 0);
 	ppcDefineParamStructPtr(calibrationParam, VPADTPCalibrationParam, 1);
-	cemuLog_log(LogType::InputAPI, "VPADSetTPCalibrationParam({})", channel);
+	cemuLog_log(LogType::InputAPI, "VPADGetTPCalibrationParam({})", channel);
+	if (channel >= VPAD_MAX_CONTROLLERS || !calibrationParam)
+	{
+		osLib_returnFromFunction(hCPU, 0);
+		return;
+	}
 
 	calibrationParam->offsetX = vpadTPCalibrationParam[channel].offsetX;
 	calibrationParam->offsetY = vpadTPCalibrationParam[channel].offsetY;
@@ -1023,6 +1051,11 @@ void vpadExport_VPADGetTPCalibratedPoint(PPCInterpreter_t* hCPU)
 	ppcDefineParamStructPtr(outputDisplay, VPADTPData_t, 1);
 	ppcDefineParamStructPtr(inputRaw, VPADTPData_t, 2);
 	cemuLog_log(LogType::InputAPI, "VPADGetTPCalibratedPoint({})", channel);
+	if (!outputDisplay || !inputRaw)
+	{
+		osLib_returnFromFunction(hCPU, 0);
+		return;
+	}
 
 	memmove(outputDisplay, inputRaw, sizeof(VPADTPData_t));
 
@@ -1050,6 +1083,11 @@ void vpadExport_VPADGetTPCalibratedPointEx(PPCInterpreter_t* hCPU)
 	ppcDefineParamStructPtr(outputDisplay, VPADTPData_t, 2);
 	ppcDefineParamStructPtr(inputRaw, VPADTPData_t, 3);
 	cemuLog_log(LogType::InputAPI, "VPADGetTPCalibratedPointEx({})", channel);
+	if (!outputDisplay || !inputRaw)
+	{
+		osLib_returnFromFunction(hCPU, 0);
+		return;
+	}
 
 	//debug_printf("TPInput: %d %d %04x %04x\n", _swapEndianU16(inputRaw->touch), _swapEndianU16(inputRaw->validity), _swapEndianU16(inputRaw->x), _swapEndianU16(inputRaw->y));
 	memmove(outputDisplay, inputRaw, sizeof(VPADTPData_t));

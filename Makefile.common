@@ -378,6 +378,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/sysapp/sysapp.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/sysapp/sys_args.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/vpad/vpad.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/vpad/vpad_input.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/zlib125/zlib125.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/zlib125/zlib125_stream.cpp \
 	$(CORE_DIR)/src/Cafe/TitleList/TitleConverter.cpp \
