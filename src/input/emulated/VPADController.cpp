@@ -80,59 +80,18 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 	status.leftStick.x = axis.x;
 	status.leftStick.y = axis.y;
 
-	constexpr float kAxisThreshold = 0.5f;
-	constexpr float kHoldAxisThreshold = 0.1f;
-	const uint32 last_hold = m_last_holdvalue;
-
-	if (axis.x <= -kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_L_LEFT) && axis.x <= -kHoldAxisThreshold))
-		status.hold |= VPAD_STICK_L_LEFT;
-	else if (axis.x >= kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_L_RIGHT) && axis.x >= kHoldAxisThreshold))
-		status.hold |= VPAD_STICK_L_RIGHT;
-
-	if (axis.y <= -kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_L_DOWN) && axis.y <= -kHoldAxisThreshold))
-		status.hold |= VPAD_STICK_L_DOWN;
-	else if (axis.y >= kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_L_UP) && axis.y >= kHoldAxisThreshold))
-		status.hold |= VPAD_STICK_L_UP;
-
 	const auto rotation = get_rotation();
 	status.rightStick.x = rotation.x;
 	status.rightStick.y = rotation.y;
 
-	if (rotation.x <= -kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_R_LEFT) && rotation.x <= -kHoldAxisThreshold))
-		status.hold |= VPAD_STICK_R_LEFT;
-	else if (rotation.x >= kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_R_RIGHT) && rotation.x >=
-		kHoldAxisThreshold))
-		status.hold |= VPAD_STICK_R_RIGHT;
-
-	if (rotation.y <= -kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_R_DOWN) && rotation.y <= -kHoldAxisThreshold))
-		status.hold |= VPAD_STICK_R_DOWN;
-	else if (rotation.y >= kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_R_UP) && rotation.y >= kHoldAxisThreshold))
-		status.hold |= VPAD_STICK_R_UP;
-
-	// button repeat
-	const auto now = std::chrono::high_resolution_clock::now();
-	uint32 currentHold = status.hold;
-	if (currentHold != m_last_holdvalue)
-	{
-		m_last_hold_change = m_last_pulse = now;
-	}
-
-	if (repeat.pulse > 0)
-	{
-		if (currentHold != 0 && m_last_hold_change + std::chrono::milliseconds(repeat.delay) <= now)
-		{
-			if ((m_last_pulse + std::chrono::milliseconds(repeat.pulse)) < now)
-			{
-				m_last_pulse = now;
-				status.hold |= VPAD_REPEAT;
-			}
-		}
-	}
-
-	// general
-	status.release = m_last_holdvalue & ~currentHold;
-	status.trig = ~m_last_holdvalue & currentHold;
-	m_last_holdvalue = currentHold;
+	// the sticks' directions, the repeat and what was pressed and let go,
+	// in vpad_input.c, as the core's VPADRead has them
+	const uint64 now = (uint64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	vpad_sample_t sample;
+	vpad_buttons_step(&m_buttons, status.hold, axis.x, axis.y, rotation.x, rotation.y, repeat.delay, repeat.pulse, now, &sample);
+	status.hold = sample.hold;
+	status.trig = sample.trig;
+	status.release = sample.release;
 
 	// touch
 	update_touch(status);

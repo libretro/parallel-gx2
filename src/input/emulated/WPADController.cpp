@@ -212,34 +212,19 @@ void WPADController::KPADRead(KPADStatus_t& status, const BtnRepeat& repeat)
 
 	m_homebutton_down |= is_home_down();
 	
-	// button repeat
-	const auto now = std::chrono::steady_clock::now();
-	if (*hold != m_last_holdvalue)
-	{
-		m_last_hold_change = m_last_pulse = now;
-	}
-
-	if (repeat.pulse > 0)
-	{
-		if (m_last_hold_change + std::chrono::milliseconds(repeat.delay) >= now)
-		{
-			if ((m_last_pulse + std::chrono::milliseconds(repeat.pulse)) < now)
-			{
-				m_last_pulse = now;
-				*hold |= kWPADButtonRepeat;
-			}
-		}
-	}
-
 	// axis
 	const auto axis = get_axis();
 	const auto rotation = get_rotation();
 
-	*release = m_last_holdvalue & ~*hold;
-	//status.release = m_last_holdvalue & ~*hold;
-	*trigger = ~m_last_holdvalue & *hold;
-	//status.trig = ~m_last_holdvalue & *hold;
-	m_last_holdvalue = *hold;
+	// the repeat and what was pressed and let go, in pad_buttons.c: the
+	// repeat comes once a hold has lasted the delay (it came only within
+	// it) and is not taken for a button held into the next read
+	const uint64 now = (uint64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	pad_sample_t sample;
+	pad_buttons_step(&m_buttons, *hold, kWPADButtonRepeat, repeat.delay, repeat.pulse, now, &sample);
+	*hold = sample.hold;
+	*release = sample.release;
+	*trigger = sample.trig;
 
 	if (is_mpls_attached())
 	{

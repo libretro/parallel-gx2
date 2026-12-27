@@ -1,6 +1,6 @@
-# The GamePad's buttons and touch position (src/Cafe/OS/libs/vpad/vpad_input.c),
-# in C89 as the C89 lane builds it, against standalone Cemu's C++
-# (oracle_vpad.inc)
+# The pads' buttons and the GamePad's touch position
+# (src/Cafe/OS/libs/vpad/vpad_input.c, src/input/pad_buttons.c), in C89 as
+# the C89 lane builds them, against standalone Cemu's C++ (oracle_vpad.inc)
 # (run_tests.sh). SANITIZER=address,undefined for the sanitizer run; a MinGW
 # compiler for Windows.
 SRC := ../../src
@@ -19,10 +19,12 @@ ifneq (,$(findstring mingw,$(CC)))
 endif
 include ../file_io.mk
 C_SRC := $(SRC)/Cafe/OS/libs/vpad/vpad_input.c
+PAD_SRC := $(SRC)/input/pad_buttons.c
 
-vpad_test$(EXE): vpad_test.cpp oracle_wrap.cpp oracle.h oracle_vpad.inc $(C_SRC) $(SRC)/Cafe/OS/libs/vpad/vpad_input.h
+vpad_test$(EXE): vpad_test.cpp oracle_wrap.cpp oracle.h oracle_vpad.inc $(C_SRC) $(PAD_SRC) $(SRC)/Cafe/OS/libs/vpad/vpad_input.h $(SRC)/input/pad_buttons.h
 	mkdir -p obj
 	$(CC) $(FLAGS) $(C89_FLAGS) -c $(C_SRC) -o obj/vpad_input.o
+	$(CC) $(FLAGS) $(C89_FLAGS) -c $(PAD_SRC) -o obj/pad_buttons.o
 	$(CXX) $(FLAGS) $(CXXFLAGS_CORE) -c oracle_wrap.cpp -o obj/oracle_wrap.o
 	$(CXX) $(FLAGS) $(CXXFLAGS_CORE) -c vpad_test.cpp -o obj/vpad_test.o
 	$(CXX) $(FLAGS) obj/*.o $(LIBS) -o $@

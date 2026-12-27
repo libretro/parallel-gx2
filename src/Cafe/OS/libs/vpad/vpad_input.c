@@ -29,19 +29,7 @@ void vpad_buttons_step(vpad_buttons_t *s, uint32_t held, float lx, float ly,
          VPAD_BTN_STICK_L_RIGHT, VPAD_BTN_STICK_L_DOWN, VPAD_BTN_STICK_L_UP);
    hold |= stick(s->last_hold, rx, ry, VPAD_BTN_STICK_R_LEFT,
          VPAD_BTN_STICK_R_RIGHT, VPAD_BTN_STICK_R_DOWN, VPAD_BTN_STICK_R_UP);
-   if (hold != s->last_hold)
-      s->last_change = s->last_pulse = now;
-   out->hold    = hold;
-   if (pulse_ms > 0 && hold
-         && s->last_change + (uint64_t)(delay_ms > 0 ? delay_ms : 0) * 1000 <= now
-         && s->last_pulse + (uint64_t)pulse_ms * 1000 < now)
-   {
-      s->last_pulse = now;
-      out->hold |= VPAD_BTN_REPEAT;
-   }
-   out->release = s->last_hold & ~hold;
-   out->trig    = ~s->last_hold & hold;
-   s->last_hold = hold;
+   pad_buttons_step(s, hold, VPAD_BTN_REPEAT, delay_ms, pulse_ms, now, out);
 }
 
 void vpad_tp_to_screen(int32_t x, int32_t y, int32_t width, int32_t height,

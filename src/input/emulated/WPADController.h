@@ -3,6 +3,7 @@
 #include "input/emulated/EmulatedController.h"
 #include "Cafe/OS/libs/padscore/padscore.h"
 #include "Cafe/OS/libs/vpad/vpad.h"
+#include "input/pad_buttons.h"
 
 constexpr uint32 kWPADButtonRepeat = 0x80000000;
 
@@ -137,9 +138,8 @@ protected:
 	WPADDataFormat m_data_format;
 
 private:
-	uint32be m_last_holdvalue = 0;
-
-	std::chrono::steady_clock::time_point m_last_hold_change{}, m_last_pulse{};
+	// the last read's buttons and the repeat's times (pad_buttons.c)
+	pad_buttons_t m_buttons{};
 
 	
 };

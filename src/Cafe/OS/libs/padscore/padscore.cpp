@@ -1,6 +1,7 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/HW/Espresso/PPCCallback.h"
 #include "Cafe/OS/libs/padscore/padscore.h"
+#include "input/pad_buttons.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Time.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Alarm.h"
 #include "Cafe/OS/libs/coreinit/coreinit_SystemInfo.h"
@@ -312,7 +313,15 @@ void padscoreExport_KPADGetUnifiedWpadStatus(PPCInterpreter_t* hCPU)
 
 	cemuLog_log(LogType::InputAPI, "KPADGetUnifiedWpadStatus({}, 0x{:08x}, 0x{:x})", channel, MEMPTR<void>(status).GetMPTR(), count);
 
-	if (channel < InputManager::kMaxWPADControllers)
+	// no records, or more than reach the end of guest memory: none, or
+	// those that do
+	if (status && count > 0)
+	{
+		const uint64 room = (0x100000000ull - memory_getVirtualOffsetFromPointer(status)) / sizeof(KPADUnifiedWpadStatus_t);
+		if (count > room)
+			count = (uint32)room;
+	}
+	if (channel < InputManager::kMaxWPADControllers && status && count > 0)
 	{
 		memset(status, 0x00, sizeof(KPADUnifiedWpadStatus_t) * count);
 
@@ -354,7 +363,9 @@ void padscoreExport_KPADSetBtnRepeat(PPCInterpreter_t* hCPU)
 
 	if (channel < InputManager::kMaxWPADControllers)
 	{
-		padscore::g_padscore.controller_data[channel].btn_repeat = { (int)delaySec, (int)pulseSec };
+		// seconds, kept in milliseconds as the repeat reads them (they were
+		// kept in whole seconds, the fraction lost)
+		padscore::g_padscore.controller_data[channel].btn_repeat = { pad_repeat_ms(delaySec), pad_repeat_ms(pulseSec) };
 	}
 
 	osLib_returnFromFunction(hCPU, 0);
@@ -466,6 +477,12 @@ sint32 _KPADRead(uint32 channel, KPADStatus_t* samplingBufs, uint32 length, bety
 	if (channel >= InputManager::kMaxWPADControllers)
 	{
 		debugBreakpoint();
+		return 0;
+	}
+	if (!samplingBufs)
+	{
+		if (errResult)
+			*errResult = KPAD_ERROR::NO_SAMPLE_DATA;
 		return 0;
 	}
 	

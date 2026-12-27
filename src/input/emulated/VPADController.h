@@ -3,6 +3,7 @@
 #include "input/emulated/EmulatedController.h"
 #include "Cafe/OS/libs/vpad/vpad.h"
 #include "input/rumble_queue.h"
+#include "Cafe/OS/libs/vpad/vpad_input.h"
 
 
 class VPADController : public EmulatedController
@@ -100,9 +101,8 @@ private:
 	bool m_mic_active = false;
 	bool m_screen_active = false;
 	bool m_screen_active_toggle = false;
-	uint32be m_last_holdvalue = 0;
-
-	std::chrono::high_resolution_clock::time_point m_last_hold_change{}, m_last_pulse{};
+	// the last read's buttons and the repeat's times (vpad_input.c)
+	vpad_buttons_t m_buttons{};
 
 	// VPADControlMotor's patterns, pushed by the game's threads and played
 	// by update(): no lock, nothing allocated (rumble_queue.c)

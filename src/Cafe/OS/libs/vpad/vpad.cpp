@@ -387,16 +387,10 @@ namespace vpad
 		cemuLog_log(LogType::InputAPI, "VPADSetBtnRepeat({}, {}, {})", channel, delay, pulse);
 		if ((uint32)channel >= VPAD_MAX_CONTROLLERS)
 			return;
-		if(pulse == 0)
-		{
-			g_vpad.controller_data[channel].btn_repeat.delay = 40000;
-			g_vpad.controller_data[channel].btn_repeat.pulse = 0;
-		}
-		else
-		{
-			g_vpad.controller_data[channel].btn_repeat.delay = (sint32)((delay * 200.0f) + 0.5f);
-			g_vpad.controller_data[channel].btn_repeat.pulse = (sint32)((pulse * 200.0f) + 0.5f);
-		}
+		// seconds, kept in milliseconds as the repeat reads them (they were
+		// kept in fifths of them, five times too fast); a pulse of 0 is none
+		g_vpad.controller_data[channel].btn_repeat.delay = pad_repeat_ms(delay);
+		g_vpad.controller_data[channel].btn_repeat.pulse = pad_repeat_ms(pulse);
 	}
 
 

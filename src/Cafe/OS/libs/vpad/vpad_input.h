@@ -2,13 +2,14 @@
 #define VPAD_INPUT_H
 
 /* A GamePad sample's buttons as VPADRead gives them: the sticks' directions
- * as buttons (pushed past half way, held to a tenth), the repeat flag once
- * a hold has lasted the delay and then every pulse, and what was pressed
- * and let go since the last sample; and the touch panel's raw position on
- * a resolution. C89. */
+ * as buttons (pushed past half way, held to a tenth), then the repeat and
+ * what was pressed and let go as pad_buttons.c has them; and the touch
+ * panel's raw position on a resolution. C89. */
 
 #include <stdint.h>
 #include <retro_common_api.h>
+
+#include "input/pad_buttons.h"
 
 RETRO_BEGIN_DECLS
 
@@ -22,19 +23,8 @@ RETRO_BEGIN_DECLS
 #define VPAD_BTN_STICK_R_RIGHT 0x02000000u
 #define VPAD_BTN_REPEAT        0x80000000u
 
-typedef struct
-{
-   uint32_t last_hold;
-   uint64_t last_change; /* microseconds */
-   uint64_t last_pulse;
-} vpad_buttons_t;
-
-typedef struct
-{
-   uint32_t hold;
-   uint32_t trig;
-   uint32_t release;
-} vpad_sample_t;
+typedef pad_buttons_t vpad_buttons_t;
+typedef pad_sample_t vpad_sample_t;
 
 /* the sample from the buttons held and the sticks (-1 to 1, up and right
  * positive) at now (microseconds); a pulse of 0 is no repeat, the delay and

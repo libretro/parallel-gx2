@@ -88,6 +88,7 @@ CORE_SOURCES_C := \
 	$(CORE_DIR)/src/Cemu/ncrypto/eticket.c \
 	$(CORE_DIR)/src/util/crypto/base64_codec.c \
 	$(CORE_DIR)/src/Cafe/OS/RPL/rpl_symbols.c \
+	$(CORE_DIR)/src/input/pad_buttons.c \
 	$(CORE_DIR)/src/input/rumble_queue.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/camera/cam_state.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nsyshid/hid_core.c \

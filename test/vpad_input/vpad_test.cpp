@@ -1,9 +1,11 @@
 // The GamePad's buttons in C (src/Cafe/OS/libs/vpad/vpad_input.c) against
-// standalone Cemu's VPADController::VPADRead (oracle_wrap.cpp), which the
-// core's own VPADRead did not do - no presses, releases, stick directions
-// or repeat - over runs of random buttons, sticks (near the thresholds
-// among them), repeat settings and times; and the touch panel's position on
-// each resolution against the old one.
+// standalone Cemu's VPADController::VPADRead (oracle_wrap.cpp) over runs of
+// random buttons, sticks (near the thresholds among them), repeat settings
+// and times; the Wii Remote's and Pro Controller's (src/input/pad_buttons.c,
+// as KPADRead has them) against the same with the sticks at rest, where
+// the old WPADController's repeat came only within the delay and its flag
+// read as a button let go; the repeat's seconds in milliseconds; and the
+// touch panel's position on each resolution against the old one.
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -11,6 +13,7 @@
 #include "oracle.h"
 extern "C" {
 #include "Cafe/OS/libs/vpad/vpad_input.h"
+#include "input/pad_buttons.h"
 }
 
 static unsigned g_checks, g_fail;
@@ -102,6 +105,56 @@ static void buttons()
 	}
 }
 
+// the Wii Remote's and Pro Controller's: the GamePad's with no sticks, and
+// their own repeat flag
+static void kpad()
+{
+	for (unsigned run = 0; run < 200; run++)
+	{
+		pad_buttons_t s;
+		memset(&s, 0, sizeof(s));
+		oracle_reset();
+		int32_t delay = (int32_t)(rnd() % 600), pulse = rnd() % 3 ? (int32_t)(rnd() % 200) : 0;
+		uint64_t now = 1000000;
+		uint32_t held = 0;
+		for (unsigned t = 0; t < 2000; t++)
+		{
+			now += (rnd() % 4 == 0) ? rnd() % 100 : 1000 + rnd() % 20000;
+			if (rnd() % 8 == 0)
+				held = rnd() % 3 ? (1u << (rnd() % 20)) : 0;
+			uint32_t ha, ta, ra;
+			oracle_read(held, 0, 0, 0, 0, delay, pulse, now, &ha, &ta, &ra);
+			pad_sample_t b;
+			pad_buttons_step(&s, held, 0x80000000u, delay, pulse, now, &b);
+			check(ha == b.hold && ta == b.trig && ra == b.release, "kpad buttons", std::to_string(run) + ":" + std::to_string(t));
+		}
+	}
+	// held past the delay: the repeat comes and goes, the button stays held
+	// with nothing pressed or let go (the old one repeated only within the
+	// delay, and took the flag for a button let go at the next read)
+	{
+		pad_buttons_t s;
+		pad_sample_t b;
+		memset(&s, 0, sizeof(s));
+		pad_buttons_step(&s, 0x0800, 0x80000000u, 300, 100, 1000000, &b);
+		check(b.hold == 0x0800 && b.trig == 0x0800, "kpad press");
+		pad_buttons_step(&s, 0x0800, 0x80000000u, 300, 100, 1200000, &b);
+		check(b.hold == 0x0800, "kpad none within the delay");
+		pad_buttons_step(&s, 0x0800, 0x80000000u, 300, 100, 1300001, &b);
+		check(b.hold == 0x80000800u && b.trig == 0 && b.release == 0, "kpad repeat past the delay");
+		pad_buttons_step(&s, 0x0800, 0x80000000u, 300, 100, 1350000, &b);
+		check(b.hold == 0x0800 && b.trig == 0 && b.release == 0, "kpad no release of the flag");
+		pad_buttons_step(&s, 0x0800, 0x80000000u, 300, 100, 1400002, &b);
+		check(b.hold == 0x80000800u && b.trig == 0, "kpad repeat every pulse");
+		pad_buttons_step(&s, 0, 0x80000000u, 300, 100, 1500000, &b);
+		check(b.hold == 0 && b.release == 0x0800, "kpad release");
+	}
+	// the guest's seconds in milliseconds
+	check(pad_repeat_ms(0.5f) == 500 && pad_repeat_ms(0.0f) == 0 && pad_repeat_ms(-1.0f) == 0, "repeat ms");
+	check(pad_repeat_ms(0.0333f) == 33 && pad_repeat_ms(1.0f) == 1000 && pad_repeat_ms(1e30f) == 2000000000, "repeat ms 2");
+	check(pad_repeat_ms(0.0f / 0.0f) == 0, "repeat ms nan");
+}
+
 static void touch()
 {
 	static const int32_t res[3][2] = { { 1920, 1080 }, { 1280, 720 }, { 854, 480 } };
@@ -118,6 +171,7 @@ static void touch()
 int main()
 {
 	buttons();
+	kpad();
 	touch();
 	printf("%u checks, %s\n", g_checks, g_fail ? "FAIL" : "PASS");
 	return g_fail ? 1 : 0;

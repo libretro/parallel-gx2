@@ -1183,9 +1183,10 @@ jobs:
           SANITIZER=address,undefined ./test/sys_args/run_tests.sh
 
       - name: "GamePad buttons"
-        # the GamePad's presses, releases, stick directions and repeat in C
-        # (C89) against standalone's VPADController, and the touch position
-        # against the old one; plain and under ASan + UBSan
+        # the GamePad's, Wii Remote's and Pro Controller's presses,
+        # releases, stick directions and repeat in C (C89) against
+        # standalone's VPADController, and the touch position against the
+        # old one; plain and under ASan + UBSan
         run: |
           ./test/vpad_input/run_tests.sh
           make -C test/vpad_input clean
