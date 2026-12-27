@@ -12,6 +12,7 @@
 #include "Cafe/OS/RPL/rpl.h"
 #include "Common/CafeString.h"
 #include "proc_ui.h"
+#include "procui_cb.h"
 
 // proc_ui is a utility wrapper to help apps with the transition between foreground and background
 // some games (like Xenoblades Chronicles X) bypass proc_ui.rpl and listen to OSGetSystemMessageQueue() directly
@@ -40,7 +41,10 @@ namespace proc_ui
 		sint32be priority;
 		MEMPTR<ProcUIInternalCallbackEntry> next;
 	};
-	static_assert(sizeof(ProcUIInternalCallbackEntry) == 0x70);
+	static_assert(sizeof(ProcUIInternalCallbackEntry) == PROCUI_CB_SIZE);
+	static_assert(offsetof(ProcUIInternalCallbackEntry, tickDelay) == PROCUI_CB_DELAY && offsetof(ProcUIInternalCallbackEntry, funcPtr) == PROCUI_CB_FUNC);
+	static_assert(offsetof(ProcUIInternalCallbackEntry, userParam) == PROCUI_CB_PARAM && offsetof(ProcUIInternalCallbackEntry, priority) == PROCUI_CB_PRIORITY);
+	static_assert(offsetof(ProcUIInternalCallbackEntry, next) == PROCUI_CB_NEXT);
 
 	struct ProcUICallbackList
 	{
@@ -397,27 +401,17 @@ namespace proc_ui
 			s_memAllocPtr = gCoreinitData->MEMAllocFromDefaultHeap.GetMPTR();
 			s_memFreePtr = gCoreinitData->MEMFreeToDefaultHeap.GetMPTR();
 		}
-		ProcUIInternalCallbackEntry* entry = (ProcUIInternalCallbackEntry*)_AllocMem(sizeof(ProcUIInternalCallbackEntry));
-		entry->funcPtr = funcPtr;
-		entry->userParam = userParam;
-		entry->tickDelay = tickDelay;
-		entry->priority = priority;
-		ProcUIInternalCallbackEntry* cur = callbackList.first;
-		cur = callbackList.first;
-		if (!cur || cur->priority > priority)
+		// none from the title's allocator: the callback is not added (the
+		// entry was written through the null pointer)
+		MEMPTR<ProcUIInternalCallbackEntry> entry = (ProcUIInternalCallbackEntry*)_AllocMem(sizeof(ProcUIInternalCallbackEntry));
+		if (!entry)
 		{
-			// insert as the first element
-			entry->next = cur;
-			callbackList.first = entry;
+			cemuLog_log(LogType::APIErrors, "ProcUI: no memory for a callback, it is not added");
+			return;
 		}
-		else
-		{
-			// find the correct position to insert
-			while (cur->next && cur->next->priority < priority)
-				cur = cur->next;
-			entry->next = cur->next;
-			cur->next = entry;
-		}
+		// the entry and its place by priority in procui_cb.c
+		procui_cb_fill(memory_base, entry.GetMPTR(), MEMPTR<void>(funcPtr).GetMPTR(), MEMPTR<void>(userParam).GetMPTR(), tickDelay, priority);
+		callbackList.first = MEMPTR<ProcUIInternalCallbackEntry>(procui_cb_insert(memory_base, callbackList.first.GetMPTR(), entry.GetMPTR()));
 	}
 
 	void ProcUIRegisterCallbackCore(ProcUICallbackId callbackType, void* funcPtr, void* userParam, sint32 priority, uint32 coreIndex)
@@ -425,6 +419,12 @@ namespace proc_ui
 		if(callbackType >= ProcUICallbackId::COUNT)
 		{
 			cemuLog_log(LogType::Force, "ProcUIRegisterCallback: Invalid callback type {}", stdx::to_underlying(callbackType));
+			return;
+		}
+		// a core past the three: not added (it was written past the tables)
+		if (coreIndex >= (uint32)Espresso::CORE_COUNT)
+		{
+			cemuLog_log(LogType::Force, "ProcUIRegisterCallback: Invalid core {}", coreIndex);
 			return;
 		}
 		if(callbackType != ProcUICallbackId::AcquireForeground)
@@ -485,9 +485,10 @@ namespace proc_ui
 	uint32 ProcUICalcMemorySize(uint32 numCallbacks)
 	{
 		// each callback entry is 0x70 bytes with 0x14 bytes of allocator overhead (for ExpHeap). But for some reason proc_ui on 5.5.5 seems to reserve 0x8C0 bytes per callback?
-		uint32 stackReserveSize = (Espresso::CORE_COUNT + 1) * s_coreThreadStackSize; // 3 core threads + 1 message receive thread
-		uint32 callbackReserveSize = 0x8C0 * numCallbacks;
-		return stackReserveSize + callbackReserveSize + 100;
+		// 3 core threads + 1 message receive thread, in procui_cb.c: past 32
+		// bits the largest, where the sum wrapped round to a small one
+		static_assert(Espresso::CORE_COUNT + 1 == 4);
+		return procui_memory_size(s_coreThreadStackSize, numCallbacks);
 	}
 
 	void _MemAllocFromMemoryPool(PPCInterpreter_t* hCPU)
@@ -506,10 +507,15 @@ namespace proc_ui
 
 	sint32 ProcUISetMemoryPool(void* memBase, uint32 size)
 	{
+		// no heap made: the allocators are left as they were, where they
+		// were taken to allocate from none
+		MEMPTR<void> heap = MEMCreateExpHeapEx(memBase, size, MEM_HEAP_OPTION_THREADSAFE);
+		if (!heap)
+			return -1;
+		s_memoryPoolHeapPtr = heap;
 		s_memAllocPtr = RPLLoader_MakePPCCallable(_MemAllocFromMemoryPool);
 		s_memFreePtr = RPLLoader_MakePPCCallable(_FreeToMemoryPoolExpHeap);
-		s_memoryPoolHeapPtr = MEMCreateExpHeapEx(memBase, size, MEM_HEAP_OPTION_THREADSAFE);
-		return s_memoryPoolHeapPtr ? 0 : -1;
+		return 0;
 	}
 
 	void ProcUISetBucketStorage(void* memBase, uint32 size)

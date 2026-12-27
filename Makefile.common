@@ -367,6 +367,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/ntag/ntag.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/padscore/padscore.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/proc_ui/proc_ui.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/proc_ui/procui_cb.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_aux.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_exports.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_ist.cpp \

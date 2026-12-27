@@ -1192,6 +1192,14 @@ jobs:
           make -C test/vpad_input clean
           SANITIZER=address,undefined ./test/vpad_input/run_tests.sh
 
+      - name: "proc_ui callbacks"
+        # proc_ui's callback lists and memory size in C (C89) against the
+        # C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/procui_cb/run_tests.sh
+          make -C test/procui_cb clean
+          SANITIZER=address,undefined ./test/procui_cb/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1674,6 +1682,10 @@ jobs:
       - name: "GamePad buttons"
         # the C buttons against standalone's, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/vpad_input/run_tests.sh
+
+      - name: "proc_ui callbacks"
+        # the C lists against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/procui_cb/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
