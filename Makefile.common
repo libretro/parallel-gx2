@@ -351,6 +351,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_olv/nn_olv_UploadFavoriteTypes.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_pdm/nn_pdm.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_save/nn_save.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/nn_save/save_path.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_sl/nn_sl.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_spm/nn_spm.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_temp/nn_temp.cpp \

@@ -12,6 +12,8 @@
 #include "Cafe/CafeSystem.h"
 #include "Cafe/Filesystem/fsc.h"
 
+#include "Cafe/OS/libs/nn_save/save_path.h"
+
 #define SAVE_STATUS_OK ((FSStatus)FS_RESULT::SUCCESS)
 #define SAVE_MAX_PATH_SIZE (FSA_CMD_PATH_MAX_LENGTH)
 
@@ -94,27 +96,10 @@ namespace save
 		return 0;
 	}
 
+	// the paths in save_path.c
 	bool GetAbsoluteFullPath(uint32 persistentId, const char* subDir, char* outPath)
 	{
-		int size;
-		if (persistentId != 0)
-		{
-			if (subDir)
-				size = snprintf(outPath, SAVE_MAX_PATH_SIZE - 1, "/vol/save/%08x/%s", persistentId, subDir);
-			else
-				size = snprintf(outPath, SAVE_MAX_PATH_SIZE - 1, "/vol/save/%08x/", persistentId);
-		}
-		else
-		{
-			if (subDir)
-				size = snprintf(outPath, SAVE_MAX_PATH_SIZE - 1, "/vol/save/common/%s", subDir);
-			else
-				size = snprintf(outPath, SAVE_MAX_PATH_SIZE - 1, "/vol/save/common/");
-		}
-
-		if (size < SAVE_MAX_PATH_SIZE - 1)
-			return true;
-		return false;
+		return save_path_own(outPath, SAVE_MAX_PATH_SIZE, persistentId, subDir);
 	}
 
 	FS_RESULT GetAbsoluteFullPathOtherApplication(uint32 persistentId, uint64 titleId, const char* subDir, char* outPath)
@@ -123,39 +108,15 @@ namespace save
 		if(acp::ACPGetApplicationBox(&applicationBox, titleId) != acp::ACPStatus::SUCCESS)
 			return FS_RESULT::NOT_FOUND;
 
-		sint32 written = 0;
-		if(applicationBox == 3)	
+		// only the internal storage's (a title on USB storage was given a
+		// path that was never written)
+		if (applicationBox != 3)
 		{
-			if(persistentId != 0)
-			{
-				if (subDir)
-					written = snprintf(outPath, SAVE_MAX_PATH_SIZE - 1, "/vol/storage_mlc01/usr/save/%08x/%08x/user/%08x/%s",
-						GetTitleIdHigh(titleId), GetTitleIdLow(titleId), persistentId, subDir);
-				else
-					written = snprintf(outPath, SAVE_MAX_PATH_SIZE - 1, "/vol/storage_mlc01/usr/save/%08x/%08x/user/%08x/",
-						GetTitleIdHigh(titleId), GetTitleIdLow(titleId), persistentId);
-			}	
-			else
-			{
-				if (subDir)
-					written = snprintf(outPath, SAVE_MAX_PATH_SIZE - 1, "/vol/storage_mlc01/usr/save/%08x/%08x/user/common/%s",
-						GetTitleIdHigh(titleId), GetTitleIdLow(titleId), subDir);
-				else
-					written = snprintf(outPath, SAVE_MAX_PATH_SIZE - 1, "/vol/storage_mlc01/usr/save/%08x/%08x/user/common/",
-						GetTitleIdHigh(titleId), GetTitleIdLow(titleId));
-			}
-		}
-		else if(applicationBox == 4)
-		{
-			cemu_assert_unimplemented();
-		}
-		else 
+			cemuLog_logOnce(LogType::APIErrors, "nn_save: title {:016x} is not on the internal storage", titleId);
 			return FS_RESULT::NOT_FOUND;
-
-		if (written < SAVE_MAX_PATH_SIZE - 1)
+		}
+		if (save_path_other(outPath, SAVE_MAX_PATH_SIZE, titleId, persistentId, subDir))
 			return FS_RESULT::SUCCESS;
-
-		cemu_assert_suspicious();
 		return FS_RESULT::FATAL_ERROR;
 	}
 
@@ -253,12 +214,11 @@ namespace save
 
 			sint32 fscStatus = FSC_STATUS_FILE_NOT_FOUND;
 			char path[256];
-			sprintf(path, "%susr/save/%08x/", "/vol/storage_mlc01/", high);
-			fsc_createDir(path, &fscStatus);
-			sprintf(path, "%susr/save/%08x/%08x/", "/vol/storage_mlc01/", high, low);
-			fsc_createDir(path, &fscStatus);
-			sprintf(path, "%susr/save/%08x/%08x/meta/", "/vol/storage_mlc01/", high, low);
-			fsc_createDir(path, &fscStatus);
+			for (int depth = 0; depth < 3; depth++)
+			{
+				if (save_path_title_dir(path, sizeof(path), high, low, depth))
+					fsc_createDir(path, &fscStatus);
+			}
 
 			iosu::acp::CreateSaveMetaFiles(ActiveSettings::GetPersistentId(), titleId);
 		}

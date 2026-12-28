@@ -1200,6 +1200,14 @@ jobs:
           make -C test/procui_cb clean
           SANITIZER=address,undefined ./test/procui_cb/run_tests.sh
 
+      - name: "nn_save paths"
+        # nn_save's paths in C (C89) against the C++ they replace, to and
+        # past FSA's limit; plain and under ASan + UBSan
+        run: |
+          ./test/save_path/run_tests.sh
+          make -C test/save_path clean
+          SANITIZER=address,undefined ./test/save_path/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1686,6 +1694,10 @@ jobs:
       - name: "proc_ui callbacks"
         # the C lists against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/procui_cb/run_tests.sh
+
+      - name: "nn_save paths"
+        # the C paths against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/save_path/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
