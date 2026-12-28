@@ -204,6 +204,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteGpuCothread.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteGpuWake.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteIndices.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Core/latte_indices.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteOverlay.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LattePerformanceMonitor.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteQuery.cpp \

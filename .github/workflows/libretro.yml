@@ -1208,6 +1208,15 @@ jobs:
           make -C test/save_path clean
           SANITIZER=address,undefined ./test/save_path/run_tests.sh
 
+      - name: "Draw indices"
+        # a draw's indices in C (C89, SSE4.1 and AVX2 paths) against the
+        # C++ they replace, little-endian turns and sizes past 32 bits;
+        # plain and under ASan + UBSan
+        run: |
+          ./test/latte_indices/run_tests.sh
+          make -C test/latte_indices clean
+          SANITIZER=address,undefined ./test/latte_indices/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1698,6 +1707,10 @@ jobs:
       - name: "nn_save paths"
         # the C paths against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/save_path/run_tests.sh
+
+      - name: "Draw indices"
+        # the C indices against the C++ they replace, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/latte_indices/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
