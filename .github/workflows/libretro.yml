@@ -1226,6 +1226,19 @@ jobs:
           make -C test/pm4_scan clean
           SANITIZER=address,undefined ./test/pm4_scan/run_tests.sh
 
+      - name: "Copy shader parse and fetch shader formats"
+        # a geometry shader's copy shader parsed in C (C89), and the vertex
+        # attribute sizes and fetch shader program hash in C, against the
+        # C++ they replace; a fetch clause past the program refused; plain
+        # and under ASan + UBSan
+        run: |
+          ./test/gs_copy/run_tests.sh
+          make -C test/gs_copy clean
+          SANITIZER=address,undefined ./test/gs_copy/run_tests.sh
+          ./test/fetch_fmt/run_tests.sh
+          make -C test/fetch_fmt clean
+          SANITIZER=address,undefined ./test/fetch_fmt/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1724,6 +1737,12 @@ jobs:
       - name: "Command buffer read ahead"
         # the C read ahead against the C++ it replaces, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/pm4_scan/run_tests.sh
+
+      - name: "Copy shader parse and fetch shader formats"
+        # the C parse, sizes and hash against the C++ they replace, built by MinGW
+        run: |
+          CC=gcc CXX=g++ EXE=.exe ./test/gs_copy/run_tests.sh
+          CC=gcc CXX=g++ EXE=.exe ./test/fetch_fmt/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

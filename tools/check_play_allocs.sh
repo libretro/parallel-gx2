@@ -102,7 +102,13 @@ src/Cafe/HW/Latte/LegacyShaderDecompiler/LatteDecompilerAnalyzer.cpp LatteDecomp
 src/Cafe/HW/Latte/LegacyShaderDecompiler/LatteDecompilerAnalyzer.cpp LatteDecompiler_analyzeSubroutine
 src/Cafe/HW/Latte/LegacyShaderDecompiler/LatteDecompilerAnalyzer.cpp _remapUniformAccess
 src/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp LatteGSCopyShaderParser_parse
-src/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp LatteGSCopyShaderParser_addStreamWrite
+src/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp LatteGSCopyShaderParser_getExportTypeByOffset
+src/Cafe/HW/Latte/Core/gs_copy_parse.c word_at
+src/Cafe/HW/Latte/Core/gs_copy_parse.c add_fetched
+src/Cafe/HW/Latte/Core/gs_copy_parse.c param_of
+src/Cafe/HW/Latte/Core/gs_copy_parse.c parse_vtx
+src/Cafe/HW/Latte/Core/gs_copy_parse.c gs_copy_parse
+src/Cafe/HW/Latte/Core/gs_copy_parse.c gs_copy_export_by_offset
 src/Cafe/HW/Latte/Core/LatteShader.cpp LatteShader_CreateShaderFromDecompilerOutput
 src/Cafe/HW/Latte/Core/LatteShader.cpp LatteShader_CompileSeparableVertexShader
 src/Cafe/HW/Latte/Core/LatteShader.cpp LatteShader_CompileSeparableGeometryShader
@@ -2113,6 +2119,9 @@ src/Cafe/HW/Latte/Core/FetchShader.cpp LatteFetchShader::CheckIfVerticesNeedManu
 src/Cafe/HW/Latte/Core/FetchShader.cpp _fetchShaderDecompiler_parseVTXClause
 src/Cafe/HW/Latte/Core/FetchShader.cpp _fetchShaderDecompiler_parseCF
 src/Cafe/HW/Latte/Core/FetchShader.cpp LatteFetchShader::CalculateCacheHash
+src/Cafe/HW/Latte/Core/fetch_fmt.c fs_attrib_size
+src/Cafe/HW/Latte/Core/fetch_fmt.c fs_attrib_alignment
+src/Cafe/HW/Latte/Core/fetch_fmt.c fs_program_hash
 src/Cafe/HW/Latte/Core/FetchShader.cpp LatteFetchShader::FindInCacheByHash
 src/Cafe/HW/Latte/Core/FetchShader.cpp _getFSProgramPtr
 src/Cafe/HW/Latte/Core/FetchShader.cpp _getFSProgramSize
@@ -2254,10 +2263,7 @@ src/Cafe/HW/Latte/Core/LatteCommandProcessor.cpp LatteCP_dumpCommandBufferError
 src/Cafe/HW/Latte/Core/LatteCommandProcessor.cpp LatteCP_processCommandBuffer_continuousDrawPass
 src/Cafe/HW/Latte/Core/LatteCommandProcessor.cpp LatteCP_processCommandBuffer
 src/Cafe/HW/Latte/Core/LatteCommandProcessor.cpp LatteCP_ProcessRingbuffer
-src/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp LatteGSCopyShaderParser_addFetchedParam
-src/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp LatteGSCopyShaderParser_assignRegisterParameterOutput
 src/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp LatteGSCopyShaderParser_getExportTypeByOffset
-src/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp LatteGSCopyShaderParser_parseClauseVtx
 src/Cafe/HW/Latte/Core/LatteGpuCothread.cpp Trampoline
 src/Cafe/HW/Latte/Core/LatteGpuCothread.cpp LatteGpuCothread_Start
 src/Cafe/HW/Latte/Core/LatteGpuCothread.cpp LatteGpuCothread_Exists

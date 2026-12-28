@@ -19,7 +19,7 @@ ifneq (,$(findstring mingw,$(CXX)))
    EXE := .exe
 endif
 SRCS := fetch_shader_test.cpp stubs.cpp $(SRC)/Cafe/HW/Latte/Core/FetchShader.cpp
-C_SRCS := $(SRC)/util/helpers/obj_pool.c $(SRC)/util/helpers/lf_ring.c $(SRC)/util/helpers/u64_map.c $(LRC)/hash/lrc_hash.c
+C_SRCS := $(SRC)/util/helpers/obj_pool.c $(SRC)/util/helpers/lf_ring.c $(SRC)/util/helpers/u64_map.c $(LRC)/hash/lrc_hash.c $(SRC)/Cafe/HW/Latte/Core/fetch_fmt.c
 
 fetch_shader_test$(EXE): $(SRCS) $(C_SRCS) $(SRC)/Cafe/HW/Latte/Core/FetchShader.h
 	for f in $(C_SRCS); do $(CC) $(FLAGS) -std=gnu99 -c $$f -o $$(basename $$f .c).o || exit 1; done

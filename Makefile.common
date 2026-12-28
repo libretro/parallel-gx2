@@ -196,11 +196,13 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Common/RegisterSerializer.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Common/ShaderSerializer.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/FetchShader.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Core/fetch_fmt.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteAsyncCommands.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteBufferCache.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteBufferData.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteCommandProcessor.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteGSCopyShaderParser.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Core/gs_copy_parse.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteGpuCothread.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteGpuWake.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteIndices.cpp \
