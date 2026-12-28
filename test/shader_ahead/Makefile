@@ -7,11 +7,13 @@
 LRC := ../../dependencies/libretro-common
 SRC := ../../src
 DEP := ../../dependencies
+CC ?= gcc
 CXX ?= g++
 FLAGS := -O1 -g -I$(SRC) -I$(LRC)/include -Wno-multichar -I$(DEP)/boost-compat -I$(DEP)/fmt/include \
 	-include $(SRC)/Common/precompiled.h
 ifneq ($(SANITIZER),)
-   FLAGS += -fsanitize=$(SANITIZER) -fno-omit-frame-pointer
+   SANFLAGS := -fsanitize=$(SANITIZER) -fno-omit-frame-pointer
+   FLAGS += $(SANFLAGS)
 endif
 LIBS := -lpthread
 ifneq (,$(or $(findstring mingw,$(CXX)),$(filter Windows_NT,$(OS))))
@@ -19,9 +21,13 @@ ifneq (,$(or $(findstring mingw,$(CXX)),$(filter Windows_NT,$(OS))))
    EXE := .exe
 endif
 
-shader_ahead_test$(EXE): shader_ahead_test.cpp $(SRC)/Cafe/HW/Latte/Core/LattePM4Scan.cpp $(SRC)/Cafe/HW/Latte/Core/LattePM4Scan.h $(SRC)/util/helpers/AheadSlots.h \
+PM4_C := $(SRC)/Cafe/HW/Latte/Core/pm4_scan.c
+
+shader_ahead_test$(EXE): shader_ahead_test.cpp $(SRC)/Cafe/HW/Latte/Core/LattePM4Scan.cpp $(SRC)/Cafe/HW/Latte/Core/LattePM4Scan.h $(PM4_C) $(SRC)/Cafe/HW/Latte/Core/pm4_scan.h $(SRC)/util/helpers/AheadSlots.h \
 	$(SRC)/Cafe/HW/Latte/Core/LatteShaderKeys.h $(SRC)/Cafe/HW/Latte/Core/LatteDrawPathCounts.h $(SRC)/Cafe/HW/Latte/Core/LatteShaderAheadRules.h
-	$(CXX) $(FLAGS) -std=gnu++20 shader_ahead_test.cpp $(SRC)/Cafe/HW/Latte/Core/LattePM4Scan.cpp $(LIBS) -o $@
+	$(CC) -O1 -g -fno-strict-aliasing -I$(SRC) -I$(LRC)/include $(SANFLAGS) -c $(PM4_C) -o pm4_scan.o
+	$(CXX) $(FLAGS) -std=gnu++20 shader_ahead_test.cpp $(SRC)/Cafe/HW/Latte/Core/LattePM4Scan.cpp pm4_scan.o $(LIBS) -o $@
+	rm -f pm4_scan.o
 
 clean:
-	rm -f shader_ahead_test shader_ahead_test.exe
+	rm -f shader_ahead_test shader_ahead_test.exe pm4_scan.o

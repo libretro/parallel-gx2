@@ -14,12 +14,12 @@
 #define IT_MEM_WRITE				0x3D
 #define IT_SURFACE_SYNC				0x43
 #define IT_EVENT_WRITE				0x46
-#define IT_EVENT_WRITE_EOP			0x47	// end of pipe
+#define IT_EVENT_WRITE_EOP			0x47	/* end of pipe */
 
 #define IT_LOAD_CONFIG_REG			0x60
 #define IT_LOAD_CONTEXT_REG			0x61
 #define IT_LOAD_ALU_CONST			0x62
-#define IT_LOAD_BOOL_CONST			0x63 // not used?
+#define IT_LOAD_BOOL_CONST			0x63 /* not used? */
 #define IT_LOAD_LOOP_CONST			0x64
 #define IT_LOAD_RESOURCE			0x65
 #define IT_LOAD_SAMPLER				0x66
@@ -41,7 +41,7 @@
 #define LATTE_REG_BASE_RESOURCE		0xE000
 #define LATTE_REG_BASE_SAMPLER		0xF000
 
-// emulator only
+/* emulator only */
 #define IT_HLE_COPY_SURFACE_NEW					0xEE
 #define IT_HLE_SYNC_ASYNC_OPERATIONS			0xEF
 #define IT_HLE_REQUEST_SWAP_BUFFERS				0xF0

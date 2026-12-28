@@ -1217,6 +1217,15 @@ jobs:
           make -C test/latte_indices clean
           SANITIZER=address,undefined ./test/latte_indices/run_tests.sh
 
+      - name: "Command buffer read ahead"
+        # the read ahead of a command buffer in C (C89) against the C++ it
+        # replaces: random buffers, calls, loads and waits, the shader input
+        # digests; plain and under ASan + UBSan
+        run: |
+          ./test/pm4_scan/run_tests.sh
+          make -C test/pm4_scan clean
+          SANITIZER=address,undefined ./test/pm4_scan/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1711,6 +1720,10 @@ jobs:
       - name: "Draw indices"
         # the C indices against the C++ they replace, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/latte_indices/run_tests.sh
+
+      - name: "Command buffer read ahead"
+        # the C read ahead against the C++ it replaces, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/pm4_scan/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
