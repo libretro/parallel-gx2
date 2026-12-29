@@ -442,6 +442,9 @@ src/Cafe/IOSU/legacy/iosu_act.cpp iosuAct_isAccountDataLoaded
 src/Cafe/IOSU/legacy/iosu_act.cpp iosuAct_waitForAccountData
 src/Cafe/IOSU/legacy/iosu_act.cpp iosuAct_acquirePrincipalIdByAccountId
 src/Cafe/IOSU/legacy/iosu_act.cpp iosuAct_getAccountIndexBySlot
+src/Cafe/OS/libs/nn_act/act_util.c act_slot_index
+src/Cafe/OS/libs/nn_act/act_util.c act_copy_str
+src/Cafe/OS/libs/nn_act/act_util.c act_mii_name
 src/Cafe/IOSU/legacy/iosu_act.cpp iosuAct_getAccountIdOfCurrentAccount
 src/Cafe/IOSU/legacy/iosu_act.cpp ServerActErrorCodeToNNResult
 src/Cafe/IOSU/legacy/iosu_act.cpp iosuAct_thread

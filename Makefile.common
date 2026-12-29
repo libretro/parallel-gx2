@@ -334,6 +334,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/nlibnss/nlibnss.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_ac/nn_ac.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_acp/nn_acp.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/nn_act/act_util.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_act/nn_act.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_aoc/nn_aoc.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/nn_boss/nn_boss.cpp \

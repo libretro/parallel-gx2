@@ -6,6 +6,7 @@
 #include "Cafe/OS/libs/nn_common.h"
 #include "Cafe/CafeSystem.h"
 #include "Common/CafeString.h"
+#include "Cafe/OS/libs/nn_act/act_util.h"
 
 sint32 numAccounts = 1;
 
@@ -59,6 +60,8 @@ namespace act
 
 		uint32 GetMiiEx(void* miiData, uint8 slot)
 		{
+			if (!miiData)
+				return ACT_RESULT_INVALID_PTR;
 			actPrepareRequest2();
 			actRequest->requestCode = IOSU_ARC_MIIDATA;
 			actRequest->accountSlot = slot;
@@ -71,6 +74,8 @@ namespace act
 
 		uint32 GetUuidEx(uint8* uuid, uint8 slot, sint32 name)
 		{
+			if (!uuid)
+				return ACT_RESULT_INVALID_PTR;
 			actPrepareRequest2();
 			actRequest->requestCode = IOSU_ARC_UUID;
 			actRequest->accountSlot = slot;
@@ -85,6 +90,8 @@ namespace act
 
 		uint32 GetSimpleAddressIdEx(uint32be* simpleAddressId, uint8 slot)
 		{
+			if (!simpleAddressId)
+				return ACT_RESULT_INVALID_PTR;
 			actPrepareRequest2();
 			actRequest->requestCode = IOSU_ARC_SIMPLEADDRESS;
 			actRequest->accountSlot = slot;
@@ -98,6 +105,8 @@ namespace act
 
 		uint32 GetTransferableIdEx(uint64* transferableId, uint32 unique, uint8 slot)
 		{
+			if (!transferableId)
+				return ACT_RESULT_INVALID_PTR;
 			actPrepareRequest2();
 			actRequest->requestCode = IOSU_ARC_TRANSFERABLEID;
 			actRequest->accountSlot = slot;
@@ -112,6 +121,8 @@ namespace act
 
 		uint32 AcquireIndependentServiceToken(independentServiceToken_t* token, const char* clientId, uint32 cacheDurationInSeconds)
 		{
+			if (!token)
+				return ACT_RESULT_INVALID_PTR;
 			memset(token, 0, sizeof(independentServiceToken_t));
 			actPrepareRequest();
 			actRequest->accountSlot = iosu::act::ACT_SLOT_CURRENT;
@@ -119,7 +130,8 @@ namespace act
 			actRequest->titleId = CafeSystem::GetForegroundTitleId();
 			actRequest->titleVersion = CafeSystem::GetForegroundTitleVersion();
 			actRequest->expiresIn = cacheDurationInSeconds;
-			strcpy(actRequest->clientId, clientId);
+			// a guest's client id, at most what the request holds
+			act_copy_str(actRequest->clientId, sizeof(actRequest->clientId), clientId, sizeof(actRequest->clientId));
 
 			uint32 resultCode = __depr__IOS_Ioctlv(IOS_DEVICE_ACT, IOSU_ACT_REQUEST_CEMU, 1, 1, actBufferVector);
 
@@ -200,19 +212,23 @@ void nnActExport_IsSlotOccupied(PPCInterpreter_t* hCPU)
 uint32 GetAccountIdEx(char* accountId, uint8 slot)
 {
 	// returns zero for non-network accounts?
+	if (!accountId)
+		return ACT_RESULT_INVALID_PTR;
 	actPrepareRequest2();
 	actRequest->requestCode = IOSU_ARC_ACCOUNT_ID;
 	actRequest->accountSlot = slot;
 
 	uint32 result = _doCemuActRequest(actRequest);
 
-	strcpy(accountId, actRequest->resultString.strBuffer);
+	act_copy_str(accountId, ACT_ACCOUNTID_LENGTH, actRequest->resultString.strBuffer, sizeof(actRequest->resultString.strBuffer));
 
 	return result;
 }
 
 uint32 GetPrincipalIdEx(uint32be* principalId, uint8 slot)
 {
+	if (!principalId)
+		return ACT_RESULT_INVALID_PTR;
 	actPrepareRequest2();
 	actRequest->requestCode = IOSU_ARC_PRINCIPALID;
 	actRequest->accountSlot = slot;
@@ -226,13 +242,15 @@ uint32 GetPrincipalIdEx(uint32be* principalId, uint8 slot)
 
 uint32 GetCountryEx(char* country, uint8 slot)
 {
+	if (!country)
+		return ACT_RESULT_INVALID_PTR;
 	actPrepareRequest2();
 	actRequest->requestCode = IOSU_ARC_COUNTRY;
 	actRequest->accountSlot = slot;
 
 	uint32 result = _doCemuActRequest(actRequest);
 
-	strcpy(country, actRequest->resultString.strBuffer);
+	act_copy_str(country, 3, actRequest->resultString.strBuffer, sizeof(actRequest->resultString.strBuffer)); // two letters
 
 	return result;
 }
@@ -284,7 +302,11 @@ void nnActExport_GetSimpleAddressIdEx(PPCInterpreter_t* hCPU)
 	ppcDefineParamU32BEPtr(simpleAddressId, 0);
 	ppcDefineParamU8(slot, 1);
 
-	nn::act::GetSimpleAddressIdEx(simpleAddressId, slot);
+	if (nn::act::GetSimpleAddressIdEx(simpleAddressId, slot) == ACT_RESULT_INVALID_PTR)
+	{
+		osLib_returnFromFunction(hCPU, ACT_RESULT_INVALID_PTR);
+		return;
+	}
 
 	osLib_returnFromFunction(hCPU, 0); // ResultSuccess
 }
@@ -303,8 +325,12 @@ void nnActExport_GetPrincipalIdEx(PPCInterpreter_t* hCPU)
 	cemuLog_logDebug(LogType::Force, "nn_act.GetPrincipalIdEx(0x{:08x}, {})", hCPU->gpr[3], hCPU->gpr[4]&0xFF);
 	ppcDefineParamU32BEPtr(principalId, 0);
 	ppcDefineParamU8(slot, 1);
-	GetPrincipalIdEx(principalId, slot);
-	
+	if (GetPrincipalIdEx(principalId, slot) == ACT_RESULT_INVALID_PTR)
+	{
+		osLib_returnFromFunction(hCPU, ACT_RESULT_INVALID_PTR);
+		return;
+	}
+
 	osLib_returnFromFunction(hCPU, 0); // ResultSuccess
 }
 
@@ -334,7 +360,7 @@ void nnActExport_GetTransferableIdEx(PPCInterpreter_t* hCPU)
 	
 	uint32 r = nn::act::GetTransferableIdEx(transferableId, unique, slot);
 
-	osLib_returnFromFunction(hCPU, 0); // ResultSuccess
+	osLib_returnFromFunction(hCPU, r == ACT_RESULT_INVALID_PTR ? r : 0); // ResultSuccess
 }
 
 void nnActExport_GetPersistentId(PPCInterpreter_t* hCPU)
@@ -381,7 +407,8 @@ void nnActExport_GetHostServerSettings(PPCInterpreter_t* hCPU)
 {
 	cemuLog_logDebug(LogType::Force, "GetHostServerSettings() - stub");
 	ppcDefineParamStr(ukn, 1);
-	strcpy(ukn, "");
+	if (ukn)
+		*ukn = '\0';
 	osLib_returnFromFunction(hCPU, 0x00000000);
 }
 
@@ -414,19 +441,17 @@ void nnActExport_GetMiiName(PPCInterpreter_t* hCPU)
 	cemuLog_logDebug(LogType::Force, "GetMiiName(0x{:08x})", hCPU->gpr[3]);
 	ppcDefineParamWStrBE(miiName, 0);
 
+	if (!miiName)
+	{
+		osLib_returnFromFunction(hCPU, ACT_RESULT_INVALID_PTR);
+		return;
+	}
+
 	StackAllocator<FFLData_t> miiData;
 
 	uint32 r = nn::act::GetMiiEx(&miiData, iosu::act::ACT_SLOT_CURRENT);
-	// extract name
-	sint32 miiNameLength = 0;
-	for (sint32 i = 0; i < MII_FFL_NAME_LENGTH; i++)
-	{
-		miiName[i] = miiData->miiName[i];
-		if (miiData->miiName[i] == (const uint16be)'\0')
-			break;
-		miiNameLength = i+1;
-	}
-	miiName[miiNameLength] = '\0';
+	// the name, at most its length and terminated
+	act_mii_name(reinterpret_cast<uint8_t*>(miiName), reinterpret_cast<const uint8_t*>(miiData->miiName), MII_FFL_NAME_LENGTH);
 
 	osLib_returnFromFunction(hCPU, 0);
 }
@@ -437,19 +462,17 @@ void nnActExport_GetMiiNameEx(PPCInterpreter_t* hCPU)
 	ppcDefineParamWStrBE(miiName, 0);
 	ppcDefineParamU8(slot, 1);
 
+	if (!miiName)
+	{
+		osLib_returnFromFunction(hCPU, ACT_RESULT_INVALID_PTR);
+		return;
+	}
+
 	StackAllocator<FFLData_t> miiData;
 
 	uint32 r = nn::act::GetMiiEx(&miiData, slot);
-	// extract name
-	sint32 miiNameLength = 0;
-	for (sint32 i = 0; i < MII_FFL_NAME_LENGTH; i++)
-	{
-		miiName[i] = miiData->miiName[i];
-		if (miiData->miiName[i] == (const uint16be)'\0')
-			break;
-		miiNameLength = i + 1;
-	}
-	miiName[miiNameLength] = '\0';
+	// the name, at most its length and terminated
+	act_mii_name(reinterpret_cast<uint8_t*>(miiName), reinterpret_cast<const uint8_t*>(miiData->miiName), MII_FFL_NAME_LENGTH);
 
 	osLib_returnFromFunction(hCPU, 0);
 }
@@ -508,8 +531,8 @@ void nnActExport_GetUuid(PPCInterpreter_t* hCPU)
 {
 	cemuLog_logDebug(LogType::Force, "nn_act.GetUuid(0x{:08x})", hCPU->gpr[3]);
 	ppcDefineParamUStr(uuid, 0);
-	nn::act::GetUuidEx(uuid, iosu::act::ACT_SLOT_CURRENT);
-	osLib_returnFromFunction(hCPU, 0); // 0 -> result ok
+	const uint32 r = nn::act::GetUuidEx(uuid, iosu::act::ACT_SLOT_CURRENT);
+	osLib_returnFromFunction(hCPU, r == ACT_RESULT_INVALID_PTR ? r : 0); // 0 -> result ok
 }
 
 void nnActExport_GetUuidEx(PPCInterpreter_t* hCPU)
@@ -517,8 +540,8 @@ void nnActExport_GetUuidEx(PPCInterpreter_t* hCPU)
 	cemuLog_logDebug(LogType::Force, "nn_act.GetUuidEx(0x{:08x},0x{:02x})", hCPU->gpr[3], hCPU->gpr[3]&0xFF);
 	ppcDefineParamUStr(uuid, 0);
 	ppcDefineParamU8(slot, 1);
-	nn::act::GetUuidEx(uuid, slot);
-	osLib_returnFromFunction(hCPU, 0); // 0 -> result ok
+	const uint32 r = nn::act::GetUuidEx(uuid, slot);
+	osLib_returnFromFunction(hCPU, r == ACT_RESULT_INVALID_PTR ? r : 0); // 0 -> result ok
 }
 
 void nnActExport_GetUuidEx2(PPCInterpreter_t* hCPU)
@@ -527,16 +550,16 @@ void nnActExport_GetUuidEx2(PPCInterpreter_t* hCPU)
 	ppcDefineParamUStr(uuid, 0);
 	ppcDefineParamU8(slot, 1);
 	ppcDefineParamS32(name, 2);
-	nn::act::GetUuidEx(uuid, iosu::act::ACT_SLOT_CURRENT, name);
-	osLib_returnFromFunction(hCPU, 0); // 0 -> result ok
+	const uint32 r = nn::act::GetUuidEx(uuid, iosu::act::ACT_SLOT_CURRENT, name);
+	osLib_returnFromFunction(hCPU, r == ACT_RESULT_INVALID_PTR ? r : 0); // 0 -> result ok
 }
 
 void nnActExport_GetAccountId(PPCInterpreter_t* hCPU)
 {
 	cemuLog_logDebug(LogType::Force, "nn_act.GetAccountId(0x{:08x})", hCPU->gpr[3]);
 	ppcDefineParamUStr(accId, 0);
-	GetAccountIdEx((char*)accId, iosu::act::ACT_SLOT_CURRENT);
-	osLib_returnFromFunction(hCPU, 0);
+	const uint32 r = GetAccountIdEx((char*)accId, iosu::act::ACT_SLOT_CURRENT);
+	osLib_returnFromFunction(hCPU, r == ACT_RESULT_INVALID_PTR ? r : 0);
 }
 
 void nnActExport_GetAccountIdEx(PPCInterpreter_t* hCPU)
@@ -544,8 +567,8 @@ void nnActExport_GetAccountIdEx(PPCInterpreter_t* hCPU)
 	cemuLog_logDebug(LogType::Force, "nn_act.GetAccountIdEx(0x{:08x}, 0x{:02x})", hCPU->gpr[3], hCPU->gpr[3] & 0xFF);
 	ppcDefineParamUStr(accId, 0);
 	ppcDefineParamU8(slot, 1);
-	GetAccountIdEx((char*)accId, slot);
-	osLib_returnFromFunction(hCPU, 0);
+	const uint32 r = GetAccountIdEx((char*)accId, slot);
+	osLib_returnFromFunction(hCPU, r == ACT_RESULT_INVALID_PTR ? r : 0);
 }
 
 void nnActExport_GetParentalControlSlotNoEx(PPCInterpreter_t* hCPU)
@@ -553,6 +576,11 @@ void nnActExport_GetParentalControlSlotNoEx(PPCInterpreter_t* hCPU)
 	// GetParentalControlSlotNoEx(uint8* output, uint8 slot)
 	cemuLog_logDebug(LogType::Force, "nn_act.GetParentalControlSlotNoEx(0x{:08x}, 0x{:02x})", hCPU->gpr[3], hCPU->gpr[4]);
 	//memory_writeU8(hCPU->gpr[3], 0x01); // returned slot no (slot indices start at 1)
+	if (hCPU->gpr[3] == MPTR_NULL)
+	{
+		osLib_returnFromFunction(hCPU, ACT_RESULT_INVALID_PTR);
+		return;
+	}
 	memory_writeU8(hCPU->gpr[3], 1); // 0 -> No parental control for slot?
 	//memory_writeU8(hCPU->gpr[3], 0); // 0 -> No parental control for slot?
 	osLib_returnFromFunction(hCPU, 0);
@@ -576,9 +604,14 @@ void nnActExport_GetSlotNoEx(PPCInterpreter_t* hCPU)
 	cemuLog_logDebug(LogType::Force, "nn_act.GetSlotNoEx(...)");
 	// get slot no by uuid
 	ppcDefineParamUStr(uuid, 0);
+	if (!uuid)
+	{
+		osLib_returnFromFunction(hCPU, 0); // no account
+		return;
+	}
 
-	// get slot no for a specific uuid
-	for (uint8 i = 1; i < 12; i++)
+	// get slot no for a specific uuid, of every slot
+	for (uint8 i = 1; i <= ACT_MAX_ACCOUNTS; i++)
 	{
 		uint8 accUuid[16]{};
 		nn::act::GetUuidEx(accUuid, i);
@@ -626,6 +659,11 @@ void nnActExport_AcquireNexServiceToken(PPCInterpreter_t* hCPU)
 {
 	ppcDefineParamStructPtr(token, nexServiceToken_t, 0);
 	ppcDefineParamU32(serverId, 1);
+	if (!token)
+	{
+		osLib_returnFromFunction(hCPU, ACT_RESULT_INVALID_PTR);
+		return;
+	}
 	memset(token, 0, sizeof(nexServiceToken_t));
 	actPrepareRequest();
 	actRequest->accountSlot = iosu::act::ACT_SLOT_CURRENT;
@@ -671,10 +709,16 @@ void nnActExport_AcquirePrincipalIdByAccountId(PPCInterpreter_t* hCPU)
 	ppcDefineParamMEMPTR(principalId, uint32be, 0);
 	ppcDefineParamMEMPTR(nnid, char, 1);
 	ppcDefineParamU32(ukn, 2); // some option, can be 0 or 1 ?
-	cemuLog_logDebug(LogType::Force, "nn_act.AcquirePrincipalIdByAccountId(0x{:08x},\"{}\", {}) - last param unknown", principalId.GetMPTR(), nnid.GetPtr(), ukn);
+	cemuLog_logDebug(LogType::Force, "nn_act.AcquirePrincipalIdByAccountId(0x{:08x}, 0x{:08x}, {}) - last param unknown", principalId.GetMPTR(), nnid.GetMPTR(), ukn);
+	if (!principalId)
+	{
+		osLib_returnFromFunction(hCPU, ACT_RESULT_INVALID_PTR);
+		return;
+	}
 	actPrepareRequest2();
 	actRequest->requestCode = IOSU_ARC_ACQUIREPIDBYNNID;
-	strcpy(actRequest->clientId, nnid.GetPtr());
+	// a guest's account id, at most what the request holds
+	act_copy_str(actRequest->clientId, sizeof(actRequest->clientId), nnid.GetPtr(), sizeof(actRequest->clientId));
 
 	uint32 result = _doCemuActRequest(actRequest);
 

@@ -1239,6 +1239,15 @@ jobs:
           make -C test/fetch_fmt clean
           SANITIZER=address,undefined ./test/fetch_fmt/run_tests.sh
 
+      - name: "Account slots and strings"
+        # the account library's slot numbers, bounded strings and Mii name
+        # in C (C89) against the C++ they replace, a slot not of an account
+        # taken to no account; plain and under ASan + UBSan
+        run: |
+          ./test/act_util/run_tests.sh
+          make -C test/act_util clean
+          SANITIZER=address,undefined ./test/act_util/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1743,6 +1752,10 @@ jobs:
         run: |
           CC=gcc CXX=g++ EXE=.exe ./test/gs_copy/run_tests.sh
           CC=gcc CXX=g++ EXE=.exe ./test/fetch_fmt/run_tests.sh
+
+      - name: "Account slots and strings"
+        # the C slots, strings and Mii name against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/act_util/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

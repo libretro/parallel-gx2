@@ -14,6 +14,7 @@
 
 #include "Cemu/napi/napi.h"
 #include "Cemu/ncrypto/ncrypto.h"
+#include "Cafe/OS/libs/nn_act/act_util.h"
 
 #include "Cafe/IOSU/kernel/iosu_kernel.h"
 #include "Cafe/IOSU/nn/iosu_nn_service.h"
@@ -62,7 +63,9 @@ struct actAccountData_t
 
 #define IOSU_ACT_ACCOUNT_MAX_COUNT (0xC)
 
-actAccountData_t _actAccountData[IOSU_ACT_ACCOUNT_MAX_COUNT] = {};
+// one past the accounts: the index of no account (act_slot_index), never valid
+actAccountData_t _actAccountData[IOSU_ACT_ACCOUNT_MAX_COUNT + 1] = {};
+static_assert(IOSU_ACT_ACCOUNT_MAX_COUNT == ACT_MAX_ACCOUNTS, "the accounts");
 std::atomic_bool _actAccountDataInitialized{false};
 // What iosuAct_waitForAccountData sleeps on; loading the accounts notifies.
 // Never destroyed, as the threads that wait are detached.
@@ -83,16 +86,22 @@ void FillAccountData(const Account& account, const bool online_enabled, int inde
 	data.simpleAddressId = account.GetSimpleAddressId();
 	data.principalId = account.GetPrincipalId();
 	// NNID
-	std::copy(account.GetAccountId().begin(), account.GetAccountId().end(), data.accountId);
+	act_copy_str(data.accountId, sizeof(data.accountId), account.GetAccountId().data(), account.GetAccountId().size());
 	std::copy(account.GetAccountPasswordCache().begin(), account.GetAccountPasswordCache().end(), data.accountPasswordCache);
 	// country & language
 	data.countryIndex = account.GetCountry();
-	strcpy(data.country, NCrypto::GetCountryAsString(data.countryIndex));
-	std::copy(account.GetTimeZoneId().cbegin(), account.GetTimeZoneId().cend(), data.timeZoneId);
+	act_copy_str(data.country, sizeof(data.country), NCrypto::GetCountryAsString(data.countryIndex), sizeof(data.country));
+	act_copy_str(data.timeZoneId, sizeof(data.timeZoneId), account.GetTimeZoneId().data(), account.GetTimeZoneId().size());
 	data.utcOffset = account.GetUtcOffset() / 1'000'000;
 	// Mii
 	std::copy(account.GetMiiData().begin(), account.GetMiiData().end(), (uint8*)&data.miiData);
-	std::copy(account.GetMiiName().begin(), account.GetMiiName().end(), data.miiNickname);
+	{
+		// at most the nickname's length, the rest zero
+		const auto name = account.GetMiiName();
+		const size_t n = std::min<size_t>(name.size(), ACT_NICKNAME_LENGTH);
+		for (size_t i = 0; i < ACT_NICKNAME_LENGTH; i++)
+			data.miiNickname[i] = i < n ? (uint16)name[i] : 0;
+	}
 		
 	// if online mode is disabled, make all accounts offline
 	if(!online_enabled)
@@ -165,15 +174,11 @@ uint32 iosuAct_acquirePrincipalIdByAccountId(const char* nnid, uint32* pid)
 	return 0;
 }
 
+// a slot not of an account (0, past the last) is the index of no account,
+// whose data is never valid
 sint32 iosuAct_getAccountIndexBySlot(uint8 slot)
 {
-	if (slot == iosu::act::ACT_SLOT_CURRENT)
-		return 0;
-	if (slot == 0xFF)
-		return 0; // ?
-	cemu_assert_debug(slot != 0);
-	cemu_assert_debug(slot <= IOSU_ACT_ACCOUNT_MAX_COUNT);
-	return slot - 1;
+	return (sint32)act_slot_index(slot);
 }
 
 uint32 iosuAct_getAccountIdOfCurrentAccount()
