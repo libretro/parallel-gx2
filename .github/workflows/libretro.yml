@@ -93,6 +93,11 @@ jobs:
         # point in the core: the frontend owns the context and the surface
         run: ./tools/check_no_wsi.sh
 
+      - name: "No paths differing only in case"
+        # two tracked paths that differ only in case check out over each
+        # other on Windows and macOS, and git am refuses the patch there
+        run: ./tools/check_case_collisions.sh
+
       - name: "Pipelines from the state they are handed"
         # no live GPU registers read where a pipeline is built or keyed: one
         # loaded from the cache on a compile thread baked in the depth,
@@ -1248,6 +1253,15 @@ jobs:
           make -C test/act_util clean
           SANITIZER=address,undefined ./test/act_util/run_tests.sh
 
+      - name: "GX2 surface size and mips"
+        # a GX2Surface's size, alignment, mip levels and swizzle in C (C89)
+        # against the C++ it replaces; level counts kept to the surface and
+        # levels of no alignment taken; plain and under ASan + UBSan
+        run: |
+          ./test/gx2_surface/run_tests.sh
+          make -C test/gx2_surface clean
+          SANITIZER=address,undefined ./test/gx2_surface/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1756,6 +1770,10 @@ jobs:
       - name: "Account slots and strings"
         # the C slots, strings and Mii name against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/act_util/run_tests.sh
+
+      - name: "GX2 surface size and mips"
+        # the C surface computations against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_surface/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
