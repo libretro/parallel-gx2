@@ -315,6 +315,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Memory.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Misc.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Query.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/gx2/gx2_rt.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_RenderTarget.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Resource.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Shader.cpp \

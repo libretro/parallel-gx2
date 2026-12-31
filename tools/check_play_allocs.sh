@@ -1245,6 +1245,15 @@ src/Cafe/OS/libs/gx2/GX2_RenderTarget.cpp gx2Export_GX2SetColorBuffer
 src/Cafe/OS/libs/gx2/GX2_RenderTarget.cpp gx2Export_GX2SetDepthBuffer
 src/Cafe/OS/libs/gx2/GX2_RenderTarget.cpp gx2Export_GX2SetDRCBuffer
 src/Cafe/OS/libs/gx2/GX2_RenderTarget.cpp gx2Export_GX2MarkScanBufferCopied
+src/Cafe/OS/libs/gx2/gx2_rt.c rd
+src/Cafe/OS/libs/gx2/gx2_rt.c wr
+src/Cafe/OS/libs/gx2/gx2_rt.c level_info
+src/Cafe/OS/libs/gx2/gx2_rt.c size_reg
+src/Cafe/OS/libs/gx2/gx2_rt.c gx2rt_view
+src/Cafe/OS/libs/gx2/gx2_rt.c gx2rt_color_regs
+src/Cafe/OS/libs/gx2/gx2_rt.c gx2rt_depth_regs
+src/Cafe/OS/libs/gx2/gx2_rt.c gx2rt_color_base
+src/Cafe/OS/libs/gx2/gx2_rt.c gx2rt_depth_info
 src/Cafe/OS/libs/gx2/GX2_Shader.cpp _getVtxFormatEndianSwapDefault
 src/Cafe/OS/libs/gx2/GX2_Shader.cpp _calcFetchShaderCFCodeSize
 src/Cafe/OS/libs/gx2/GX2_Shader.cpp _calcFetchShaderClauseCodeSize

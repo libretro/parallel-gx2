@@ -10,104 +10,19 @@
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 
 #include "GX2_Command.h"
+#include "Cafe/OS/libs/gx2/gx2_rt.h"
+
+// the buffers' registers in C (gx2_rt.c), on the guest's structs
+static_assert(sizeof(GX2ColorBuffer) == GX2RT_COLOR_SIZE && offsetof(GX2ColorBuffer, reg_size) == 0x88, "the color buffer's layout");
+static_assert(sizeof(GX2DepthBuffer) == GX2RT_DEPTH_SIZE && offsetof(GX2DepthBuffer, reg_size) == 0x90, "the depth buffer's layout");
 
 void gx2Export_GX2InitColorBufferRegs(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2InitColorBufferRegs(0x{:08x})", hCPU->gpr[3]);
 	ppcDefineParamStructPtr(colorBuffer, GX2ColorBuffer, 0);
 
-	LatteAddrLib::AddrSurfaceInfo_OUT surfaceInfo;
-	LatteAddrLib::GX2CalculateSurfaceInfo(colorBuffer->surface.format, colorBuffer->surface.width, colorBuffer->surface.height, colorBuffer->surface.depth, colorBuffer->surface.dim, colorBuffer->surface.tileMode, colorBuffer->surface.aa, colorBuffer->viewMip, &surfaceInfo);
-
-	uint32 pitchHeight = (surfaceInfo.height * surfaceInfo.pitch) >> 6;
-#ifdef CEMU_DEBUG_ASSERT
-	if (colorBuffer->viewNumSlices != 1)
-		cemuLog_logDebug(LogType::Force, "GX2InitColorBufferRegs(): With unsupported slice count {}", (uint32)colorBuffer->viewNumSlices);
-	if (surfaceInfo.pitch < 7)
-		cemuLog_logDebug(LogType::Force, "GX2InitColorBufferRegs(): Pitch too small (pitch = {})", surfaceInfo.pitch);
-	if ((surfaceInfo.pitch & 7) != 0)
-		cemuLog_logDebug(LogType::Force, "GX2InitColorBufferRegs(): Pitch has invalid alignment (pitch = {})", surfaceInfo.pitch);
-	if (pitchHeight == 0)
-		cemuLog_logDebug(LogType::Force, "GX2InitColorBufferRegs(): Invalid value (pitchHeight = {})", pitchHeight);
-#endif
-
-	uint32 cSize = ((surfaceInfo.pitch >> 3) - 1) & 0x3FF;
-	cSize |= (((pitchHeight - 1) & 0xFFFFF) << 10);
-	colorBuffer->reg_size = cSize;
-	colorBuffer->reg_mask = 0;
-	// reg color_info
-	Latte::E_GX2SURFFMT format = colorBuffer->surface.format;
-	Latte::E_HWFMT hwFormat = Latte::GetHWFormat(format);
-	uint32 formatHighBits = (uint32)format & 0xF00;
-	uint32 regInfo = 0;
-	regInfo = (uint32)GX2::GetSurfaceFormatSwapMode(colorBuffer->surface.format);
-	regInfo |= ((uint32)hwFormat<<2);
-	cemu_assert_debug(LatteAddrLib::IsValidHWTileMode(surfaceInfo.hwTileMode));
-	regInfo |= ((uint32)surfaceInfo.hwTileMode << 8);
-	bool clampBlend = false;
-	if (formatHighBits == 0x000)
-	{
-		regInfo |= (0 << 12);
-		clampBlend = true;
-	}
-	else if (formatHighBits == 0x100) // integer
-	{
-		regInfo |= (4 << 12);
-	}
-	else if (formatHighBits == 0x200) // signed
-	{
-		regInfo |= (1 << 12);
-		clampBlend = true;
-	}
-	else if (formatHighBits == 0x300) // integer + signed
-	{
-		regInfo |= (5 << 12);
-	}
-	else if (formatHighBits == 0x400) // srgb
-	{
-		clampBlend = true;
-		regInfo |= (6 << 12);
-	}
-	else if (formatHighBits == 0x800) // float
-	{
-		regInfo |= (7 << 12);
-	}
-	else
-		cemu_assert_debug(false);
-	if (hwFormat == Latte::E_HWFMT::HWFMT_5_5_5_1 || hwFormat == Latte::E_HWFMT::HWFMT_10_10_10_2 )
-		regInfo |= (2 << 16);
-	else
-		regInfo &= ~(3 << 16); // COMP_SWAP_mask
-	if(colorBuffer->surface.aa != 0)
-		regInfo |= (2 << 18); // TILE_MODE
-	bool isIntegerFormat = (uint32)(format & Latte::E_GX2SURFFMT::FMT_BIT_INT) != 0;
-	if (isIntegerFormat == false)
-		regInfo |= (GX2::GetSurfaceColorBufferExportFormat(colorBuffer->surface.format) << 27); // 0 -> full, 1 -> normalized
-	if (isIntegerFormat
-		|| format ==Latte::E_GX2SURFFMT::R24_X8_UNORM
-		|| format ==Latte::E_GX2SURFFMT::R24_X8_FLOAT
-		|| format ==Latte::E_GX2SURFFMT::R32_X8_FLOAT)
-	{
-		// set the blend bypass bit for formats which dont support blending
-		regInfo |= (1<<22);
-		clampBlend = false;
-	}
-	if (clampBlend)
-		regInfo |= (1<<20); // BLEND_CLAMP_bit
-	if ((uint32)(format & Latte::E_GX2SURFFMT::FMT_BIT_FLOAT) != 0)
-		regInfo |= (1<<25); // ROUND_MODE_bit
-	colorBuffer->reg_info = regInfo;
-	// reg color_view
-	uint32 regView = 0;
-	if (colorBuffer->surface.tileMode != Latte::E_GX2TILEMODE::TM_LINEAR_SPECIAL)
-	{
-		regView |= ((uint32)colorBuffer->viewFirstSlice & 0x7FF);
-		regView |= ((((uint32)colorBuffer->viewNumSlices + (uint32)colorBuffer->viewFirstSlice - 1) & 0x7FF) << 13);
-	}
-	colorBuffer->reg_view = regView;
-	colorBuffer->reg_mask = 0;
-
-	// todo - aa stuff
+	if (colorBuffer)
+		gx2rt_color_regs((uint8_t*)colorBuffer);
 
 	osLib_returnFromFunction(hCPU, 0);
 }
@@ -117,16 +32,8 @@ void gx2Export_GX2InitDepthBufferRegs(PPCInterpreter_t* hCPU)
 	cemuLog_log(LogType::GX2, "GX2InitDepthBufferRegs(0x{:08x})", hCPU->gpr[3]);
 	ppcDefineParamStructPtr(depthBuffer, GX2DepthBuffer, 0);
 
-	LatteAddrLib::AddrSurfaceInfo_OUT surfaceInfo;
-	LatteAddrLib::GX2CalculateSurfaceInfo(depthBuffer->surface.format, depthBuffer->surface.width, depthBuffer->surface.height, depthBuffer->surface.depth, depthBuffer->surface.dim, depthBuffer->surface.tileMode, depthBuffer->surface.aa, depthBuffer->viewMip, &surfaceInfo);
-
-	cemu_assert_debug(depthBuffer->viewNumSlices != 0);
-
-	uint32 cSize = ((surfaceInfo.pitch >> 3) - 1) & 0x3FF;
-	cSize |= ((((surfaceInfo.height * surfaceInfo.pitch >> 6) - 1) & 0xFFFFF) << 10);
-
-	depthBuffer->reg_size = cSize;
-	// todo - other regs
+	if (depthBuffer)
+		gx2rt_depth_regs((uint8_t*)depthBuffer);
 
 	osLib_returnFromFunction(hCPU, 0);
 }
@@ -135,6 +42,13 @@ void gx2Export_GX2InitDepthBufferRegs(PPCInterpreter_t* hCPU)
 void gx2Export_GX2SetColorBuffer(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2SetColorBuffer(0x{:08x}, {})", hCPU->gpr[3], hCPU->gpr[4]);
+	// no buffer, or a target past the eight (it would set other registers)
+	if (hCPU->gpr[3] == MPTR_NULL || hCPU->gpr[4] >= GX2RT_TARGETS)
+	{
+		cemuLog_log(LogType::APIErrors, "GX2SetColorBuffer: no buffer or target {} past the eight", hCPU->gpr[4]);
+		osLib_returnFromFunction(hCPU, 0);
+		return;
+	}
 	GX2::GX2ReserveCmdSpace(20);
 
 	GX2ColorBuffer* colorBufferBE = (GX2ColorBuffer*)memory_getPointerFromVirtualOffset(hCPU->gpr[3]);
@@ -143,30 +57,10 @@ void gx2Export_GX2SetColorBuffer(PPCInterpreter_t* hCPU)
 	cemuLog_log(LogType::GX2, "ColorBuffer tileMode {:01x} PhysAddr {:08x} fmt {:04x} res {}x{} Mip {} Slice {}", (uint32)colorBufferBE->surface.tileMode.value(), (uint32)colorBufferBE->surface.imagePtr, (uint32)colorBufferBE->surface.format.value(), (uint32)colorBufferBE->surface.width, (uint32)colorBufferBE->surface.height, (uint32)colorBufferBE->viewMip, (uint32)colorBufferBE->viewFirstSlice);
 #endif
 
-	uint32 targetIndex = hCPU->gpr[4];
-
-	uint32 viewMip = colorBufferBE->viewMip;
-	uint32 colorBufferBase = memory_virtualToPhysical(colorBufferBE->surface.imagePtr);
-
-	if( viewMip != 0 )
-	{
-		uint32 baseImagePtr = colorBufferBE->surface.mipPtr;
-		if( viewMip == 1 )
-			colorBufferBase = memory_virtualToPhysical(baseImagePtr);
-		else
-			colorBufferBase = memory_virtualToPhysical(baseImagePtr+colorBufferBE->surface.mipOffset[viewMip-1]);
-
-	}
-
+	uint32 colorBufferBase, swizzleXor;
+	gx2rt_color_base((const uint8_t*)colorBufferBE, &colorBufferBase, &swizzleXor);
+	colorBufferBase = memory_virtualToPhysical(colorBufferBase) ^ swizzleXor;
 	Latte::E_GX2TILEMODE tileMode = colorBufferBE->surface.tileMode;
-	uint32 viewMipIndex = colorBufferBE->viewMip;
-	uint32 swizzle = colorBufferBE->surface.swizzle;
-
-	if (Latte::TM_IsMacroTiled(tileMode) && viewMipIndex < ((swizzle >> 16) & 0xFF))
-	{
-		// remove swizzle for small mips
-		colorBufferBase ^= (swizzle & 0xFFFF);
-	}
 	// set color buffer pointer for render target
 	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
 	gx2WriteGather_submitU32AsBE(mmCB_COLOR0_BASE - 0xA000 + hCPU->gpr[4]);
@@ -198,6 +92,11 @@ void gx2Export_GX2SetColorBuffer(PPCInterpreter_t* hCPU)
 void gx2Export_GX2SetDepthBuffer(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2SetDepthBuffer(0x{:08x})", hCPU->gpr[3]);
+	if (hCPU->gpr[3] == MPTR_NULL)
+	{
+		osLib_returnFromFunction(hCPU, 0);
+		return;
+	}
 	GX2::GX2ReserveCmdSpace(20);
 
 	GX2DepthBuffer* depthBufferBE = (GX2DepthBuffer*)memory_getPointerFromVirtualOffset(hCPU->gpr[3]);
@@ -216,25 +115,7 @@ void gx2Export_GX2SetDepthBuffer(PPCInterpreter_t* hCPU)
 	}
 
 	// setup depthbuffer info register
-	uint32 regDepthBufferInfo = 0;
-	uint32 depthBufferTileMode = (uint32)depthBufferBE->surface.tileMode.value();
-	Latte::E_GX2SURFFMT depthBufferFormat = depthBufferBE->surface.format;
-
-	regDepthBufferInfo |= ((depthBufferTileMode&0xF)<<15);
-	if (depthBufferFormat == Latte::E_GX2SURFFMT::D16_UNORM)
-		regDepthBufferInfo |= (1 << 0);
-	else if (depthBufferFormat == Latte::E_GX2SURFFMT::D24_S8_UNORM)
-		regDepthBufferInfo |= (3 << 0);
-	else if (depthBufferFormat == Latte::E_GX2SURFFMT::D32_FLOAT)
-		regDepthBufferInfo |= (6 << 0);
-	else if (depthBufferFormat == Latte::E_GX2SURFFMT::D32_S8_FLOAT)
-		regDepthBufferInfo |= (7 << 0);
-	else if (depthBufferFormat == Latte::E_GX2SURFFMT::D24_S8_FLOAT)
-		regDepthBufferInfo |= (5 << 0);
-	else
-	{
-		debug_printf("Unsupported depth buffer format 0x%04x\n", depthBufferFormat);
-	}
+	const uint32 regDepthBufferInfo = gx2rt_depth_info((const uint8_t*)depthBufferBE);
 
 	// set color buffer pointer for render target
 	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 1+1));
@@ -249,9 +130,7 @@ void gx2Export_GX2SetDepthBuffer(PPCInterpreter_t* hCPU)
 	gx2WriteGather_submitU32AsBE(regHTileDataBase); // DB_HTILE_DATA_BASE
 
 	// set DB_DEPTH_VIEW
-	uint32 db_view = 0;
-	db_view |= ((uint32)depthBufferBE->viewFirstSlice&0x7FF);
-	db_view |= ((((uint32)depthBufferBE->viewNumSlices+(uint32)depthBufferBE->viewFirstSlice-1)&0x7FF)<<13);
+	const uint32 db_view = gx2rt_view(depthBufferBE->viewFirstSlice, depthBufferBE->viewNumSlices);
 	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
 	gx2WriteGather_submitU32AsBE(mmDB_DEPTH_VIEW - 0xA000);
 	gx2WriteGather_submitU32AsBE(db_view);

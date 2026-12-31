@@ -1270,6 +1270,14 @@ jobs:
           make -C test/gx2_texture clean
           SANITIZER=address,undefined ./test/gx2_texture/run_tests.sh
 
+      - name: "GX2 color and depth buffer registers"
+        # a GX2ColorBuffer's and GX2DepthBuffer's registers in C (C89)
+        # against the C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/gx2_rt/run_tests.sh
+          make -C test/gx2_rt clean
+          SANITIZER=address,undefined ./test/gx2_rt/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1786,6 +1794,10 @@ jobs:
       - name: "GX2 texture registers and samplers"
         # the C registers and sampler words against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_texture/run_tests.sh
+
+      - name: "GX2 color and depth buffer registers"
+        # the C buffer registers against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_rt/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
