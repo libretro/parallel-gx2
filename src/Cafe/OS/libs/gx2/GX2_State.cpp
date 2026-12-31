@@ -4,21 +4,30 @@
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 #include "Cafe/OS/common/OSCommon.h"
+#include "Cafe/OS/libs/gx2/gx2_regs.h"
 
 namespace GX2
 {
 	using namespace Latte;
 
+	// the registers' words in C (gx2_regs.c); a register of a raw word
+	template<typename T>
+	static T Raw(uint32 v)
+	{
+		static_assert(sizeof(T) == sizeof(uint32), "a register is a word");
+		T r{};
+		memcpy(&r, &v, sizeof(r));
+		return r;
+	}
+
 	void GX2InitAlphaTestReg(GX2AlphaTestReg* reg, uint32 alphaTestEnable, GX2_ALPHAFUNC alphaFunc, float alphaRef)
 	{
-		Latte::LATTE_SX_ALPHA_TEST_CONTROL tmpRegCtrl;
-		tmpRegCtrl.set_ALPHA_FUNC(alphaFunc);
-		tmpRegCtrl.set_ALPHA_TEST_ENABLE(alphaTestEnable != 0);
-		reg->regAlphaTestControl = tmpRegCtrl;
-
-		Latte::LATTE_SX_ALPHA_REF tmpRegRef;
-		tmpRegRef.set_ALPHA_TEST_REF(alphaRef);
-		reg->regAlphaTestRef = tmpRegRef;
+		if (!reg)
+			return;
+		uint32_t w[2];
+		gx2reg_alpha_test(w, alphaTestEnable, (uint32)alphaFunc, alphaRef);
+		reg->regAlphaTestControl = Raw<Latte::LATTE_SX_ALPHA_TEST_CONTROL>(w[0]);
+		reg->regAlphaTestRef = Raw<Latte::LATTE_SX_ALPHA_REF>(w[1]);
 	}
 
 	void GX2SetAlphaTestReg(GX2AlphaTestReg* reg)
@@ -42,15 +51,8 @@ namespace GX2
 
 	void GX2InitColorControlReg(GX2ColorControlReg* reg, GX2_LOGICOP logicOp, uint32 blendMask, uint32 multiwriteEnable, uint32 colorBufferEnable)
 	{
-		Latte::LATTE_CB_COLOR_CONTROL colorControlReg2;
-		colorControlReg2.set_MULTIWRITE_ENABLE(multiwriteEnable != 0);
-		if (colorBufferEnable == 0)
-			colorControlReg2.set_SPECIAL_OP(Latte::LATTE_CB_COLOR_CONTROL::E_SPECIALOP::DISABLE);
-		else
-			colorControlReg2.set_SPECIAL_OP(Latte::LATTE_CB_COLOR_CONTROL::E_SPECIALOP::NORMAL);
-		colorControlReg2.set_BLEND_MASK(blendMask);
-		colorControlReg2.set_ROP(logicOp);
-		reg->reg = colorControlReg2;
+		if (reg)
+			reg->reg = Raw<Latte::LATTE_CB_COLOR_CONTROL>(gx2reg_color_control((uint32)logicOp, blendMask, multiwriteEnable, colorBufferEnable));
 	}
 
 	void GX2SetColorControlReg(GX2ColorControlReg* reg)
@@ -81,17 +83,9 @@ namespace GX2
 		uint32 polygonOffsetBackEnable,
 		uint32 paraOffsetEnable)
 	{
-		Latte::LATTE_PA_SU_SC_MODE_CNTL v;
-		v.set_FRONT_FACE(frontFace);
-		v.set_CULL_FRONT((cullFront & 1) != 0);
-		v.set_CULL_BACK((cullBack & 1) != 0);
-		v.set_POLYGON_MODE(usePolygonMode);
-		v.set_FRONT_POLY_MODE(polyModeFront);
-		v.set_BACK_POLY_MODE(polyModeBack);
-		v.set_OFFSET_PARA_ENABLED((paraOffsetEnable & 1) != 0);
-		v.set_OFFSET_FRONT_ENABLED((polygonOffsetFrontEnable & 1) != 0);
-		v.set_OFFSET_BACK_ENABLED((polygonOffsetBackEnable & 1) != 0);
-		reg->reg = v;
+		if (reg)
+			reg->reg = Raw<Latte::LATTE_PA_SU_SC_MODE_CNTL>(gx2reg_polygon_control((uint32)frontFace, cullFront, cullBack, (uint32)usePolygonMode,
+				(uint32)polyModeFront, (uint32)polyModeBack, polygonOffsetFrontEnable, polygonOffsetBackEnable, paraOffsetEnable));
 	}
 
 	void GX2SetPolygonControlReg(GX2PolygonControlReg* reg)
@@ -127,13 +121,15 @@ namespace GX2
 
 	void GX2InitPolygonOffsetReg(GX2PolygonOffsetReg* reg, float frontOffset, float frontScale, float backOffset, float backScale, float clampOffset)
 	{
-		frontScale *= 16.0;
-		backScale *= 16.0;
-		reg->regFrontScale = Latte::LATTE_PA_SU_POLY_OFFSET_FRONT_SCALE().set_SCALE(frontScale);
-		reg->regFrontOffset = Latte::LATTE_PA_SU_POLY_OFFSET_FRONT_OFFSET().set_OFFSET(frontOffset);
-		reg->regBackScale = Latte::LATTE_PA_SU_POLY_OFFSET_BACK_SCALE().set_SCALE(backScale);
-		reg->regBackOffset = Latte::LATTE_PA_SU_POLY_OFFSET_BACK_OFFSET().set_OFFSET(backOffset);
-		reg->regClamp = Latte::LATTE_PA_SU_POLY_OFFSET_CLAMP().set_CLAMP(clampOffset);
+		if (!reg)
+			return;
+		uint32_t w[5];
+		gx2reg_polygon_offset(w, frontOffset, frontScale, backOffset, backScale, clampOffset);
+		reg->regFrontScale = Raw<Latte::LATTE_PA_SU_POLY_OFFSET_FRONT_SCALE>(w[0]);
+		reg->regFrontOffset = Raw<Latte::LATTE_PA_SU_POLY_OFFSET_FRONT_OFFSET>(w[1]);
+		reg->regBackScale = Raw<Latte::LATTE_PA_SU_POLY_OFFSET_BACK_SCALE>(w[2]);
+		reg->regBackOffset = Raw<Latte::LATTE_PA_SU_POLY_OFFSET_BACK_OFFSET>(w[3]);
+		reg->regClamp = Raw<Latte::LATTE_PA_SU_POLY_OFFSET_CLAMP>(w[4]);
 	}
 
 	void GX2SetPolygonOffsetReg(GX2PolygonOffsetReg* reg)
@@ -179,11 +175,7 @@ namespace GX2
 		//	}
 		//}
 
-		Latte::LATTE_PA_CL_CLIP_CNTL reg{};
-		reg.set_ZCLIP_NEAR_DISABLE(!enableZClip).set_ZCLIP_FAR_DISABLE(!enableZClip);
-		reg.set_DX_RASTERIZATION_KILL(!enableRasterizer);
-		reg.set_DX_CLIP_SPACE_DEF(enableHalfZ);
-		reg.set_DX_LINEAR_ATTR_CLIP_ENA(true);
+		const auto reg = Raw<Latte::LATTE_PA_CL_CLIP_CNTL>(gx2reg_clip_control(enableRasterizer, enableZClip, enableHalfZ));
 
 		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
 			Latte::REGADDR::PA_CL_CLIP_CNTL - 0xA000,
@@ -203,12 +195,16 @@ namespace GX2
 	void GX2InitViewportReg(GX2ViewportReg* viewportReg, float x, float y, float width, float height, float nearZ, float farZ)
 	{
 		// todo: set clipping registers and zMin/zMax registers
-		viewportReg->xScale = Latte::LATTE_PA_CL_VPORT_XSCALE().set_SCALE(width * 0.5f);
-		viewportReg->xOffset = Latte::LATTE_PA_CL_VPORT_XOFFSET().set_OFFSET(x + (width * 0.5f));
-		viewportReg->yScale = Latte::LATTE_PA_CL_VPORT_YSCALE().set_SCALE(height * -0.5f);
-		viewportReg->yOffset = Latte::LATTE_PA_CL_VPORT_YOFFSET().set_OFFSET(y + (height * 0.5f));
-		viewportReg->zScale = Latte::LATTE_PA_CL_VPORT_ZSCALE().set_SCALE((farZ - nearZ) * 0.5f);
-		viewportReg->zOffset = Latte::LATTE_PA_CL_VPORT_ZOFFSET().set_OFFSET((nearZ + farZ) * 0.5f);
+		if (!viewportReg)
+			return;
+		uint32_t w[6];
+		gx2reg_viewport(w, x, y, width, height, nearZ, farZ);
+		viewportReg->xScale = Raw<Latte::LATTE_PA_CL_VPORT_XSCALE>(w[0]);
+		viewportReg->xOffset = Raw<Latte::LATTE_PA_CL_VPORT_XOFFSET>(w[1]);
+		viewportReg->yScale = Raw<Latte::LATTE_PA_CL_VPORT_YSCALE>(w[2]);
+		viewportReg->yOffset = Raw<Latte::LATTE_PA_CL_VPORT_YOFFSET>(w[3]);
+		viewportReg->zScale = Raw<Latte::LATTE_PA_CL_VPORT_ZSCALE>(w[4]);
+		viewportReg->zOffset = Raw<Latte::LATTE_PA_CL_VPORT_ZOFFSET>(w[5]);
 	}
 
 	void GX2SetViewportReg(GX2ViewportReg* viewportReg)
@@ -231,18 +227,12 @@ namespace GX2
 
 	void GX2InitScissorReg(GX2ScissorReg* scissorReg, uint32 x, uint32 y, uint32 width, uint32 height)
 	{
-		uint32 tlx = x;
-		uint32 tly = y;
-		uint32 brx = x + width;
-		uint32 bry = y + height;
-
-		tlx = std::min(tlx, 8192u);
-		tly = std::min(tly, 8192u);
-		brx = std::min(brx, 8192u);
-		bry = std::min(bry, 8192u);
-
-		scissorReg->scissorTL = Latte::LATTE_PA_SC_GENERIC_SCISSOR_TL().set_TL_X(tlx).set_TL_Y(tly).set_WINDOW_OFFSET_DISABLE(true);
-		scissorReg->scissorBR = Latte::LATTE_PA_SC_GENERIC_SCISSOR_BR().set_BR_X(brx).set_BR_Y(bry);
+		if (!scissorReg)
+			return;
+		uint32_t w[2];
+		gx2reg_scissor(w, x, y, width, height);
+		scissorReg->scissorTL = Raw<Latte::LATTE_PA_SC_GENERIC_SCISSOR_TL>(w[0]);
+		scissorReg->scissorBR = Raw<Latte::LATTE_PA_SC_GENERIC_SCISSOR_BR>(w[1]);
 	}
 
 	void GX2SetScissorReg(GX2ScissorReg* scissorReg)
@@ -256,10 +246,14 @@ namespace GX2
 
 	void GX2GetScissorReg(GX2ScissorReg* scissorReg, uint32be* x, uint32be* y, uint32be* width, uint32be* height)
 	{
-		*x = scissorReg->scissorTL.value().get_TL_X();
-		*y = scissorReg->scissorTL.value().get_TL_Y();
-		*width = scissorReg->scissorBR.value().get_BR_X() - scissorReg->scissorTL.value().get_TL_X();
-		*height = scissorReg->scissorBR.value().get_BR_Y() - scissorReg->scissorTL.value().get_TL_Y();
+		if (!scissorReg || !x || !y || !width || !height)
+			return;
+		uint32_t v[4];
+		gx2reg_scissor_get(v, scissorReg->scissorTL.value().getRawValue(), scissorReg->scissorBR.value().getRawValue());
+		*x = v[0];
+		*y = v[1];
+		*width = v[2];
+		*height = v[3];
 	}
 
 	void GX2SetScissor(uint32 x, uint32 y, uint32 width, uint32 height)
@@ -274,10 +268,7 @@ namespace GX2
 		// disables any currently set stencil test
 		GX2ReserveCmdSpace(3);
 
-		Latte::LATTE_DB_DEPTH_CONTROL reg{};
-		reg.set_Z_ENABLE(depthTestEnable);
-		reg.set_Z_WRITE_ENABLE(depthWriteEnable);
-		reg.set_Z_FUNC(depthFunction);
+		const auto reg = Raw<Latte::LATTE_DB_DEPTH_CONTROL>(gx2reg_depth_only(depthTestEnable, depthWriteEnable, (uint32)depthFunction));
 
 		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
 			Latte::REGADDR::DB_DEPTH_CONTROL - 0xA000,
@@ -295,12 +286,10 @@ namespace GX2
 	{
 		GX2ReserveCmdSpace(3);
 
-		Latte::LATTE_DB_DEPTH_CONTROL reg{};
-		reg.set_Z_ENABLE(depthTestEnable).set_Z_WRITE_ENABLE(depthWriteEnable).set_Z_FUNC(depthFunction);
-		reg.set_STENCIL_ENABLE(stencilTestEnable).set_BACK_STENCIL_ENABLE(backStencilTestEnable);
-		reg.set_STENCIL_FUNC_F(frontStencilFunction).set_STENCIL_FUNC_B(backStencilFunction);
-		reg.set_STENCIL_ZPASS_F(frontStencilZPass).set_STENCIL_ZFAIL_F(frontStencilZFail).set_STENCIL_FAIL_F(frontStencilFail);
-		reg.set_STENCIL_ZPASS_B(backStencilZPass).set_STENCIL_ZFAIL_B(backStencilZFail).set_STENCIL_FAIL_B(backStencilFail);
+		const uint32_t fields[GX2REG_DEPTH_FIELDS] = {depthTestEnable, depthWriteEnable, (uint32)depthFunction, stencilTestEnable, backStencilTestEnable,
+			(uint32)frontStencilFunction, (uint32)frontStencilZPass, (uint32)frontStencilZFail, (uint32)frontStencilFail,
+			(uint32)backStencilFunction, (uint32)backStencilZPass, (uint32)backStencilZFail, (uint32)backStencilFail};
+		const auto reg = Raw<Latte::LATTE_DB_DEPTH_CONTROL>(gx2reg_depth_control(fields));
 
 		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
 			Latte::REGADDR::DB_DEPTH_CONTROL - 0xA000,
@@ -316,13 +305,12 @@ namespace GX2
 		LATTE_DB_DEPTH_CONTROL::E_STENCILFUNC backStencilFunction,
 		LATTE_DB_DEPTH_CONTROL::E_STENCILACTION backStencilZPass, LATTE_DB_DEPTH_CONTROL::E_STENCILACTION backStencilZFail, LATTE_DB_DEPTH_CONTROL::E_STENCILACTION backStencilFail)
 	{
-		Latte::LATTE_DB_DEPTH_CONTROL reg{};
-		reg.set_Z_ENABLE(depthTestEnable).set_Z_WRITE_ENABLE(depthWriteEnable).set_Z_FUNC(depthFunction);
-		reg.set_STENCIL_ENABLE(stencilTestEnable).set_BACK_STENCIL_ENABLE(backStencilTestEnable);
-		reg.set_STENCIL_FUNC_F(frontStencilFunction).set_STENCIL_FUNC_B(backStencilFunction);
-		reg.set_STENCIL_ZPASS_F(frontStencilZPass).set_STENCIL_ZFAIL_F(frontStencilZFail).set_STENCIL_FAIL_F(frontStencilFail);
-		reg.set_STENCIL_ZPASS_B(backStencilZPass).set_STENCIL_ZFAIL_B(backStencilZFail).set_STENCIL_FAIL_B(backStencilFail);
-		depthStencilControlReg->reg = reg;
+		const uint32_t fields[GX2REG_DEPTH_FIELDS] = {depthTestEnable, depthWriteEnable, (uint32)depthFunction, stencilTestEnable, backStencilTestEnable,
+			(uint32)frontStencilFunction, (uint32)frontStencilZPass, (uint32)frontStencilZFail, (uint32)frontStencilFail,
+			(uint32)backStencilFunction, (uint32)backStencilZPass, (uint32)backStencilZFail, (uint32)backStencilFail};
+		const auto reg = Raw<Latte::LATTE_DB_DEPTH_CONTROL>(gx2reg_depth_control(fields));
+		if (depthStencilControlReg)
+			depthStencilControlReg->reg = reg;
 	}
 
 	void GX2SetDepthStencilControlReg(GX2DepthStencilControlReg* depthStencilControlReg)
@@ -344,41 +332,37 @@ namespace GX2
 		uint32be* backStencilZPass, uint32be* backStencilZFail, uint32be* backStencilFail)
 	{
 		// used by Hyrule Warriors
-
-		*depthTestEnable = depthStencilControlReg->reg.value().get_Z_ENABLE();
-
-		*depthWriteEnable = depthStencilControlReg->reg.value().get_Z_WRITE_ENABLE();
-		*depthFunction = (uint32)depthStencilControlReg->reg.value().get_Z_FUNC();
-
-		*stencilTestEnable = depthStencilControlReg->reg.value().get_STENCIL_ENABLE();
-		*backStencilTestEnable = depthStencilControlReg->reg.value().get_BACK_STENCIL_ENABLE();
-	
-		*frontStencilFunction = (uint32)depthStencilControlReg->reg.value().get_STENCIL_FUNC_F();
-		*backStencilFunction = (uint32)depthStencilControlReg->reg.value().get_STENCIL_FUNC_B();
-
-		*frontStencilZPass = (uint32)depthStencilControlReg->reg.value().get_STENCIL_ZPASS_F();
-		*frontStencilZFail = (uint32)depthStencilControlReg->reg.value().get_STENCIL_ZFAIL_F();
-		*frontStencilFail = (uint32)depthStencilControlReg->reg.value().get_STENCIL_FAIL_F();
-
-		*backStencilZPass = (uint32)depthStencilControlReg->reg.value().get_STENCIL_ZPASS_B();
-		*backStencilZFail = (uint32)depthStencilControlReg->reg.value().get_STENCIL_ZFAIL_B();
-		*backStencilFail = (uint32)depthStencilControlReg->reg.value().get_STENCIL_FAIL_B();
+		uint32be* out[GX2REG_DEPTH_FIELDS] = {depthTestEnable, depthWriteEnable, depthFunction, stencilTestEnable, backStencilTestEnable,
+			frontStencilFunction, frontStencilZPass, frontStencilZFail, frontStencilFail, backStencilFunction, backStencilZPass, backStencilZFail, backStencilFail};
+		if (!depthStencilControlReg)
+			return;
+		uint32_t f[GX2REG_DEPTH_FIELDS];
+		gx2reg_depth_control_get(f, depthStencilControlReg->reg.value().getRawValue());
+		for (uint32 i = 0; i < GX2REG_DEPTH_FIELDS; i++)
+		{
+			if (out[i])
+				*out[i] = f[i];
+		}
 	}
 
 	void GX2InitStencilMaskReg(GX2StencilMaskReg* stencilMaskReg, uint8 compareMaskFront, uint8 writeMaskFront, uint8 refFront, uint8 compareMaskBack, uint8 writeMaskBack, uint8 refBack)
 	{
-		stencilMaskReg->stencilRefMaskFrontReg = LATTE_DB_STENCILREFMASK().set_STENCILREF_F(refFront).set_STENCILMASK_F(compareMaskFront).set_STENCILWRITEMASK_F(writeMaskFront);
-		stencilMaskReg->stencilRefMaskBackReg = LATTE_DB_STENCILREFMASK_BF().set_STENCILREF_B(refBack).set_STENCILMASK_B(compareMaskBack).set_STENCILWRITEMASK_B(writeMaskBack);
+		if (!stencilMaskReg)
+			return;
+		uint32_t w[2];
+		gx2reg_stencil_mask(w, compareMaskFront, writeMaskFront, refFront, compareMaskBack, writeMaskBack, refBack);
+		stencilMaskReg->stencilRefMaskFrontReg = Raw<LATTE_DB_STENCILREFMASK>(w[0]);
+		stencilMaskReg->stencilRefMaskBackReg = Raw<LATTE_DB_STENCILREFMASK_BF>(w[1]);
 	}
 
 	void GX2SetStencilMask(uint8 compareMaskFront, uint8 writeMaskFront, uint8 refFront, uint8 compareMaskBack, uint8 writeMaskBack, uint8 refBack)
 	{
 		GX2ReserveCmdSpace(3 + 3);
 
-		LATTE_DB_STENCILREFMASK frontReg;
-		frontReg.set_STENCILREF_F(refFront).set_STENCILMASK_F(compareMaskFront).set_STENCILWRITEMASK_F(writeMaskFront);
-		LATTE_DB_STENCILREFMASK_BF backReg;
-		backReg.set_STENCILREF_B(refBack).set_STENCILMASK_B(compareMaskBack).set_STENCILWRITEMASK_B(writeMaskBack);
+		uint32_t w[2];
+		gx2reg_stencil_mask(w, compareMaskFront, writeMaskFront, refFront, compareMaskBack, writeMaskBack, refBack);
+		const auto frontReg = Raw<LATTE_DB_STENCILREFMASK>(w[0]);
+		const auto backReg = Raw<LATTE_DB_STENCILREFMASK_BF>(w[1]);
 
 		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
 							REGADDR::DB_STENCILREFMASK - 0xA000,
@@ -412,18 +396,10 @@ namespace GX2
 
 	void GX2InitTargetChannelMasksReg(GX2TargetChannelMaskReg* reg, GX2_CHANNELMASK t0, GX2_CHANNELMASK t1, GX2_CHANNELMASK t2, GX2_CHANNELMASK t3, GX2_CHANNELMASK t4, GX2_CHANNELMASK t5, GX2_CHANNELMASK t6, GX2_CHANNELMASK t7)
 	{
-		uint32 targetMask = 0;
-		targetMask |= ((t0 & 0xF) << 0);
-		targetMask |= ((t1 & 0xF) << 4);
-		targetMask |= ((t2 & 0xF) << 8);
-		targetMask |= ((t3 & 0xF) << 12);
-		targetMask |= ((t4 & 0xF) << 16);
-		targetMask |= ((t5 & 0xF) << 20);
-		targetMask |= ((t6 & 0xF) << 24);
-		targetMask |= ((t7 & 0xF) << 28);
-		Latte::LATTE_CB_TARGET_MASK r;
-		r.set_MASK(targetMask);
-		reg->reg = r;
+		if (!reg)
+			return;
+		const uint32_t t[8] = {(uint32)t0, (uint32)t1, (uint32)t2, (uint32)t3, (uint32)t4, (uint32)t5, (uint32)t6, (uint32)t7};
+		reg->reg = Raw<Latte::LATTE_CB_TARGET_MASK>(gx2reg_channel_masks(t));
 	}
 
 	void GX2SetTargetChannelMasksReg(GX2TargetChannelMaskReg* reg)
@@ -447,34 +423,32 @@ namespace GX2
 	void GX2GetTargetChannelMasksReg(GX2TargetChannelMaskReg* reg, betype<GX2_CHANNELMASK>* t0, betype<GX2_CHANNELMASK>* t1, betype<GX2_CHANNELMASK>* t2, betype<GX2_CHANNELMASK>* t3,
 									betype<GX2_CHANNELMASK>* t4, betype<GX2_CHANNELMASK>* t5, betype<GX2_CHANNELMASK>* t6, betype<GX2_CHANNELMASK>* t7)
 	{
-		uint32 maskValue = reg->reg.value().get_MASK();
-		*t0 = (maskValue >> 0) & 0xF;
-		*t1 = (maskValue >> 4) & 0xF;
-		*t2 = (maskValue >> 8) & 0xF;
-		*t3 = (maskValue >> 12) & 0xF;
-		*t4 = (maskValue >> 16) & 0xF;
-		*t5 = (maskValue >> 20) & 0xF;
-		*t6 = (maskValue >> 24) & 0xF;
-		*t7 = (maskValue >> 28) & 0xF;
+		betype<GX2_CHANNELMASK>* out[8] = {t0, t1, t2, t3, t4, t5, t6, t7};
+		if (!reg)
+			return;
+		uint32_t t[8];
+		gx2reg_channel_masks_get(t, reg->reg.value().get_MASK());
+		for (uint32 i = 0; i < 8; i++)
+		{
+			if (out[i])
+				*out[i] = (GX2_CHANNELMASK)t[i];
+		}
 	}
 
 	void GX2InitBlendControlReg(GX2BlendControlReg* reg, uint32 renderTargetIndex, GX2_BLENDFACTOR colorSrcFactor, GX2_BLENDFACTOR colorDstFactor, GX2_BLENDFUNC colorCombineFunc, uint32 separateAlphaBlend, GX2_BLENDFACTOR alphaSrcFactor, GX2_BLENDFACTOR alphaDstFactor, GX2_BLENDFUNC alphaCombineFunc)
 	{
-		Latte::LATTE_CB_BLENDN_CONTROL tmpReg;
-		tmpReg.set_COLOR_SRCBLEND(colorSrcFactor);
-		tmpReg.set_COLOR_DSTBLEND(colorDstFactor);
-		tmpReg.set_COLOR_COMB_FCN(colorCombineFunc);
-		tmpReg.set_ALPHA_SRCBLEND(alphaSrcFactor);
-		tmpReg.set_ALPHA_DSTBLEND(alphaDstFactor);
-		tmpReg.set_ALPHA_COMB_FCN(alphaCombineFunc);
-		tmpReg.set_SEPARATE_ALPHA_BLEND(separateAlphaBlend != 0);
-
+		if (!reg)
+			return;
 		reg->index = renderTargetIndex;
-		reg->reg = tmpReg;
+		reg->reg = Raw<Latte::LATTE_CB_BLENDN_CONTROL>(gx2reg_blend_control((uint32)colorSrcFactor, (uint32)colorDstFactor, (uint32)colorCombineFunc,
+			separateAlphaBlend, (uint32)alphaSrcFactor, (uint32)alphaDstFactor, (uint32)alphaCombineFunc));
 	}
 
 	void GX2SetBlendControlReg(GX2BlendControlReg* reg)
 	{
+		// a target past the eight would set other context registers
+		if (!reg || (uint32)reg->index >= GX2REG_TARGETS)
+			return;
 		GX2ReserveCmdSpace(3);
 		gx2WriteGather_submit(
 			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
@@ -492,10 +466,14 @@ namespace GX2
 
 	void GX2InitBlendConstantColorReg(GX2BlendConstantColorReg* reg, float red, float green, float blue, float alpha)
 	{
-		reg->regRed = Latte::LATTE_CB_BLEND_RED().set_RED(red);
-		reg->regGreen = Latte::LATTE_CB_BLEND_GREEN().set_GREEN(green);
-		reg->regBlue = Latte::LATTE_CB_BLEND_BLUE().set_BLUE(blue);
-		reg->regAlpha = Latte::LATTE_CB_BLEND_ALPHA().set_ALPHA(alpha);
+		if (!reg)
+			return;
+		uint32_t w[4];
+		gx2reg_blend_constant(w, red, green, blue, alpha);
+		reg->regRed = Raw<Latte::LATTE_CB_BLEND_RED>(w[0]);
+		reg->regGreen = Raw<Latte::LATTE_CB_BLEND_GREEN>(w[1]);
+		reg->regBlue = Raw<Latte::LATTE_CB_BLEND_BLUE>(w[2]);
+		reg->regAlpha = Raw<Latte::LATTE_CB_BLEND_ALPHA>(w[3]);
 	}
 
 	void GX2SetBlendConstantColorReg(GX2BlendConstantColorReg* reg)
@@ -526,18 +504,8 @@ namespace GX2
 
 	void GX2InitPointSizeReg(GX2PointSizeReg* reg, float width, float height)
 	{
-		if (width < 0.0f || height < 0.0f)
-		{
-			cemu_assert_suspicious();
-		}
-
-		uint32 widthI = (uint32)(width * 8.0f);
-		uint32 heightI = (uint32)(height * 8.0f);
-
-		widthI = std::min<uint32>(widthI, 0xFFFF);
-		heightI = std::min<uint32>(heightI, 0xFFFF);
-
-		reg->reg = Latte::LATTE_PA_SU_POINT_SIZE().set_WIDTH(widthI).set_HEIGHT(heightI);
+		if (reg)
+			reg->reg = Raw<Latte::LATTE_PA_SU_POINT_SIZE>(gx2reg_point_size(width, height));
 	}
 
 	void GX2SetPointSizeReg(GX2PointSizeReg* reg)
@@ -559,18 +527,8 @@ namespace GX2
 
 	void GX2InitPointLimitsReg(GX2PointLimitsReg* reg, float minSize, float maxSize)
 	{
-		if (minSize < 0.0f || maxSize < 0.0f)
-		{
-			cemu_assert_suspicious();
-		}
-
-		uint32 minSizeI = (uint32)(minSize * 8.0f);
-		uint32 maxSizeI = (uint32)(maxSize * 8.0f);
-
-		minSizeI = std::min<uint32>(minSizeI, 0xFFFF);
-		maxSizeI = std::min<uint32>(maxSizeI, 0xFFFF);
-
-		reg->reg = Latte::LATTE_PA_SU_POINT_MINMAX().set_MIN_SIZE(minSizeI).set_MAX_SIZE(maxSizeI);
+		if (reg)
+			reg->reg = Raw<Latte::LATTE_PA_SU_POINT_MINMAX>(gx2reg_point_limits(minSize, maxSize));
 	}
 
 	void GX2SetPointLimitsReg(GX2PointLimitsReg* reg)
@@ -602,17 +560,12 @@ namespace GX2
 		if (isEnabled)
 		{
 			// set PA_CL_VTE_CNTL to 0x300
-			Latte::LATTE_PA_CL_VTE_CNTL regVTE{};
-			regVTE.set_VTX_XY_FMT(true);
-			regVTE.set_VTX_Z_FMT(true);
+			const auto regVTE = Raw<Latte::LATTE_PA_CL_VTE_CNTL>(gx2reg_fast_clear_vte());
 			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
 				Latte::REGADDR::PA_CL_VTE_CNTL - 0xA000,
 				regVTE);
 			// set PA_CL_CLIP_CNTL to 0x490000
-			Latte::LATTE_PA_CL_CLIP_CNTL regClip{};
-			regClip.set_CLIP_DISABLE(true); // 0x10000
-			regClip.set_DX_CLIP_SPACE_DEF(true); // 0x80000
-			regClip.set_DX_RASTERIZATION_KILL(true); // 0x400000
+			const auto regClip = Raw<Latte::LATTE_PA_CL_CLIP_CNTL>(gx2reg_fast_clear_clip());
 			
 			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
 				Latte::REGADDR::PA_CL_CLIP_CNTL - 0xA000,
@@ -621,11 +574,7 @@ namespace GX2
 		else
 		{
 			// set PA_CL_VTE_CNTL to 0x43F
-			Latte::LATTE_PA_CL_VTE_CNTL reg{};
-			reg.set_VPORT_X_OFFSET_ENA(true).set_VPORT_X_SCALE_ENA(true);
-			reg.set_VPORT_Y_OFFSET_ENA(true).set_VPORT_Y_SCALE_ENA(true);
-			reg.set_VPORT_Z_OFFSET_ENA(true).set_VPORT_Z_SCALE_ENA(true);
-			reg.set_VTX_W0_FMT(true);
+			const auto reg = Raw<Latte::LATTE_PA_CL_VTE_CNTL>(gx2reg_normal_vte());
 			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
 				Latte::REGADDR::PA_CL_VTE_CNTL - 0xA000,
 				reg);
