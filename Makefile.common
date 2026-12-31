@@ -323,6 +323,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/gx2_surf.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Surface.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/gx2/gx2_tex.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Texture.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_shader_legacy.cpp \
