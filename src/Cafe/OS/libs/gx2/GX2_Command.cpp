@@ -12,6 +12,7 @@
 #include "GX2_Misc.h"
 #include "OS/libs/coreinit/coreinit_MEM.h"
 #include "Cafe/HW/Latte/Core/LatteShaderAhead.h"
+#include "gx2_cmdbuf.h"
 
 namespace GX2
 {
@@ -72,7 +73,14 @@ namespace GX2
 	{
 		cemu_assert_debug(!s_commandState->commandPoolBase); // should not be allocated already
     	// setup command buffer pool. If not provided allocate a 4MB or custom size buffer
-		uint32 poolSize = bufferSize ? bufferSize : 0x400000; // 4MB (can be overwritten by custom GX2Init parameters?)
+		uint32 poolSize = gx2cb_pool_words(bufferSize) * 4; // 4MB (can be overwritten by custom GX2Init parameters?)
+		if (poolSize == 0)
+		{
+			// too small to ever hold a buffer: the buffers would wait for room for ever
+			cemuLog_log(LogType::Force, "GX2: command buffer pool of 0x{:x} bytes too small, taking one of 4MB", bufferSize);
+			poolSize = GX2CB_POOL_BYTES;
+			bufferBase = nullptr;
+		}
 		if (bufferBase)
 		{
 			s_commandState->commandPoolBase = (uint32be*)bufferBase;
@@ -142,7 +150,7 @@ namespace GX2
 		coreCBState.bufferSizeInU32s = sizeInU32s;
 		coreCBState.currentWritePtr = buffer;
 		coreCBState.isDisplayList = isDisplayList;
-		coreCBState.readAheadAt = isDisplayList ? kReadAheadNever : buffer + std::min<uint32>(kReadAheadFirst, sizeInU32s);
+		coreCBState.readAheadAt = isDisplayList ? kReadAheadNever : buffer + gx2cb_read_ahead(0, sizeInU32s, kReadAheadFirst);
 	}
 
 	// The commands the main core has written to its buffer so far, read ahead
@@ -160,10 +168,8 @@ namespace GX2
 		}
 		const uint32 words = (uint32)(coreCBState.currentWritePtr - coreCBState.bufferPtr);
 		LatteShaderAhead_OnGuestCommands(memory_virtualToPhysical(MEMPTR<void>(coreCBState.bufferPtr).GetMPTR()), words, TCL::TCLRingWriteIndex());
-		const uint32 left = coreCBState.bufferSizeInU32s - words;
-		coreCBState.readAheadAt = coreCBState.currentWritePtr + std::min<uint32>(std::max<uint32>(kReadAheadFirst, words), left);
-		if (coreCBState.readAheadAt == coreCBState.currentWritePtr)
-			coreCBState.readAheadAt = kReadAheadNever;
+		const uint32 step = gx2cb_read_ahead(words, coreCBState.bufferSizeInU32s, kReadAheadFirst);
+		coreCBState.readAheadAt = step ? coreCBState.currentWritePtr + step : kReadAheadNever;
 	}
 
 	void GX2Command_StartNewCommandBuffer(uint32 numU32s)
@@ -171,69 +177,34 @@ namespace GX2
 		// On submission command buffers are padded to 32 byte alignment
 		// but nowhere is it guaranteed that internal command buffers have their size aligned to 32 byte (even on console, but testing is required)
 		// Thus the padding can write out of bounds but this seems to trigger only very rarely in partice. As a workaround we always pad the command buffer size to 32 bytes here
-		numU32s = (numU32s + 7) & ~0x7;
+		numU32s = gx2cb_need(numU32s);
 
 		uint32 coreIndex = coreinit::OSGetCoreId();
 		auto& coreCBState = s_perCoreCBState[coreIndex];
-		numU32s = std::max<uint32>(numU32s, 0x100);
 		// grab space from command buffer pool and if necessary wait for it
 		uint32be* bufferPtr = nullptr;
 		uint32 bufferSizeInU32s = 0;
 		uint32 readIndex;
 		while (true)
 		{
-			// try to grab buffer data from first available spot:
-			// 1. At the current write location up to the end of the buffer (avoiding an overlap with the read location)
-			// 2. From the start of the buffer up to the read location
+			// the first available spot: at the current write location up to the end of the buffer
+			// (avoiding an overlap with the read location), else from the start up to the read location
 			readIndex = GX2Command_GetPoolGPUReadIndex();
 			uint32be* nextWritePos = coreCBState.bufferPtr ? coreCBState.bufferPtr + coreCBState.bufferSizeInU32s : s_commandState->commandPoolBase.GetPtr();
 			uint32 writeIndex = nextWritePos - s_commandState->commandPoolBase;
 			uint32 poolSizeInU32s = s_commandState->commandPoolSizeInU32s;
-			// readIndex == writeIndex can mean either buffer full or buffer empty
-			// we could use GX2GetRetiredTimeStamp() == GX2GetLastSubmittedTimeStamp() to determine if the buffer is truly empty
-			// but this can have false negatives since the last submission timestamp is updated independently of the read index
-			// so instead we just avoid ever filling the buffer completely
 			cemu_assert_debug(readIndex < poolSizeInU32s);
 			cemu_assert_debug(writeIndex < poolSizeInU32s);
-			if (writeIndex < readIndex)
+			uint32 start;
+			bufferSizeInU32s = gx2cb_take(readIndex, writeIndex, poolSizeInU32s, numU32s, &start);
+			if (bufferSizeInU32s)
 			{
-				// writeIndex has wrapped around
-				uint32 wordsAvailable = readIndex - writeIndex;
-				if (wordsAvailable > 0)
-					wordsAvailable--; // avoid writeIndex becoming equal to readIndex
-				if (wordsAvailable >= numU32s)
-				{
-					bufferPtr = s_commandState->commandPoolBase + writeIndex;
-					bufferSizeInU32s = wordsAvailable;
-					break;
-				}
-			}
-			else
-			{
-				uint32 wordsAvailable = poolSizeInU32s - writeIndex;
-				if (wordsAvailable > 0)
-					wordsAvailable--; // avoid writeIndex becoming equal to readIndex
-				if (wordsAvailable >= numU32s)
-				{
-					bufferPtr = nextWritePos;
-					bufferSizeInU32s = wordsAvailable;
-					break;
-				}
-				// not enough space at end of buffer, try to grab from the beginning of the buffer
-				wordsAvailable = readIndex;
-				if (wordsAvailable > 0)
-					wordsAvailable--; // avoid writeIndex becoming equal to readIndex
-				if (wordsAvailable >= numU32s)
-				{
-					bufferPtr = s_commandState->commandPoolBase;
-					bufferSizeInU32s = wordsAvailable;
-					break;
-				}
+				bufferPtr = s_commandState->commandPoolBase + start;
+				break;
 			}
 			GX2Command_WaitForNextBufferRetired();
 		}
 		cemu_assert_debug(bufferPtr);
-		bufferSizeInU32s = std::min<uint32>(numU32s, 0x20000); // size cap
 #ifdef CEMU_DEBUG_ASSERT
 		uint32 newWriteIndex = ((bufferPtr - s_commandState->commandPoolBase) + bufferSizeInU32s) % s_commandState->commandPoolSizeInU32s;
 		cemu_assert_debug(newWriteIndex != readIndex);
@@ -245,22 +216,13 @@ namespace GX2
 
 	void GX2Command_SubmitCommandBuffer(uint32be* buffer, uint32 sizeInU32s, MEMPTR<uint32be>* completionGPUReadPointer, bool triggerMarkerInterrupt)
 	{
-		uint32be cmd[10];
-		uint32 cmdLen = 4;
-		cmd[0] = pm4HeaderType3(IT_INDIRECT_BUFFER_PRIV, 3);
-		cmd[1] = memory_virtualToPhysical(MEMPTR<void>(buffer).GetMPTR());
-		cmd[2] = 0x00000000; // address high bits
-		cmd[3] = sizeInU32s;
-		if (completionGPUReadPointer)
-		{
-			// append command to update completionGPUReadPointer after the GPU is done with the command buffer
-			cmd[4] = pm4HeaderType3(IT_MEM_WRITE, 4);
-			cmd[5] = memory_virtualToPhysical(MEMPTR<void>(completionGPUReadPointer).GetMPTR()) | 2;
-			cmd[6] = 0x40000;
-			cmd[7] = MEMPTR<void>(buffer + sizeInU32s).GetMPTR(); // value to write
-			cmd[8] = 0x00000000;
-			cmdLen = 9;
-		}
+		uint32 words[GX2CB_SUBMIT_MAX];
+		uint32 cmdLen = gx2cb_submit_words(words, memory_virtualToPhysical(MEMPTR<void>(buffer).GetMPTR()), sizeInU32s,
+			completionGPUReadPointer ? memory_virtualToPhysical(MEMPTR<void>(completionGPUReadPointer).GetMPTR()) : 0,
+			MEMPTR<void>(buffer + sizeInU32s).GetMPTR());
+		uint32be cmd[GX2CB_SUBMIT_MAX];
+		for (uint32 i = 0; i < cmdLen; i++)
+			cmd[i] = words[i];
 
 		betype<TCL::TCLSubmissionFlag> submissionFlags{};
 		if (!triggerMarkerInterrupt)
@@ -276,16 +238,12 @@ namespace GX2
 		auto& coreCBState = s_perCoreCBState[coreIndex];
 		if (!coreCBState.currentWritePtr)
 			return;
-		uint32 writeDistance = (uint32)(coreCBState.currentWritePtr - coreCBState.bufferPtr);
-		if ((writeDistance&7) != 0)
+		uint32 distanceToPad = gx2cb_pad((uint32)(coreCBState.currentWritePtr - coreCBState.bufferPtr));
+		while (distanceToPad)
 		{
-			uint32 distanceToPad = 0x8 - (writeDistance & 0x7);
-			while (distanceToPad)
-			{
-				*coreCBState.currentWritePtr = pm4HeaderType2Filler();
-				coreCBState.currentWritePtr++;
-				distanceToPad--;
-			}
+			*coreCBState.currentWritePtr = pm4HeaderType2Filler();
+			coreCBState.currentWritePtr++;
+			distanceToPad--;
 		}
 	}
 
@@ -447,11 +405,11 @@ namespace GX2
 	{
 		cemu_assert_debug((size&3) == 0);
 		// write PM4 command
-		GX2ReserveCmdSpace(4);
-		gx2WriteGather_submit(pm4HeaderType3(IT_INDIRECT_BUFFER_PRIV, 3),
-			memory_virtualToPhysical(addr),
-			0, // high address bits
-			size / 4);
+		uint32 words[GX2CB_CALL_WORDS];
+		gx2cb_call_words(words, memory_virtualToPhysical(addr), size);
+		GX2ReserveCmdSpace(GX2CB_CALL_WORDS);
+		for (uint32 i = 0; i < GX2CB_CALL_WORDS; i++)
+			gx2WriteGather_submitU32AsBE(words[i]);
 	}
 
 	void GX2DirectCallDisplayList(void* addr, uint32 size)
@@ -476,6 +434,13 @@ namespace GX2
 		// copy display list to write gather
 		uint32* displayListDWords = (uint32*)addr.GetPtr();
 		uint32 dwordCount = size / 4;
+		if (dwordCount > GX2CB_MAX_WORDS - 8)
+		{
+			// more than a command buffer holds: call it where it is, as a copy would write past the buffer
+			cemuLog_logOnce(LogType::APIErrors, "GX2CopyDisplayList of {} bytes past a command buffer's, called instead", size);
+			GX2CallDisplayList(addr.GetMPTR(), size);
+			return;
+		}
 		if (dwordCount > 0)
 		{
 			GX2ReserveCmdSpace(dwordCount);
@@ -496,37 +461,13 @@ namespace GX2
 	void GX2PatchDisplayList(uint32be* displayData, GX2_PATCH_TYPE patchType, uint32 patchOffset, void* obj)
 	{
 		cemu_assert_debug((patchOffset & 3) == 0);
-
-		if (patchType == GX2_PATCH_TYPE::VERTEX_SHADER)
+		uint32 programAddr;
+		if (!displayData || !gx2cb_patch_program((uint32)patchType, (const uint8_t*)obj, &programAddr))
 		{
-			GX2VertexShader* vertexShader = (GX2VertexShader*)obj;
-			displayData[patchOffset / 4 + 2] = memory_virtualToPhysical(vertexShader->GetProgramAddr()) >> 8;
+			cemuLog_log(LogType::Force, "GX2PatchDisplayList(): unsupported patchType {} or no shader", (uint32)patchType);
+			return;
 		}
-		else if (patchType == GX2_PATCH_TYPE::PIXEL_SHADER)
-		{
-			GX2PixelShader_t* pixelShader = (GX2PixelShader_t*)obj;
-			displayData[patchOffset / 4 + 2] = memory_virtualToPhysical(pixelShader->GetProgramAddr()) >> 8;
-		}
-		else if (patchType == GX2_PATCH_TYPE::FETCH_SHADER)
-		{
-			GX2FetchShader* fetchShader = (GX2FetchShader*)obj;
-			displayData[patchOffset / 4 + 2] = memory_virtualToPhysical(fetchShader->GetProgramAddr()) >> 8;
-		}
-		else if (patchType == GX2_PATCH_TYPE::GEOMETRY_COPY_SHADER)
-		{
-			GX2GeometryShader_t* geometryShader = (GX2GeometryShader_t*)obj;
-			displayData[patchOffset / 4 + 2] = memory_virtualToPhysical(geometryShader->GetCopyProgramAddr()) >> 8;
-		}
-		else if (patchType == GX2_PATCH_TYPE::GEOMETRY_SHADER)
-		{
-			GX2GeometryShader_t* geometryShader = (GX2GeometryShader_t*)obj;
-			displayData[patchOffset / 4 + 2] = memory_virtualToPhysical(geometryShader->GetGeometryProgramAddr()) >> 8;
-		}
-		else
-		{
-			cemuLog_log(LogType::Force, "GX2PatchDisplayList(): unsupported patchType {}", (uint32)patchType);
-			cemu_assert_debug(false);
-		}
+		displayData[patchOffset / 4 + 2] = memory_virtualToPhysical(programAddr) >> 8;
 	}
 
 	void GX2CommandInit()

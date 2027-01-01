@@ -3182,6 +3182,15 @@ src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_words
 src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_whole_rect
 src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_resolve
 src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_depth_slices
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_need
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_pool_words
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c room
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_take
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_pad
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_read_ahead
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_submit_words
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_call_words
+src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_patch_program
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipPitch
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceFormatBits
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipSliceSize

@@ -1356,6 +1356,15 @@ jobs:
           make -C test/gx2_copy clean
           SANITIZER=address,undefined ./test/gx2_copy/run_tests.sh
 
+      - name: "GX2 command buffers"
+        # the command pool take, padding, read ahead, submission, display
+        # list calls and patches in C (C89) against the C++ they replace;
+        # plain and under ASan + UBSan
+        run: |
+          ./test/gx2_cmdbuf/run_tests.sh
+          make -C test/gx2_cmdbuf clean
+          SANITIZER=address,undefined ./test/gx2_cmdbuf/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1916,6 +1925,10 @@ jobs:
       - name: "GX2 surface copies"
         # the C surface copies against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_copy/run_tests.sh
+
+      - name: "GX2 command buffers"
+        # the C command buffers against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_cmdbuf/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
