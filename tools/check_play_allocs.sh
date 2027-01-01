@@ -1187,6 +1187,7 @@ src/Cafe/OS/libs/erreula/erreula.cpp export_IsAppearHomeNixSign
 src/Cafe/OS/libs/erreula/erreula.cpp export_DisappearHomeNixSign
 src/Cafe/OS/libs/erreula/erreula.cpp hasVisibleDialog
 src/Cafe/OS/libs/erreula/erreula.cpp GetModule
+src/Cafe/OS/libs/gx2/GX2.cpp _GX2SubmitScanWords
 src/Cafe/OS/libs/gx2/GX2.cpp gx2Export_GX2SwapScanBuffers
 src/Cafe/OS/libs/gx2/GX2.cpp gx2Export_GX2CopyColorBufferToScanBuffer
 src/Cafe/OS/libs/gx2/GX2.cpp gx2Export_GX2WaitForFreeScanBuffer
@@ -3149,6 +3150,19 @@ src/Cafe/OS/libs/gx2/gx2_shdr.c gx2sh_cs_words
 src/Cafe/OS/libs/gx2/gx2_shdr.c gx2sh_mode_words
 src/Cafe/OS/libs/gx2/gx2_shdr.c gx2sh_ureg_count
 src/Cafe/OS/libs/gx2/gx2_shdr.c gx2sh_ublock_words
+src/Cafe/OS/libs/gx2/gx2_scan.c rd
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_tv_res
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_drc_res
+src/Cafe/OS/libs/gx2/gx2_scan.c padding
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_tv_size
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_drc_size
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_copy_words
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_swap_words
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_semaphore_words
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_fence_words
+src/Cafe/OS/libs/gx2/gx2_scan.c mem_write
+src/Cafe/OS/libs/gx2/gx2_scan.c bottom_cb
+src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_stamp_words
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipPitch
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceFormatBits
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipSliceSize

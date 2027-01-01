@@ -38,10 +38,15 @@ extern uint64 lastSwapTime;
 
 void gx2Export_GX2GetSwapStatus(PPCInterpreter_t* hCPU)
 {
-	memory_writeU32(hCPU->gpr[3], _swapEndianU32(LatteGPUState.sharedArea->flipRequestCountBE));
-	memory_writeU32(hCPU->gpr[4], _swapEndianU32(LatteGPUState.sharedArea->flipExecuteCountBE));
-	memory_writeU64(hCPU->gpr[5], lastSwapTime);
-	memory_writeU64(hCPU->gpr[6], lastSwapTime);
+	// an output not wanted is null
+	if (hCPU->gpr[3] != MPTR_NULL)
+		memory_writeU32(hCPU->gpr[3], _swapEndianU32(LatteGPUState.sharedArea->flipRequestCountBE));
+	if (hCPU->gpr[4] != MPTR_NULL)
+		memory_writeU32(hCPU->gpr[4], _swapEndianU32(LatteGPUState.sharedArea->flipExecuteCountBE));
+	if (hCPU->gpr[5] != MPTR_NULL)
+		memory_writeU64(hCPU->gpr[5], lastSwapTime);
+	if (hCPU->gpr[6] != MPTR_NULL)
+		memory_writeU64(hCPU->gpr[6], lastSwapTime);
 
 	osLib_returnFromFunction(hCPU, 0);
 }
@@ -57,14 +62,16 @@ void gx2Export_GX2GetGPUTimeout(PPCInterpreter_t* hCPU)
 void gx2Export_GX2SampleTopGPUCycle(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2SampleTopGPUCycle(0x{:08x})", hCPU->gpr[3]);
-	memory_writeU64(hCPU->gpr[3], coreinit::OSGetSystemTime());
+	if (hCPU->gpr[3] != MPTR_NULL)
+		memory_writeU64(hCPU->gpr[3], coreinit::OSGetSystemTime());
 	osLib_returnFromFunction(hCPU, 0);
 }
 
 void gx2Export_GX2SampleBottomGPUCycle(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2SampleBottomGPUCycle(0x{:08x})", hCPU->gpr[3]);
-	memory_writeU64(hCPU->gpr[3], GX2_INVALID_COUNTER_VALUE_U64);
+	if (hCPU->gpr[3] != MPTR_NULL)
+		memory_writeU64(hCPU->gpr[3], GX2_INVALID_COUNTER_VALUE_U64);
 
 	osLib_returnFromFunction(hCPU, 0);
 	return;
@@ -195,6 +202,8 @@ namespace GX2
 
 	bool GX2GetLastFrame(uint32 deviceId, GX2Texture* textureOut)
 	{
+		if (!textureOut)
+			return false;
 		// return a 480p image
 		textureOut->viewFirstMip = 0;
 		textureOut->viewFirstSlice = 0;
@@ -223,12 +232,16 @@ namespace GX2
 
 	bool GX2GetLastFrameGammaA(uint32 deviceId, float32be* gamma)
 	{
+		if (!gamma)
+			return false;
 		*gamma = 1.0f;
 		return true;
 	}
 
 	bool GX2GetLastFrameGammaB(uint32 deviceId, float32be* gamma)
 	{
+		if (!gamma)
+			return false;
 		*gamma = 1.0f;
 		return true;
 	}

@@ -1329,6 +1329,15 @@ jobs:
           make -C test/gx2_shdr clean
           SANITIZER=address,undefined ./test/gx2_shdr/run_tests.sh
 
+      - name: "GX2 scan buffers, semaphores, fences and time stamps"
+        # GX2's scan buffer sizes and the words of its scan buffer copy,
+        # swap, semaphores, GPU fences and user time stamps in C (C89)
+        # against the C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/gx2_scan/run_tests.sh
+          make -C test/gx2_scan clean
+          SANITIZER=address,undefined ./test/gx2_scan/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1875,6 +1884,11 @@ jobs:
         # the C shader setters, shader mode and uniforms against the C++,
         # built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_shdr/run_tests.sh
+
+      - name: "GX2 scan buffers, semaphores, fences and time stamps"
+        # the C scan buffers, semaphores, fences and time stamps against the
+        # C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_scan/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

@@ -6,6 +6,7 @@
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "GX2.h"
+#include "gx2_scan.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "config/ActiveSettings.h"
 #include "util/helpers/FixedQueue.h"
@@ -18,15 +19,11 @@ namespace GX2
 
 	void GX2SetGPUFence(uint32be* fencePtr, uint32 mask, uint32 compareOp, uint32 compareValue)
 	{
-		GX2ReserveCmdSpace(7);
-		uint8 compareOpTable[] = { 0x7,0x1,0x3,0x2,0x6,0x4,0x5,0x0 };
-		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_WAIT_REG_MEM, 6));
-		gx2WriteGather_submitU32AsBE((uint32)(compareOpTable[compareOp & 7]) | 0x10); // compare operand + memory select (0x10)
-		gx2WriteGather_submitU32AsBE(memory_virtualToPhysical(memory_getVirtualOffsetFromPointer(fencePtr)) | 2); // physical address + type size flag(?)
-		gx2WriteGather_submitU32AsBE(0); // ukn, always set to 0
-		gx2WriteGather_submitU32AsBE(compareValue); // fence value
-		gx2WriteGather_submitU32AsBE(mask); // fence mask
-		gx2WriteGather_submitU32AsBE(0xA); // unknown purpose
+		uint32 words[GX2V_FENCE_WORDS];
+		gx2v_fence_words(words, memory_virtualToPhysical(memory_getVirtualOffsetFromPointer(fencePtr)), mask, compareOp, compareValue);
+		GX2ReserveCmdSpace(GX2V_FENCE_WORDS);
+		for (uint32 i = 0; i < GX2V_FENCE_WORDS; i++)
+			gx2WriteGather_submitU32AsBE(words[i]);
 	}
 
 	enum class GX2PipeEventType : uint32
@@ -38,77 +35,13 @@ namespace GX2
 
 	void GX2SubmitUserTimeStamp(uint64* timestampOut, uint64 value, GX2PipeEventType eventType, uint32 triggerInterrupt)
 	{
-		GX2ReserveCmdSpace(11);
-
 		MPTR physTimestampAddr = memory_virtualToPhysical(memory_getVirtualOffsetFromPointer(timestampOut));
-		uint32 valHigh = (uint32)(value >> 32);
-		uint32 valLow = (uint32)(value & 0xffffffff);
-
-		if (eventType == GX2PipeEventType::TOP)
-		{
-			// write when on top of pipe
-			gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_MEM_WRITE, 4));
-			gx2WriteGather_submitU32AsBE(physTimestampAddr | 0x2);
-			gx2WriteGather_submitU32AsBE(0); // 0x40000 -> 32bit write, 0x0 -> 64bit write?
-			gx2WriteGather_submitU32AsBE(valLow); // low
-			gx2WriteGather_submitU32AsBE(valHigh); // high
-			if (triggerInterrupt != 0)
-			{
-				// top callback
-				gx2WriteGather_submitU32AsBE(0x0000304A);
-				gx2WriteGather_submitU32AsBE(0x40000000);
-			}
-		}
-		else if (eventType == GX2PipeEventType::BOTTOM_AFTER_FLUSH)
-		{
-			// write when on bottom of pipe
-			gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_MEM_WRITE, 4));
-			gx2WriteGather_submitU32AsBE(physTimestampAddr | 0x2);
-			gx2WriteGather_submitU32AsBE(0); // 0x40000 -> 32bit write, 0x0 -> 64bit write?
-			gx2WriteGather_submitU32AsBE(valLow); // low
-			gx2WriteGather_submitU32AsBE(valHigh); // high
-			// trigger CB
-			if (triggerInterrupt != 0)
-			{
-				// bottom callback
-				// todo -> Fix this
-				gx2WriteGather_submitU32AsBE(0x0000304B); // hax -> This event is handled differently and uses a different packet?
-				gx2WriteGather_submitU32AsBE(0x40000000);
-				// trigger bottom of pipe callback
-				// used by Mario & Sonic Rio
-				gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_HLE_BOTTOM_OF_PIPE_CB, 3));
-				gx2WriteGather_submitU32AsBE(physTimestampAddr);
-				gx2WriteGather_submitU32AsBE(valLow); // low
-				gx2WriteGather_submitU32AsBE(valHigh); // high
-			}
-		}
-		else if (eventType == GX2PipeEventType::BOTTOM)
-		{
-			// fix this
-			// write timestamp when on bottom of pipe
-			if (triggerInterrupt != 0)
-			{
-				// write value and trigger CB
-				// todo: Use correct packet
-				gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_HLE_BOTTOM_OF_PIPE_CB, 3));
-				gx2WriteGather_submitU32AsBE(physTimestampAddr);
-				gx2WriteGather_submitU32AsBE(valLow); // low
-				gx2WriteGather_submitU32AsBE(valHigh); // high
-			}
-			else
-			{
-				// write value but don't trigger CB
-				gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_MEM_WRITE, 4));
-				gx2WriteGather_submitU32AsBE(physTimestampAddr | 0x2);
-				gx2WriteGather_submitU32AsBE(0); // 0x40000 -> 32bit write, 0x0 -> 64bit write?
-				gx2WriteGather_submitU32AsBE(valLow); // low
-				gx2WriteGather_submitU32AsBE(valHigh); // high
-			}
-		}
-		else
-		{
-			cemu_assert_debug(false);
-		}
+		uint32 words[GX2V_STAMP_MAX];
+		uint32 count = gx2v_stamp_words(words, physTimestampAddr, (uint32)(value >> 32), (uint32)value, (uint32)eventType, triggerInterrupt != 0);
+		cemu_assert_debug(count != 0);
+		GX2ReserveCmdSpace(count);
+		for (uint32 i = 0; i < count; i++)
+			gx2WriteGather_submitU32AsBE(words[i]);
 	}
 
 	struct GX2EventFunc
