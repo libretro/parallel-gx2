@@ -312,6 +312,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/gx2_shdr.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/gx2_scan.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/gx2_stw.c \
+	$(CORE_DIR)/src/Cafe/OS/libs/gx2/gx2_copy.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Blit.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Command.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_ContextState.cpp \

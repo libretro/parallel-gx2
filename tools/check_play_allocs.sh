@@ -3171,6 +3171,17 @@ src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_special_words
 src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_texture_words
 src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_sampler_words
 src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_border_words
+src/Cafe/OS/libs/gx2/gx2_copy.c rd
+src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_mip_size
+src/Cafe/OS/libs/gx2/gx2_copy.c info
+src/Cafe/OS/libs/gx2/gx2_copy.c mip_addr
+src/Cafe/OS/libs/gx2/gx2_copy.c side
+src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_plan
+src/Cafe/OS/libs/gx2/gx2_copy.c side_words
+src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_words
+src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_whole_rect
+src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_resolve
+src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_depth_slices
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipPitch
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceFormatBits
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipSliceSize
@@ -3184,6 +3195,7 @@ src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2CalcSurfaceSizeAndAlignment
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2CheckSurfaceUseVsFormat
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2SetSurfaceSwizzle
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2SurfaceInit
+src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp _GX2CopyParam
 src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp GX2CopySurfaceInternal
 src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp GX2SurfaceCopyInit
 src/Cafe/OS/libs/gx2/GX2_Texture.cpp GX2InitTextureRegs

@@ -1347,6 +1347,15 @@ jobs:
           make -C test/gx2_stw clean
           SANITIZER=address,undefined ./test/gx2_stw/run_tests.sh
 
+      - name: "GX2 surface copies"
+        # what GX2CopySurface(Ex), GX2ResolveAAColorBuffer and
+        # GX2ConvertDepthBufferToTextureSurface copy, and the HLE copy words,
+        # in C (C89) against the C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/gx2_copy/run_tests.sh
+          make -C test/gx2_copy clean
+          SANITIZER=address,undefined ./test/gx2_copy/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1903,6 +1912,10 @@ jobs:
         # the C state, texture and sampler setters against the C++, built by
         # MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_stw/run_tests.sh
+
+      - name: "GX2 surface copies"
+        # the C surface copies against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_copy/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
