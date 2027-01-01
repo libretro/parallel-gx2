@@ -6,6 +6,7 @@
 #include "GX2_Resource.h"
 #include "GX2_Streamout.h"
 #include "GX2_Draw.h"
+#include "Cafe/OS/libs/gx2/gx2_drawbuf.h"
 
 namespace GX2
 {
@@ -21,32 +22,21 @@ namespace GX2
 
 	uint32 GX2RGetBufferAllocationSize(GX2RBuffer* buffer)
 	{
-		return (buffer->GetSize() + 0x3F) & ~0x3F; // pad to 64 byte alignment
+		if (!buffer)
+			return 0;
+		return gx2r_allocation_size(buffer->elementSize, buffer->elementCount); // pad to 64 byte alignment
 	}
 
 	uint32 GX2RGetBufferAlignment(uint32 resFlags)
 	{
-		if ((resFlags & GX2R_RESFLAG_USAGE_STREAM_OUTPUT) != 0)
-			return 0x100;
-		if ((resFlags & GX2R_RESFLAG_USAGE_UNIFORM_BLOCK) != 0)
-			return 0x100;
-		if ((resFlags & GX2R_RESFLAG_USAGE_SHADER_PROGRAM) != 0)
-			return 0x100;
-		if ((resFlags & GX2R_RESFLAG_USAGE_GS_RINGBUFFER) != 0)
-			return 0x100;
-
-		if ((resFlags & GX2R_RESFLAG_USAGE_VERTEX_BUFFER) != 0)
-			return 0x40;
-		if ((resFlags & GX2R_RESFLAG_USAGE_INDEX_BUFFER) != 0)
-			return 0x40;
-		if ((resFlags & GX2R_RESFLAG_USAGE_DISPLAY_LIST) != 0)
-			return 0x40;
-
-		return 0x100;
+		return gx2r_alignment(resFlags);
 	}
 
 	bool GX2RCreateBuffer(GX2RBuffer* buffer)
 	{
+		// no buffer, or no allocator set to call
+		if (!buffer || GX2RAllocateFunc == MPTR_NULL)
+			return false;
 		uint32 bufferAlignment = GX2RGetBufferAlignment(buffer->resFlags);
 		uint32 bufferSize = GX2RGetBufferAllocationSize(buffer);
 		MPTR allocResult = PPCCoreCallback(GX2RAllocateFunc, (uint32)buffer->resFlags, bufferSize, bufferAlignment);
@@ -59,6 +49,8 @@ namespace GX2
 
 	bool GX2RCreateBufferUserMemory(GX2RBuffer* buffer, void* ptr, uint32 unusedSizeParameter)
 	{
+		if (!buffer)
+			return false;
 		buffer->ptr = ptr;
 		buffer->resFlags &= ~GX2R_RESFLAG_LOCKED;
 		buffer->resFlags &= ~GX2R_RESFLAG_ALLOCATED_BY_GX2R;
@@ -68,13 +60,16 @@ namespace GX2
 
 	void GX2RDestroyBufferEx(GX2RBuffer* buffer, uint32 resFlags)
 	{
+		if (!buffer)
+			return;
 		if ((buffer->resFlags & GX2R_RESFLAG_ALLOCATED_BY_GX2R) == 0)
 		{
 			// this buffer is user-allocated
 			buffer->ptr = nullptr;
 			return;
 		}
-		PPCCoreCallback(GX2RFreeFunc, (uint32)buffer->resFlags, buffer->GetPtr());
+		if (GX2RFreeFunc != MPTR_NULL)
+			PPCCoreCallback(GX2RFreeFunc, (uint32)buffer->resFlags, buffer->GetPtr());
 		buffer->ptr = nullptr;
 	}
 
@@ -94,27 +89,34 @@ namespace GX2
 
 	void* GX2RLockBufferEx(GX2RBuffer* buffer, uint32 resFlags)
 	{
-		return buffer->GetPtr();
+		return buffer ? buffer->GetPtr() : nullptr;
 	}
 
 	void GX2RUnlockBufferEx(GX2RBuffer* buffer, uint32 resFlags)
 	{
 		// todo - account for flags, not all buffer types need flushing
+		if (!buffer)
+			return;
 		LatteBufferCache_notifyDCFlush(buffer->GetVirtualAddr(), buffer->GetSize());
 	}
 
 	void GX2RInvalidateBuffer(GX2RBuffer* buffer, uint32 resFlags)
 	{
 		// todo - account for flags, not all buffer types need flushing
+		if (!buffer)
+			return;
 		LatteBufferCache_notifyDCFlush(buffer->GetVirtualAddr(), buffer->GetSize());
 	}
 
 	void GX2RSetAttributeBuffer(GX2RBuffer* buffer, uint32 bufferIndex, uint32 stride, uint32 offset)
 	{
+		if (!buffer)
+			return;
 		uint32 bufferSize = buffer->GetSize();
 		if (offset > bufferSize)
 			cemuLog_log(LogType::Force, "GX2RSetAttributeBuffer(): Offset exceeds buffer size");
-		GX2SetAttribBuffer(bufferIndex, bufferSize - offset, stride, ((uint8be*)buffer->GetPtr()) + offset);
+		// none past the buffer's end, where the size wrapped round
+		GX2SetAttribBuffer(bufferIndex, gx2r_attrib_size(bufferSize, offset), stride, ((uint8be*)buffer->GetPtr()) + offset);
 	}
 
 	void GX2RSetStreamOutBuffer(uint32 bufferIndex, GX2StreamOutBuffer* soBuffer)
@@ -125,6 +127,8 @@ namespace GX2
 
 	bool GX2RCreateSurface(GX2Surface* surface, uint32 resFlags)
 	{
+		if (!surface || GX2RAllocateFunc == MPTR_NULL)
+			return false;
 		// seen in Transformers Prime
 		surface->resFlag = resFlags;
 		GX2CalcSurfaceSizeAndAlignment(surface);
@@ -146,6 +150,8 @@ namespace GX2
 
 	bool GX2RCreateSurfaceUserMemory(GX2Surface* surface, void* imagePtr, void* mipPtr, uint32 resFlags)
 	{
+		if (!surface)
+			return false;
 		surface->resFlag = resFlags;
 		surface->resFlag &= ~(GX2R_RESFLAG_LOCKED | GX2R_RESFLAG_ALLOCATED_BY_GX2R);
 		GX2CalcSurfaceSizeAndAlignment(surface);
@@ -160,6 +166,8 @@ namespace GX2
 
 	void GX2RDestroySurfaceEx(GX2Surface* surface, uint32 resFlags)
 	{
+		if (!surface)
+			return;
 		if ((surface->resFlag & GX2R_RESFLAG_ALLOCATED_BY_GX2R) == 0)
 		{
 			// this surface is user-allocated
@@ -167,7 +175,8 @@ namespace GX2
 			return;
 		}
 		resFlags &= (GX2R_RESFLAG_UKN_BIT_19 | GX2R_RESFLAG_UKN_BIT_20 | GX2R_RESFLAG_UKN_BIT_21 | GX2R_RESFLAG_UKN_BIT_22 | GX2R_RESFLAG_UKN_BIT_23);
-		PPCCoreCallback(GX2RFreeFunc, (uint32)surface->resFlag | resFlags, (uint32)surface->imagePtr);
+		if (GX2RFreeFunc != MPTR_NULL)
+			PPCCoreCallback(GX2RFreeFunc, (uint32)surface->resFlag | resFlags, (uint32)surface->imagePtr);
 		surface->imagePtr = MPTR_NULL;
 	}
 
@@ -185,6 +194,8 @@ namespace GX2
 	void* GX2RLockSurfaceEx(GX2Surface* surface, uint32 mipLevel, uint32 resFlags)
 	{
 		// todo: handle invalidation
+		if (!surface)
+			return nullptr;
 		surface->resFlag |= GX2R_RESFLAG_LOCKED;
 		return memory_getPointerFromVirtualOffset(surface->imagePtr);
 	}
@@ -192,32 +203,42 @@ namespace GX2
 	void GX2RUnlockSurfaceEx(GX2Surface* surface, uint32 mipLevel, uint32 resFlags)
 	{
 		// todo: handle invalidation
+		if (!surface)
+			return;
 		surface->resFlag &= ~GX2R_RESFLAG_LOCKED;
 	}
 
 	void GX2RBeginDisplayListEx(GX2RBuffer* buffer, bool ukn, uint32 resFlags)
 	{
 		// todo: handle invalidation
+		if (!buffer)
+			return;
 		GX2::GX2BeginDisplayList(buffer->GetPtr(), buffer->GetSize());
 	}
 
 	uint32 GX2REndDisplayList(GX2RBuffer* buffer)
 	{
+		if (!buffer)
+			return 0;
 		return GX2::GX2EndDisplayList(buffer->GetPtr());
 	}
 
 	void GX2RCallDisplayList(GX2RBuffer* buffer, uint32 size)
 	{
-		GX2::GX2CallDisplayList(buffer->GetVirtualAddr(), size);
+		if (buffer)
+			GX2::GX2CallDisplayList(buffer->GetVirtualAddr(), size);
 	}
 
 	void GX2RDirectCallDisplayList(GX2RBuffer* buffer, uint32 size)
 	{
-		GX2::GX2DirectCallDisplayList(buffer->GetPtr(), size);
+		if (buffer)
+			GX2::GX2DirectCallDisplayList(buffer->GetPtr(), size);
 	}
 
 	void GX2RDrawIndexed(GX2PrimitiveMode2 primitiveMode, GX2RBuffer* indexBuffer, Latte::LATTE_VGT_DMA_INDEX_TYPE::E_INDEX_TYPE indexType, uint32 count, uint32 baseIndex, uint32 baseVertex, uint32 numInstances)
 	{
+		if (!indexBuffer)
+			return;
 		GX2DrawIndexedEx(primitiveMode, count, indexType, (uint8be*)indexBuffer->GetPtr() + (baseIndex * (uint32)indexBuffer->elementSize), baseVertex, numInstances);
 	}
 

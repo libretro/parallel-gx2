@@ -1295,6 +1295,14 @@ jobs:
           make -C test/gx2_fetch clean
           SANITIZER=address,undefined ./test/gx2_fetch/run_tests.sh
 
+      - name: "GX2 draw and GX2R buffers"
+        # immediate draw indices, attribute buffer words and GX2R buffer sizes
+        # in C (C89) against the C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/gx2_drawbuf/run_tests.sh
+          make -C test/gx2_drawbuf clean
+          SANITIZER=address,undefined ./test/gx2_drawbuf/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1823,6 +1831,10 @@ jobs:
       - name: "GX2 fetch shader"
         # the C fetch shader against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_fetch/run_tests.sh
+
+      - name: "GX2 draw and GX2R buffers"
+        # the C draw and buffer computations against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_drawbuf/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

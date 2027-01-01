@@ -3002,6 +3002,12 @@ src/Cafe/OS/libs/gx2/GX2_Resource.cpp GX2RCallDisplayList
 src/Cafe/OS/libs/gx2/GX2_Resource.cpp GX2RDirectCallDisplayList
 src/Cafe/OS/libs/gx2/GX2_Resource.cpp GX2RDrawIndexed
 src/Cafe/OS/libs/gx2/GX2_Resource.cpp GX2ResourceInit
+src/Cafe/OS/libs/gx2/gx2_drawbuf.c gx2d_immediate_words
+src/Cafe/OS/libs/gx2/gx2_drawbuf.c gx2d_immediate_pack
+src/Cafe/OS/libs/gx2/gx2_drawbuf.c gx2d_attrib_words
+src/Cafe/OS/libs/gx2/gx2_drawbuf.c gx2r_allocation_size
+src/Cafe/OS/libs/gx2/gx2_drawbuf.c gx2r_alignment
+src/Cafe/OS/libs/gx2/gx2_drawbuf.c gx2r_attrib_size
 src/Cafe/OS/libs/gx2/GX2_Shader.cpp GX2CalcFetchShaderSizeEx
 src/Cafe/OS/libs/gx2/GX2_Shader.cpp GX2InitFetchShaderEx
 src/Cafe/OS/libs/gx2/GX2_Shader.cpp GX2GetVertexShaderGPRs

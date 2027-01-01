@@ -9,6 +9,7 @@
 
 #include "GX2_Command.h"
 #include "GX2_Draw.h"
+#include "Cafe/OS/libs/gx2/gx2_drawbuf.h"
 
 namespace GX2
 {
@@ -16,17 +17,13 @@ namespace GX2
 	{
 		GX2ReserveCmdSpace(9);
 		MPTR physicalAddress = memory_virtualToPhysical(memory_getVirtualOffsetFromPointer(data));
+		uint32_t w[7];
+		gx2d_attrib_words(w, physicalAddress, sizeInBytes, stride);
 		// write PM4 command
 		gx2WriteGather_submit(
 			pm4HeaderType3(IT_SET_RESOURCE, 8),
 			0x8C0 + bufferIndex * 7,
-			physicalAddress,
-			sizeInBytes - 1, // size
-			(stride & 0xFFFF) << 11, // stride
-			0, // ukn
-			0, // ukn
-			0, // ukn
-			0xC0000000); // ukn
+			w[0], w[1], w[2], w[3], w[4], w[5], w[6]);
 	}
 
 	void GX2DrawIndexedEx(GX2PrimitiveMode2 primitiveMode, uint32 count, GX2IndexType indexType, void* indexData, uint32 baseVertex, uint32 numInstances)
@@ -111,32 +108,16 @@ namespace GX2
 
 	void GX2DrawIndexedImmediateEx(GX2PrimitiveMode2 primitiveMode, uint32 count, GX2IndexType indexType, void* indexData, uint32 baseVertex, uint32 numInstances)
 	{
-		uint32* indexDataU32 = (uint32*)indexData;
-		uint32 numIndexU32s;
-		bool use32BitIndices = false;
-		if (indexType == GX2IndexType::U16_BE || indexType == GX2IndexType::U16_LE)
+		// none of a type neither 16 nor 32 bits, nor more than a packet holds,
+		// checked before the space is taken
+		const uint32 numIndexU32s = gx2d_immediate_words((uint32)indexType, count);
+		if (numIndexU32s == GX2D_IMMEDIATE_REFUSED || (numIndexU32s != 0 && !indexData))
 		{
-			// 16bit indices
-			numIndexU32s = (count + 1) / 2;
-		}
-		else if (indexType == GX2IndexType::U32_BE || indexType == GX2IndexType::U32_LE)
-		{
-			// 32bit indices
-			numIndexU32s = count;
-			use32BitIndices = true;
-		}
-		else
-		{
-			cemu_assert_unimplemented();
+			cemuLog_log(LogType::Force, "GX2DrawIndexedImmediateEx(): No indices, an index type {} or a draw past the largest PM4 command", (uint32)indexType);
+			return;
 		}
 
 		GX2ReserveCmdSpace(3 + 3 + 3 + 2 + 2 + 6 + 3 + numIndexU32s);
-
-		if (numIndexU32s > 0x4000 - 2)
-		{
-			cemuLog_log(LogType::Force, "GX2DrawIndexedImmediateEx(): Draw exceeds maximum PM4 command size. Keep index size below 16KiB minus 8 byte");
-			return;
-		}
 
 		// set base vertex
 		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CTL_CONST, 2));
@@ -156,24 +137,14 @@ namespace GX2
 		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_DRAW_INDEX_IMMD, 2 + numIndexU32s) | 0x00000001);
 		gx2WriteGather_submitU32AsBE(count);
 		gx2WriteGather_submitU32AsBE(0); // ukn
-		if (use32BitIndices)
+		// the indices a run at a time
+		uint32_t run[256];
+		for (uint32 i = 0; i < numIndexU32s; i += 256)
 		{
-			for (uint32 i = 0; i < numIndexU32s; i++)
-			{
-				gx2WriteGather_submitU32AsLE(indexDataU32[i]);
-			}
+			const uint32 n = std::min<uint32>(numIndexU32s - i, 256);
+			gx2d_immediate_pack(run, (const uint8_t*)indexData, i, n, (uint32)indexType);
+			gx2WriteGather_submitU32AsLEArray(run, n);
 		}
-		else
-		{
-			for (uint32 i = 0; i < numIndexU32s; i++)
-			{
-				uint32 indexPair = indexDataU32[i];
-				// swap index pair
-				indexPair = (indexPair >> 16) | (indexPair << 16);
-				gx2WriteGather_submitU32AsLE(indexPair);
-			}
-		}
-
 	}
 
 	struct GX2DispatchComputeParam
