@@ -5,10 +5,19 @@
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 #include "Cafe/OS/common/OSCommon.h"
 #include "Cafe/OS/libs/gx2/gx2_regs.h"
+#include "Cafe/OS/libs/gx2/gx2_stw.h"
 
 namespace GX2
 {
 	using namespace Latte;
+
+	// the words of gx2_stw.c into the command buffer
+	static void _GX2SubmitStateWords(const uint32* words, uint32 count)
+	{
+		GX2ReserveCmdSpace(count);
+		for (uint32 i = 0; i < count; i++)
+			gx2WriteGather_submitU32AsBE(words[i]);
+	}
 
 	// the registers' words in C (gx2_regs.c); a register of a raw word
 	template<typename T>
@@ -32,14 +41,8 @@ namespace GX2
 
 	void GX2SetAlphaTestReg(GX2AlphaTestReg* reg)
 	{
-		GX2ReserveCmdSpace(3 + 3);
-		gx2WriteGather_submit(
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::SX_ALPHA_TEST_CONTROL - 0xA000,
-			reg->regAlphaTestControl,
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::SX_ALPHA_REF - 0xA000,
-			reg->regAlphaTestRef);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_ALPHA_TEST, (const uint8_t*)reg));
 	}
 
 	void GX2SetAlphaTest(uint32 alphaTestEnable, GX2_ALPHAFUNC alphaFunc, float alphaRef)
@@ -57,11 +60,8 @@ namespace GX2
 
 	void GX2SetColorControlReg(GX2ColorControlReg* reg)
 	{
-		GX2ReserveCmdSpace(3);
-		gx2WriteGather_submit(
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::CB_COLOR_CONTROL - 0xA000,
-			reg->reg);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_COLOR_CONTROL, (const uint8_t*)reg));
 	}
 
 	void GX2SetColorControl(GX2_LOGICOP logicOp, uint32 blendMask, uint32 multiwriteEnable, uint32 colorBufferEnable)
@@ -90,11 +90,8 @@ namespace GX2
 
 	void GX2SetPolygonControlReg(GX2PolygonControlReg* reg)
 	{
-		GX2ReserveCmdSpace(3);
-		gx2WriteGather_submit(
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::PA_SU_SC_MODE_CNTL - 0xA000,
-			reg->reg);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_POLYGON_CONTROL, (const uint8_t*)reg));
 	}
 
 	void GX2SetPolygonControl(Latte::LATTE_PA_SU_SC_MODE_CNTL::E_FRONTFACE frontFace,
@@ -134,19 +131,8 @@ namespace GX2
 
 	void GX2SetPolygonOffsetReg(GX2PolygonOffsetReg* reg)
 	{
-		GX2ReserveCmdSpace(6 + 3);
-
-		gx2WriteGather_submit(
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 4),
-			Latte::REGADDR::PA_SU_POLY_OFFSET_FRONT_SCALE - 0xA000,
-			reg->regFrontScale,
-			reg->regFrontOffset,
-			reg->regBackScale,
-			reg->regBackOffset,
-
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::PA_SU_POLY_OFFSET_CLAMP - 0xA000,
-			reg->regClamp);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_POLYGON_OFFSET, (const uint8_t*)reg));
 	}
 
 	void GX2SetPolygonOffset(float frontOffset, float frontScale, float backOffset, float backScale, float clampOffset)
@@ -158,28 +144,11 @@ namespace GX2
 
 	void GX2SetRasterizerClipControlEx(bool enableRasterizer, bool enableZClip, bool enableHalfZ)
 	{
-		GX2ReserveCmdSpace(3);
-
-		//if (enableHalfZ)
-		//{
-		//	// Smash has a bug where it enables half space clipping during streamout drawcalls and shadowing and then doesn't turn it off until the next GX2SetRasterizerClipControl call
-		//	// this leads to some stuff being rendered at the wrong z-plane (e.g. shields behind characters) if the game's default depth range -1 to 1 isn't supported (on OpenGL only Nvidia's glDepthRangedNV allows unclamped values)
-		//	uint64 titleId = gameMeta_getTitleId();
-		//	if (titleId == 0x0005000010144F00ULL ||
-		//		titleId == 0x0005000010145000ULL ||
-		//		titleId == 0x0005000010110E00ULL)
-		//	{
-		//		// force disable half space clipping
-		//		if (g_renderer && g_renderer->GetType() == RendererAPI::OpenGL && LatteGPUState.glVendor != GLVENDOR_NVIDIA)
-		//			enableHalfZ = false;
-		//	}
-		//}
-
-		const auto reg = Raw<Latte::LATTE_PA_CL_CLIP_CNTL>(gx2reg_clip_control(enableRasterizer, enableZClip, enableHalfZ));
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::PA_CL_CLIP_CNTL - 0xA000,
-			reg);
+		// Smash enables half space clipping during streamout draws and shadowing and leaves it on until the next
+		// GX2SetRasterizerClipControl: without an unclamped depth range (on OpenGL only Nvidia's glDepthRangedNV)
+		// some things draw at the wrong depth; a title workaround for it stays out
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_ctx_words(words, Latte::REGADDR::PA_CL_CLIP_CNTL, gx2reg_clip_control(enableRasterizer, enableZClip, enableHalfZ)));
 	}
 
 	void GX2SetRasterizerClipControl(bool enableRasterizer, bool enableZClip)
@@ -209,13 +178,8 @@ namespace GX2
 
 	void GX2SetViewportReg(GX2ViewportReg* viewportReg)
 	{
-		GX2ReserveCmdSpace(2 + 6);
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 6),
-			Latte::REGADDR::PA_CL_VPORT_XSCALE - 0xA000,
-			viewportReg->xScale, viewportReg->xOffset,
-			viewportReg->yScale, viewportReg->yOffset,
-			viewportReg->zScale, viewportReg->zOffset);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_VIEWPORT, (const uint8_t*)viewportReg));
 	}
 
 	void GX2SetViewport(float x, float y, float width, float height, float nearZ, float farZ)
@@ -237,11 +201,8 @@ namespace GX2
 
 	void GX2SetScissorReg(GX2ScissorReg* scissorReg)
 	{
-		GX2ReserveCmdSpace(4);
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 2),
-			Latte::REGADDR::PA_SC_GENERIC_SCISSOR_TL - 0xA000,
-			scissorReg->scissorTL, scissorReg->scissorBR);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_SCISSOR, (const uint8_t*)scissorReg));
 	}
 
 	void GX2GetScissorReg(GX2ScissorReg* scissorReg, uint32be* x, uint32be* y, uint32be* width, uint32be* height)
@@ -266,13 +227,8 @@ namespace GX2
 	void GX2SetDepthOnlyControl(bool depthTestEnable, bool depthWriteEnable, LATTE_DB_DEPTH_CONTROL::E_ZFUNC depthFunction)
 	{
 		// disables any currently set stencil test
-		GX2ReserveCmdSpace(3);
-
-		const auto reg = Raw<Latte::LATTE_DB_DEPTH_CONTROL>(gx2reg_depth_only(depthTestEnable, depthWriteEnable, (uint32)depthFunction));
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::DB_DEPTH_CONTROL - 0xA000,
-			reg);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_ctx_words(words, Latte::REGADDR::DB_DEPTH_CONTROL, gx2reg_depth_only(depthTestEnable, depthWriteEnable, (uint32)depthFunction)));
 	}
 
 	void GX2SetDepthStencilControl(
@@ -284,16 +240,11 @@ namespace GX2
 		LATTE_DB_DEPTH_CONTROL::E_STENCILACTION backStencilZPass, LATTE_DB_DEPTH_CONTROL::E_STENCILACTION backStencilZFail, LATTE_DB_DEPTH_CONTROL::E_STENCILACTION backStencilFail
 	)
 	{
-		GX2ReserveCmdSpace(3);
-
 		const uint32_t fields[GX2REG_DEPTH_FIELDS] = {depthTestEnable, depthWriteEnable, (uint32)depthFunction, stencilTestEnable, backStencilTestEnable,
 			(uint32)frontStencilFunction, (uint32)frontStencilZPass, (uint32)frontStencilZFail, (uint32)frontStencilFail,
 			(uint32)backStencilFunction, (uint32)backStencilZPass, (uint32)backStencilZFail, (uint32)backStencilFail};
-		const auto reg = Raw<Latte::LATTE_DB_DEPTH_CONTROL>(gx2reg_depth_control(fields));
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::DB_DEPTH_CONTROL - 0xA000,
-			reg);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_ctx_words(words, Latte::REGADDR::DB_DEPTH_CONTROL, gx2reg_depth_control(fields)));
 	}
 
 	void GX2InitDepthStencilControlReg(
@@ -315,11 +266,8 @@ namespace GX2
 
 	void GX2SetDepthStencilControlReg(GX2DepthStencilControlReg* depthStencilControlReg)
 	{
-		GX2ReserveCmdSpace(3);
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::DB_DEPTH_CONTROL - 0xA000,
-			depthStencilControlReg->reg);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_DEPTH_STENCIL, (const uint8_t*)depthStencilControlReg));
 	}
 
 	void GX2GetDepthStencilControlReg(
@@ -357,41 +305,24 @@ namespace GX2
 
 	void GX2SetStencilMask(uint8 compareMaskFront, uint8 writeMaskFront, uint8 refFront, uint8 compareMaskBack, uint8 writeMaskBack, uint8 refBack)
 	{
-		GX2ReserveCmdSpace(3 + 3);
-
 		uint32_t w[2];
 		gx2reg_stencil_mask(w, compareMaskFront, writeMaskFront, refFront, compareMaskBack, writeMaskBack, refBack);
-		const auto frontReg = Raw<LATTE_DB_STENCILREFMASK>(w[0]);
-		const auto backReg = Raw<LATTE_DB_STENCILREFMASK_BF>(w[1]);
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-							REGADDR::DB_STENCILREFMASK - 0xA000,
-							frontReg,
-							pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-							REGADDR::DB_STENCILREFMASK_BF - 0xA000,
-							backReg);
+		uint32 words[GX2W_MAX];
+		uint32 n = gx2w_ctx_words(words, REGADDR::DB_STENCILREFMASK, w[0]);
+		n += gx2w_ctx_words(words + n, REGADDR::DB_STENCILREFMASK_BF, w[1]);
+		_GX2SubmitStateWords(words, n);
 	}
 
 	void GX2SetStencilMaskReg(GX2StencilMaskReg* stencilMaskReg)
 	{
-		GX2ReserveCmdSpace(3 + 3);
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			REGADDR::DB_STENCILREFMASK - 0xA000,
-			stencilMaskReg->stencilRefMaskFrontReg,
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			REGADDR::DB_STENCILREFMASK_BF - 0xA000,
-			stencilMaskReg->stencilRefMaskBackReg);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_STENCIL_MASK, (const uint8_t*)stencilMaskReg));
 	}
 
 	void GX2SetPrimitiveRestartIndex(uint32 restartIndex)
 	{
-		GX2ReserveCmdSpace(3);
-		Latte::LATTE_VGT_MULTI_PRIM_IB_RESET_INDX reg{};
-		reg.set_RESTART_INDEX(restartIndex);
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::VGT_MULTI_PRIM_IB_RESET_INDX - 0xA000,
-			reg);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_ctx_words(words, Latte::REGADDR::VGT_MULTI_PRIM_IB_RESET_INDX, restartIndex));
 	}
 
 	void GX2InitTargetChannelMasksReg(GX2TargetChannelMaskReg* reg, GX2_CHANNELMASK t0, GX2_CHANNELMASK t1, GX2_CHANNELMASK t2, GX2_CHANNELMASK t3, GX2_CHANNELMASK t4, GX2_CHANNELMASK t5, GX2_CHANNELMASK t6, GX2_CHANNELMASK t7)
@@ -404,11 +335,8 @@ namespace GX2
 
 	void GX2SetTargetChannelMasksReg(GX2TargetChannelMaskReg* reg)
 	{
-		GX2ReserveCmdSpace(3);
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::CB_TARGET_MASK - 0xA000,
-			reg->reg);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_CHANNEL_MASKS, (const uint8_t*)reg));
 	}
 
 	void GX2SetTargetChannelMasks(GX2_CHANNELMASK t0, GX2_CHANNELMASK t1, GX2_CHANNELMASK t2, GX2_CHANNELMASK t3, GX2_CHANNELMASK t4, GX2_CHANNELMASK t5, GX2_CHANNELMASK t6, GX2_CHANNELMASK t7)
@@ -447,14 +375,8 @@ namespace GX2
 	void GX2SetBlendControlReg(GX2BlendControlReg* reg)
 	{
 		// a target past the eight would set other context registers
-		if (!reg || (uint32)reg->index >= GX2REG_TARGETS)
-			return;
-		GX2ReserveCmdSpace(3);
-		gx2WriteGather_submit(
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			(Latte::REGADDR::CB_BLEND0_CONTROL + (uint32)reg->index) - 0xA000,
-			reg->reg
-		);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_blend_words(words, (const uint8_t*)reg));
 	}
 
 	void GX2SetBlendControl(uint32 renderTargetIndex, GX2_BLENDFACTOR colorSrcFactor, GX2_BLENDFACTOR colorDstFactor, GX2_BLENDFUNC colorCombineFunc, uint32 separateAlphaBlend, GX2_BLENDFACTOR alphaSrcFactor, GX2_BLENDFACTOR alphaDstFactor, GX2_BLENDFUNC alphaCombineFunc)
@@ -478,15 +400,8 @@ namespace GX2
 
 	void GX2SetBlendConstantColorReg(GX2BlendConstantColorReg* reg)
 	{
-		GX2ReserveCmdSpace(6);
-		gx2WriteGather_submit(
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 4),
-			Latte::REGADDR::CB_BLEND_RED - 0xA000,
-			reg->regRed,
-			reg->regGreen,
-			reg->regBlue,
-			reg->regAlpha
-		);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_BLEND_CONSTANT, (const uint8_t*)reg));
 	}
 
 	void GX2SetBlendConstantColor(float red, float green, float blue, float alpha)
@@ -510,12 +425,8 @@ namespace GX2
 
 	void GX2SetPointSizeReg(GX2PointSizeReg* reg)
 	{
-		GX2ReserveCmdSpace(3);
-		gx2WriteGather_submit(
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::PA_SU_POINT_SIZE - 0xA000,
-			reg->reg
-		);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_POINT_SIZE, (const uint8_t*)reg));
 	}
 
 	void GX2SetPointSize(float width, float height)
@@ -533,12 +444,8 @@ namespace GX2
 
 	void GX2SetPointLimitsReg(GX2PointLimitsReg* reg)
 	{
-		GX2ReserveCmdSpace(3);
-		gx2WriteGather_submit(
-			pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-			Latte::REGADDR::PA_SU_POINT_MINMAX - 0xA000,
-			reg->reg
-		);
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_reg_words(words, GX2W_POINT_LIMITS, (const uint8_t*)reg));
 	}
 
 	void GX2SetPointLimits(float minSize, float maxSize)
@@ -554,54 +461,10 @@ namespace GX2
 		FAST_CLEAR_HIZ = 1,
 	};
 
-	void _setSpecialState0(bool isEnabled)
-	{
-		GX2ReserveCmdSpace(6);
-		if (isEnabled)
-		{
-			// set PA_CL_VTE_CNTL to 0x300
-			const auto regVTE = Raw<Latte::LATTE_PA_CL_VTE_CNTL>(gx2reg_fast_clear_vte());
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-				Latte::REGADDR::PA_CL_VTE_CNTL - 0xA000,
-				regVTE);
-			// set PA_CL_CLIP_CNTL to 0x490000
-			const auto regClip = Raw<Latte::LATTE_PA_CL_CLIP_CNTL>(gx2reg_fast_clear_clip());
-			
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-				Latte::REGADDR::PA_CL_CLIP_CNTL - 0xA000,
-				regClip);
-		}
-		else
-		{
-			// set PA_CL_VTE_CNTL to 0x43F
-			const auto reg = Raw<Latte::LATTE_PA_CL_VTE_CNTL>(gx2reg_normal_vte());
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 1 + 1),
-				Latte::REGADDR::PA_CL_VTE_CNTL - 0xA000,
-				reg);
-			// reset PA_CL_CLIP_CNTL
-			GX2SetRasterizerClipControl(true, true);
-		}
-	}
-
 	void GX2SetSpecialState(GX2_SPECIAL_STATE stateId, uint32 isEnabled)
 	{
-		if (stateId == GX2_SPECIAL_STATE::FAST_CLEAR)
-		{
-			_setSpecialState0(isEnabled != 0);
-		}
-		else if (stateId == GX2_SPECIAL_STATE::FAST_CLEAR_HIZ)
-		{
-			// todo
-			// enables additional flags for special state 0
-		}
-		else
-		{
-			// legacy style
-			GX2ReserveCmdSpace(3);
-			gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_HLE_SPECIAL_STATE, 2));
-			gx2WriteGather_submitU32AsBE((uint32)stateId); // state id
-			gx2WriteGather_submitU32AsBE(isEnabled); // enable/disable bool
-		}
+		uint32 words[GX2W_MAX];
+		_GX2SubmitStateWords(words, gx2w_special_words(words, (uint32)stateId, isEnabled));
 	}
 
 	void GX2StateInit()

@@ -1254,7 +1254,6 @@ src/Cafe/OS/libs/gx2/gx2_rt.c gx2rt_depth_regs
 src/Cafe/OS/libs/gx2/gx2_rt.c gx2rt_color_base
 src/Cafe/OS/libs/gx2/gx2_rt.c gx2rt_depth_info
 src/Cafe/OS/libs/gx2/GX2_Shader.cpp _GX2SubmitUniformReg
-src/Cafe/OS/libs/gx2/GX2_State.cpp _setSpecialState0
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GetSurfaceFormatSwapMode
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GetSurfaceColorBufferExportFormat
 src/Cafe/OS/libs/gx2/gx2_surf.c rd
@@ -1281,7 +1280,7 @@ src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp gx2Export_GX2ResolveAAColorBuffer
 src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp gx2Export_GX2ConvertDepthBufferToTextureSurface
 src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp gx2CopySurfaceTest
 src/Cafe/OS/libs/gx2/GX2_Texture.cpp _GX2SetTexture
-src/Cafe/OS/libs/gx2/GX2_Texture.cpp _GX2SetSampler
+src/Cafe/OS/libs/gx2/GX2_Texture.cpp _GX2SubmitTextureWords
 src/Cafe/OS/libs/gx2/gx2_tex.c rd
 src/Cafe/OS/libs/gx2/gx2_tex.c wr
 src/Cafe/OS/libs/gx2/gx2_tex.c field
@@ -3077,6 +3076,7 @@ src/Cafe/OS/libs/gx2/GX2_State.cpp GX2SetPointLimits
 src/Cafe/OS/libs/gx2/GX2_State.cpp GX2SetSpecialState
 src/Cafe/OS/libs/gx2/GX2_State.cpp GX2StateInit
 src/Cafe/OS/libs/gx2/GX2_State.cpp Raw
+src/Cafe/OS/libs/gx2/GX2_State.cpp _GX2SubmitStateWords
 src/Cafe/OS/libs/gx2/gx2_regs.c at_most_8192
 src/Cafe/OS/libs/gx2/gx2_regs.c bits_of
 src/Cafe/OS/libs/gx2/gx2_regs.c eighths
@@ -3163,6 +3163,14 @@ src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_fence_words
 src/Cafe/OS/libs/gx2/gx2_scan.c mem_write
 src/Cafe/OS/libs/gx2/gx2_scan.c bottom_cb
 src/Cafe/OS/libs/gx2/gx2_scan.c gx2v_stamp_words
+src/Cafe/OS/libs/gx2/gx2_stw.c rd
+src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_reg_words
+src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_blend_words
+src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_ctx_words
+src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_special_words
+src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_texture_words
+src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_sampler_words
+src/Cafe/OS/libs/gx2/gx2_stw.c gx2w_border_words
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipPitch
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceFormatBits
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipSliceSize
