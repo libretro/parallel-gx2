@@ -3,6 +3,7 @@
 #include "Cafe/HW/Latte/ISA/RegDefines.h"
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 #include "Cafe/OS/common/OSCommon.h"
+#include "Cafe/OS/libs/gx2/gx2_clear.h"
 
 namespace GX2
 {
@@ -15,18 +16,10 @@ namespace GX2
 			return;
 		}
 
-		MPTR bufferAddr;
-		uint32 bufferSize;
-		if (streamOutBuffer->dataPtr.IsNull())
-		{
-			bufferAddr = streamOutBuffer->rBuffer.GetVirtualAddr();
-			bufferSize = streamOutBuffer->rBuffer.GetSize();
-		}
-		else
-		{
-			bufferAddr = streamOutBuffer->dataPtr.GetMPTR();
-			bufferSize = streamOutBuffer->size;
-		}
+		if (!streamOutBuffer)
+			return;
+		uint32_t bufferAddr, bufferSize;
+		gx2so_buffer((const uint8_t*)streamOutBuffer, &bufferAddr, &bufferSize);
 
 		GX2ReserveCmdSpace(3 + 3);
 		// set buffer size
@@ -60,29 +53,20 @@ namespace GX2
 			return;
 		}
 
-		GX2ReserveCmdSpace(6);
-		if (mode == 0)
-		{
-			gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_STRMOUT_BUFFER_UPDATE, 5));
-			gx2WriteGather_submitU32AsBE((2 << 1) | (bufferIndex << 8));
-			gx2WriteGather_submitU32AsBE(MPTR_NULL);
-			gx2WriteGather_submitU32AsBE(0);
-			gx2WriteGather_submitU32AsBE(memory_virtualToPhysical(streamOutBuffer->ctxPtr.GetMPTR()));
-			gx2WriteGather_submitU32AsBE(0);
-		}
-		else if (mode == 1)
-		{
-			gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_STRMOUT_BUFFER_UPDATE, 5));
-			gx2WriteGather_submitU32AsBE((0 << 1) | (bufferIndex << 8));
-			gx2WriteGather_submitU32AsBE(MPTR_NULL);
-			gx2WriteGather_submitU32AsBE(0);
-			gx2WriteGather_submitU32AsBE(memory_virtualToPhysical(streamOutBuffer->ctxPtr.GetMPTR()));
-			gx2WriteGather_submitU32AsBE(0);
-		}
-		else
+		// a load or a reset; another mode is not known
+		const uint32 control = mode <= 1 ? gx2so_update_control(mode, bufferIndex) : 0xFFFFFFFF;
+		if (!streamOutBuffer || control == 0xFFFFFFFF)
 		{
 			cemu_assert_unimplemented();
+			return;
 		}
+		GX2ReserveCmdSpace(6);
+		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_STRMOUT_BUFFER_UPDATE, 5));
+		gx2WriteGather_submitU32AsBE(control);
+		gx2WriteGather_submitU32AsBE(MPTR_NULL);
+		gx2WriteGather_submitU32AsBE(0);
+		gx2WriteGather_submitU32AsBE(memory_virtualToPhysical(streamOutBuffer->ctxPtr.GetMPTR()));
+		gx2WriteGather_submitU32AsBE(0);
 	}
 
 	void GX2SaveStreamOutContext(uint32 bufferIndex, GX2StreamOutBuffer* streamOutBuffer)
@@ -93,10 +77,12 @@ namespace GX2
 			debug_printf("GX2SaveStreamOutContext(): Set out-of-bounds buffer\n");
 			return;
 		}
+		if (!streamOutBuffer)
+			return;
 		GX2ReserveCmdSpace(6);
-		
+
 		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_STRMOUT_BUFFER_UPDATE, 5));
-		gx2WriteGather_submitU32AsBE(1 | (3 << 1) | (bufferIndex << 8));
+		gx2WriteGather_submitU32AsBE(gx2so_update_control(2, bufferIndex));
 		gx2WriteGather_submitU32AsBE(memory_virtualToPhysical(streamOutBuffer->ctxPtr.GetMPTR()));
 		gx2WriteGather_submitU32AsBE(0);
 		gx2WriteGather_submitU32AsBE(MPTR_NULL);

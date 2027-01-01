@@ -1303,6 +1303,14 @@ jobs:
           make -C test/gx2_drawbuf clean
           SANITIZER=address,undefined ./test/gx2_drawbuf/run_tests.sh
 
+      - name: "GX2 clears, queries and stream out"
+        # the words GX2's clears, occlusion queries and stream out write, in
+        # C (C89), against the C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/gx2_clear/run_tests.sh
+          make -C test/gx2_clear clean
+          SANITIZER=address,undefined ./test/gx2_clear/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1835,6 +1843,10 @@ jobs:
       - name: "GX2 draw and GX2R buffers"
         # the C draw and buffer computations against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_drawbuf/run_tests.sh
+
+      - name: "GX2 clears, queries and stream out"
+        # the C clears, queries and stream out against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_clear/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

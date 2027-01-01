@@ -4,6 +4,7 @@
 #include "Cafe/HW/Latte/Core/LattePM4.h"
 #include "Cafe/CafeSystem.h"
 #include "GX2_Query.h"
+#include "Cafe/OS/libs/gx2/gx2_clear.h"
 
 #define LATTE_GC_NUM_RB							2
 #define _QUERY_REG_COUNT						8 // each reg/result is 64bits, little endian
@@ -40,9 +41,7 @@ namespace GX2
 					gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_MEM_WRITE, 4));
 					gx2WriteGather_submitU32AsBE((queryInfoPhys + i * 8) | 0x2);
 					gx2WriteGather_submitU32AsBE(0x20000); // 0x20000 -> ?
-					uint32 v = 0;
-					if (i >= LATTE_GC_NUM_RB * 2)
-						v |= 0x80000000;
+					const uint32 v = gx2q_gpu_write_value(i);
 					gx2WriteGather_submitU32AsBE(0);
 					gx2WriteGather_submitU32AsBE(v);
 				}
@@ -50,15 +49,15 @@ namespace GX2
 		}
 		else
 		{
-			memset(queryInfo, 0, 0x10); // size maybe GPU7_GC_NUM_RB*2*4 ?
-			queryInfo->reg[LATTE_GC_NUM_RB * 4 + 0] = 0;
-			queryInfo->reg[LATTE_GC_NUM_RB * 4 + 1] = _swapEndianU32('OCPU');
+			gx2q_begin_cpu((uint8_t*)queryInfo); // size maybe GPU7_GC_NUM_RB*2*4 ?
 		}
 		// todo: Set mmDB_RENDER_CONTROL
 	}
 
 	void GX2QueryBegin(uint32 queryType, GX2Query* query)
 	{
+		if (!query)
+			return;
 		if (queryType == GX2_QUERY_TYPE_OCCLUSION_CPU)
 		{
 			_BeginOcclusionQuery(query, false);
@@ -81,6 +80,8 @@ namespace GX2
 
 	void GX2QueryEnd(uint32 queryType, GX2Query* query)
 	{
+		if (!query)
+			return;
 		GX2ReserveCmdSpace(2);
 		if (queryType == GX2_QUERY_TYPE_OCCLUSION_CPU || queryType == GX2_QUERY_TYPE_OCCLUSION_GPU)
 		{
@@ -98,19 +99,10 @@ namespace GX2
 
 	uint32 GX2QueryGetOcclusionResult(GX2Query* query, uint64be* resultOut)
 	{
-		if (query->reg[LATTE_GC_NUM_RB * 4 + 1] == _swapEndianU32('OCPU') && query->reg[LATTE_GC_NUM_RB * 4 + 0] == 0)
-		{
-			// CPU query result not ready
-			return GX2_FALSE;
-		}
-
-		uint64 startValue = *(uint64*)(query->reg + 0);
-		uint64 endValue = *(uint64*)(query->reg + 2);
-		if ((startValue & 0x8000000000000000ULL) || (endValue & 0x8000000000000000ULL))
-		{
-			return GX2_FALSE;
-		}
-		*resultOut = endValue - startValue;
+		uint64_t passed;
+		if (!query || !resultOut || !gx2q_result((const uint8_t*)query, &passed))
+			return GX2_FALSE; // not ready, or a result not written yet
+		*resultOut = passed;
 		return GX2_TRUE;
 	}
 
@@ -118,15 +110,7 @@ namespace GX2
 	{
 		GX2ReserveCmdSpace(3);
 
-		uint32 flags = 0;
-		if (pixelsMustPassBool)
-			flags |= (1<<31);
-		if (queryType == GX2_QUERY_TYPE_OCCLUSION_GPU)
-			flags |= (1 << 13);
-		else
-			flags |= (2 << 13);
-
-		flags |= ((dontWaitBool != 0) << 19);
+		const uint32 flags = gx2q_predication_flags(queryType, dontWaitBool, pixelsMustPassBool);
 
 		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_PREDICATION, 2));
 		gx2WriteGather_submitU32AsBE(memory_virtualToPhysical(MEMPTR<GX2Query>(query).GetMPTR()));

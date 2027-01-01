@@ -307,6 +307,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/erreula/erreula.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_AddrTest.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/gx2/gx2_clear.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Blit.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_Command.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/gx2/GX2_ContextState.cpp \
