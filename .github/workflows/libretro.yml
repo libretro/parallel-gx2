@@ -1311,6 +1311,15 @@ jobs:
           make -C test/gx2_clear clean
           SANITIZER=address,undefined ./test/gx2_clear/run_tests.sh
 
+      - name: "GX2 init arguments, invalidation and context restore"
+        # GX2Init's arguments, GX2Invalidate's sync and the context state
+        # restore in C (C89) against the C++ they replace; plain and under
+        # ASan + UBSan
+        run: |
+          ./test/gx2_sync/run_tests.sh
+          make -C test/gx2_sync clean
+          SANITIZER=address,undefined ./test/gx2_sync/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1847,6 +1856,11 @@ jobs:
       - name: "GX2 clears, queries and stream out"
         # the C clears, queries and stream out against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_clear/run_tests.sh
+
+      - name: "GX2 init arguments, invalidation and context restore"
+        # the C init arguments, invalidation and context restore against the
+        # C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_sync/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

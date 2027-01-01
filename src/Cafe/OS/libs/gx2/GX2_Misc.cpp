@@ -12,6 +12,7 @@
 #include "GX2_Misc.h"
 #include "GX2_Memory.h"
 #include "GX2_Texture.h"
+#include "gx2_sync.h"
 
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
 
@@ -85,16 +86,6 @@ namespace GX2
 	void _test_AddrLib();
 
 	using GX2InitArg = uint32;
-	enum class GX2InitArgId : GX2InitArg
-	{
-		EndOfArgs = 0,
-		CommandPoolBase = 1,
-		CommandPoolSize = 2,
-		UknArg7 = 7,
-		UknArg8 = 8,
-		UknArg9 = 9,
-		UknArg11 = 11,
-	};
 
 	void GX2Init(betype<GX2InitArg>* initArgStream)
 	{
@@ -108,36 +99,14 @@ namespace GX2
 		uint32 commandPoolSize = 0;
 		if (initArgStream)
 		{
-			while (true)
-			{
-				GX2InitArgId paramId = static_cast<GX2InitArgId>((GX2InitArg)*initArgStream);
-				initArgStream++;
-				if (paramId == GX2InitArgId::EndOfArgs)
-				{
-					break;
-				}
-				else if (paramId == GX2InitArgId::CommandPoolBase)
-				{
-					commandPoolBase = MEMPTR<void>(*initArgStream);
-					initArgStream++;
-				}
-				else if (paramId == GX2InitArgId::CommandPoolSize)
-				{
-					commandPoolSize = *initArgStream;
-					initArgStream++;
-				}
-				else if (paramId == GX2InitArgId::UknArg7 ||
-					paramId == GX2InitArgId::UknArg8 ||
-					paramId == GX2InitArgId::UknArg9 ||
-					paramId == GX2InitArgId::UknArg11)
-				{
-					initArgStream++;
-				}
-				else
-				{
-					cemuLog_log(LogType::Force, "GX2Init: Unsupported init arg {}", (uint32)paramId);
-				}
-			}
+			uint32 poolBase = MPTR_NULL;
+			uint32 unknownArg;
+			uint32 argWords = gx2m_init_args((const uint8*)initArgStream, &poolBase, &commandPoolSize, &unknownArg);
+			commandPoolBase = MEMPTR<void>(poolBase);
+			if (unknownArg != 0)
+				cemuLog_log(LogType::Force, "GX2Init: Unsupported init arg {}", unknownArg);
+			if (argWords >= GX2M_INIT_ARGS_MAX)
+				cemuLog_log(LogType::Force, "GX2Init: init args have no end");
 		}
 		// init main core
 		uint32 coreIndex = coreinit::OSGetCoreId();
@@ -281,55 +250,22 @@ namespace GX2
 
 	void GX2Invalidate(GX2InvalidationFlag invalidationFlags, MPTR invalidationAddr, uint32 invalidationSize)
 	{
-		Latte::E_COHER_CNTL coherCntl{};
-
-	    if (HAS_FLAG(invalidationFlags, GX2InvalidationFlag::GPU_ATTRIB) || HAS_FLAG(invalidationFlags, GX2InvalidationFlag::GPU_TEXTURE))
-	        coherCntl |= Latte::E_COHER_CNTL::TC_ACTION_ENA;
-
-	    if (HAS_FLAG(invalidationFlags, GX2InvalidationFlag::GPU_UNIFORM_BLOCK))
-	        coherCntl |= Latte::E_COHER_CNTL::TC_ACTION_ENA | Latte::E_COHER_CNTL::SH_ACTION_ENA;
-
-	    if (HAS_FLAG(invalidationFlags, GX2InvalidationFlag::GPU_SHADER))
-	        coherCntl |= Latte::E_COHER_CNTL::SH_ACTION_ENA;
-
-	    if (HAS_FLAG(invalidationFlags, GX2InvalidationFlag::GPU_COLOR_BUFFER))
-	    {
-	        coherCntl |= Latte::E_COHER_CNTL::CB_ACTION_ENA | Latte::E_COHER_CNTL::CB_ALL_DEST_BASE_ENA;
-	    }
-
-	    if (HAS_FLAG(invalidationFlags, GX2InvalidationFlag::GPU_DEPTH_BUFFER))
-	        coherCntl |= Latte::E_COHER_CNTL::DB_ACTION_ENA | Latte::E_COHER_CNTL::DB_DEST_BASE_ENA;
-
-	    if (HAS_FLAG(invalidationFlags, GX2InvalidationFlag::GPU_STREAM_OUT))
-	    {
-	        coherCntl |= Latte::E_COHER_CNTL::SX_ACTION_ENA
-	                   | Latte::E_COHER_CNTL::SO0_DEST_BASE_ENA | Latte::E_COHER_CNTL::SO1_DEST_BASE_ENA
-	                   | Latte::E_COHER_CNTL::SO2_DEST_BASE_ENA | Latte::E_COHER_CNTL::SO3_DEST_BASE_ENA;
-	    }
-
-	    if (HAS_FLAG(invalidationFlags, GX2InvalidationFlag::GPU_EXPORT_BUFFER))
-	    {
-	        coherCntl |= Latte::E_COHER_CNTL::SX_ACTION_ENA
-	                   | Latte::E_COHER_CNTL::DB_ACTION_ENA
-	                   | Latte::E_COHER_CNTL::CB_ACTION_ENA
-	                   | Latte::E_COHER_CNTL::TC_ACTION_ENA
-	                   | Latte::E_COHER_CNTL::DEST_BASE_0_ENA;
-	    }
+		uint32 coherCntl = gx2m_coher((uint32)invalidationFlags);
 
 	    if (HAS_FLAG(invalidationFlags, GX2InvalidationFlag::CPU))
 	        LatteBufferCache_notifyDCFlush(invalidationAddr, invalidationSize);
 
-	    if (coherCntl == static_cast<Latte::E_COHER_CNTL>(0))
+	    if (coherCntl == 0)
 	        return; // no GPU-side invalidation
 
-	    coherCntl |= Latte::E_COHER_CNTL::ENGINE_ME;
+	    coherCntl |= (uint32)Latte::E_COHER_CNTL::ENGINE_ME;
 
 	    uint32 physicalAddr = memory_virtualToPhysical(invalidationAddr);
-	    uint32 sizeUnits = (invalidationSize == 0xFFFFFFFFu) ? 0x00FFFFFFu : ((invalidationSize + 0xFF) >> 8);
+	    uint32 sizeUnits = gx2m_sync_units(invalidationSize);
 
 	    GX2ReserveCmdSpace(5);
 	    gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SURFACE_SYNC, 4));
-	    gx2WriteGather_submitU32AsBE(static_cast<uint32>(coherCntl));
+	    gx2WriteGather_submitU32AsBE(coherCntl);
 	    gx2WriteGather_submitU32AsBE(sizeUnits);
 	    gx2WriteGather_submitU32AsBE(physicalAddr >> 8);
 	    gx2WriteGather_submitU32AsBE(4u);

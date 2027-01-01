@@ -1213,11 +1213,9 @@ src/Cafe/OS/libs/gx2/GX2_Blit.cpp SubmitHLEClear
 src/Cafe/OS/libs/gx2/GX2_Command.cpp gx2WriteGather_submitU32AsBE
 src/Cafe/OS/libs/gx2/GX2_Command.cpp gx2WriteGather_submitU32AsLE
 src/Cafe/OS/libs/gx2/GX2_Command.cpp gx2WriteGather_submitU32AsLEArray
-src/Cafe/OS/libs/gx2/GX2_ContextState.cpp _GX2Context_CalcShadowMemSize
-src/Cafe/OS/libs/gx2/GX2_ContextState.cpp _GX2Context_CalcStateSize
 src/Cafe/OS/libs/gx2/GX2_ContextState.cpp _GX2Context_CreateLoadDL
 src/Cafe/OS/libs/gx2/GX2_ContextState.cpp _GX2Context_WriteCmdDisableStateShadowing
-src/Cafe/OS/libs/gx2/GX2_ContextState.cpp _GX2Context_cmdLoad
+src/Cafe/OS/libs/gx2/GX2_ContextState.cpp _GX2Context_WriteCmdRestoreState
 src/Cafe/OS/libs/gx2/GX2_ContextState.cpp gx2Export_GX2SetDefaultState
 src/Cafe/OS/libs/gx2/GX2_ContextState.cpp _GX2ContextCreateRestoreStateDL
 src/Cafe/OS/libs/gx2/GX2_ContextState.cpp gx2Export_GX2SetupContextStateEx
@@ -3121,6 +3119,14 @@ src/Cafe/OS/libs/gx2/gx2_clear.c gx2q_result
 src/Cafe/OS/libs/gx2/gx2_clear.c gx2q_predication_flags
 src/Cafe/OS/libs/gx2/gx2_clear.c gx2so_buffer
 src/Cafe/OS/libs/gx2/gx2_clear.c gx2so_update_control
+src/Cafe/OS/libs/gx2/gx2_sync.c gx2m_init_args
+src/Cafe/OS/libs/gx2/gx2_sync.c gx2m_coher
+src/Cafe/OS/libs/gx2/gx2_sync.c gx2m_sync_units
+src/Cafe/OS/libs/gx2/gx2_sync.c area_bytes
+src/Cafe/OS/libs/gx2/gx2_sync.c gx2ctx_area_offset
+src/Cafe/OS/libs/gx2/gx2_sync.c gx2ctx_state_size
+src/Cafe/OS/libs/gx2/gx2_sync.c load
+src/Cafe/OS/libs/gx2/gx2_sync.c gx2ctx_restore_words
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipPitch
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceFormatBits
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipSliceSize
