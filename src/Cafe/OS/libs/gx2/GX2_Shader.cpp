@@ -8,6 +8,7 @@
 #include "Cafe/HW/Latte/ISA/LatteReg.h"
 #include "Cafe/HW/Latte/ISA/LatteInstructions.h"
 #include "Cafe/OS/libs/gx2/gx2_fetch.h"
+#include "Cafe/OS/libs/gx2/gx2_shdr.h"
 
 namespace GX2
 {
@@ -69,177 +70,52 @@ namespace GX2
 		return gx2fs_ps_stack_entries(_swapEndianU32(pixelShader->regs[0]));
 	}
 
+	// the words of gx2_shdr.c into the command buffer
+	static void _GX2SubmitShaderWords(const uint32* words, uint32 count)
+	{
+		GX2ReserveCmdSpace(count);
+		for (uint32 i = 0; i < count; i++)
+			gx2WriteGather_submitU32AsBE(words[i]);
+	}
+
 	void GX2SetFetchShader(GX2FetchShader* fetchShaderPtr)
 	{
-		GX2ReserveCmdSpace(11);
+		if (!fetchShaderPtr)
+			return;
 		cemu_assert_debug((_swapEndianU32(fetchShaderPtr->shaderPtr) & 0xFF) == 0);
-
-		gx2WriteGather_submit(
-				// setup fetch shader
-				pm4HeaderType3(IT_SET_CONTEXT_REG, 1+5),
-				Latte::REGADDR::SQ_PGM_START_FS-0xA000,
-				_swapEndianU32(fetchShaderPtr->shaderPtr)>>8,
-				_swapEndianU32(fetchShaderPtr->shaderSize)>>3,
-				0x10000, // ukn (ring buffer size?)
-				0x10000, // ukn (ring buffer size?)
-				fetchShaderPtr->reg_SQ_PGM_RESOURCES_FS,
-
-				// write instance step
-				pm4HeaderType3(IT_SET_CONTEXT_REG, 1+2),
-				Latte::REGADDR::VGT_INSTANCE_STEP_RATE_0-0xA000,
-				fetchShaderPtr->divisors[0],
-				fetchShaderPtr->divisors[1]);
+		uint32 words[GX2SH_FS_WORDS];
+		_GX2SubmitShaderWords(words, gx2sh_fs_words(words, (const uint8_t*)fetchShaderPtr));
 	}
+
+	static_assert(sizeof(GX2VertexShader) == 0x134 && offsetof(GX2VertexShader, rBuffer) == 0x124, "the vertex shader's layout");
 
 	void GX2SetVertexShader(GX2VertexShader* vertexShader)
 	{
-		uint32 numOutputIds = vertexShader->regs.vsOutIdTableSize;
-		numOutputIds = std::min<uint32>(numOutputIds, 0xA);
-		uint32 vsSemanticTableSize = vertexShader->regs.semanticTableSize;
-
-		uint32 reserveSize = 31;
-		if (vertexShader->shaderMode == GX2_SHADER_MODE::GEOMETRY_SHADER)
-		{
-			reserveSize += 7;
-		}
-		else
-		{
-			reserveSize += 18;
-			reserveSize += numOutputIds;
-			if (vertexShader->usesStreamOut != 0)
-				reserveSize += 2+12;
-		}
-		if (vsSemanticTableSize > 0)
-		{
-			reserveSize += 5 + vsSemanticTableSize;
-		}
-		GX2ReserveCmdSpace(reserveSize);
-
-		MPTR shaderProgramAddr;
-		uint32 shaderProgramSize;
-		if (vertexShader->shaderPtr)
-		{
-			// without R API
-			shaderProgramAddr = vertexShader->shaderPtr.GetMPTR();
-			shaderProgramSize = vertexShader->shaderSize;
-		}
-		else
-		{
-			shaderProgramAddr = vertexShader->rBuffer.GetVirtualAddr();
-			shaderProgramSize = vertexShader->rBuffer.GetSize();
-		}
-
-		cemu_assert_debug(shaderProgramAddr != 0);
-		cemu_assert_debug(shaderProgramSize != 0);
-
-		if (vertexShader->shaderMode == GX2_SHADER_MODE::GEOMETRY_SHADER)
-		{
-			// in geometry shader mode the vertex shader is written to _ES register and almost all vs control registers are set by GX2SetGeometryShader
-			gx2WriteGather_submit(
-					pm4HeaderType3(IT_SET_CONTEXT_REG, 6),
-					Latte::REGADDR::SQ_PGM_START_ES-0xA000,
-					memory_virtualToPhysical(shaderProgramAddr)>>8,
-					shaderProgramSize>>3,
-					0x100000,
-					0x100000,
-					vertexShader->regs.SQ_PGM_RESOURCES_VS); // SQ_PGM_RESOURCES_VS/SQ_PGM_RESOURCES_ES
-		}
-		else
-		{
-			gx2WriteGather_submit(
-					/* vertex shader program */
-					pm4HeaderType3(IT_SET_CONTEXT_REG, 6),
-					Latte::REGADDR::SQ_PGM_START_VS-0xA000,
-					memory_virtualToPhysical(shaderProgramAddr)>>8, // physical address
-					shaderProgramSize>>3,
-					0x100000,
-					0x100000,
-					vertexShader->regs.SQ_PGM_RESOURCES_VS, // SQ_PGM_RESOURCES_VS/ES
-					/* primitive id enable */
-					pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-					Latte::REGADDR::VGT_PRIMITIVEID_EN-0xA000,
-					vertexShader->regs.VGT_PRIMITIVEID_EN,
-					/* output config */
-					pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-					Latte::REGADDR::SPI_VS_OUT_CONFIG-0xA000,
-					vertexShader->regs.SPI_VS_OUT_CONFIG,
-					/* PA_CL_VS_OUT_CNTL */
-					pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-					Latte::REGADDR::PA_CL_VS_OUT_CNTL-0xA000,
-					vertexShader->regs.PA_CL_VS_OUT_CNTL
-					);
-
-			cemu_assert_debug(vertexShader->regs.SPI_VS_OUT_CONFIG.value().get_VS_PER_COMPONENT() == false); // not handled on the GPU side
-
-			gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 1+numOutputIds));
-			gx2WriteGather_submitU32AsBE(Latte::REGADDR::SPI_VS_OUT_ID_0-0xA000);
-			for(uint32 i=0; i<numOutputIds; i++)
-				gx2WriteGather_submitU32AsBE(vertexShader->regs.LATTE_SPI_VS_OUT_ID_N[i].value().getRawValue());
-
-			// todo: SQ_PGM_CF_OFFSET_VS
-			// todo: VGT_STRMOUT_BUFFER_EN
-			// stream out
-			if (vertexShader->usesStreamOut != 0)
-			{
-				// stride 0
-				gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-				Latte::REGADDR::VGT_STRMOUT_VTX_STRIDE_0-0xA000,
-				vertexShader->streamOutVertexStride[0]>>2,
-				// stride 1
-				pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-				Latte::REGADDR::VGT_STRMOUT_VTX_STRIDE_1-0xA000,
-				vertexShader->streamOutVertexStride[1]>>2,
-				// stride 2
-				pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-				Latte::REGADDR::VGT_STRMOUT_VTX_STRIDE_2-0xA000,
-				vertexShader->streamOutVertexStride[2]>>2,
-				// stride 3
-				pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-				Latte::REGADDR::VGT_STRMOUT_VTX_STRIDE_3-0xA000,
-				vertexShader->streamOutVertexStride[3]>>2);
-			}
-		}
-		// update semantic table
-		if (vsSemanticTableSize > 0)
-		{
-			gx2WriteGather_submit(
-					pm4HeaderType3(IT_SET_CONTEXT_REG, 1+1),
-					Latte::REGADDR::SQ_VTX_SEMANTIC_CLEAR-0xA000,
-					0xFFFFFFFF);
-			if (vsSemanticTableSize == 0)
-			{
-				gx2WriteGather_submit(
-						pm4HeaderType3(IT_SET_CONTEXT_REG, 1+1),
-						Latte::REGADDR::SQ_VTX_SEMANTIC_0-0xA000,
-						0xFFFFFFFF);
-			}
-			else
-			{
-				uint32* vsSemanticTable = (uint32*)vertexShader->regs.SQ_VTX_SEMANTIC_N;
-				vsSemanticTableSize = std::min<uint32>(vsSemanticTableSize, 32);
-				gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 1+vsSemanticTableSize));
-				gx2WriteGather_submitU32AsBE(Latte::REGADDR::SQ_VTX_SEMANTIC_0-0xA000);
-				gx2WriteGather_submitU32AsLEArray(vsSemanticTable, vsSemanticTableSize);
-			}
-		}
+		if (!vertexShader)
+			return;
+		uint32 programSize;
+		MPTR programAddr = gx2sh_vs_program((const uint8_t*)vertexShader, &programSize);
+		cemu_assert_debug(programAddr != 0);
+		cemu_assert_debug(programSize != 0);
+		cemu_assert_debug(vertexShader->regs.SPI_VS_OUT_CONFIG.value().get_VS_PER_COMPONENT() == false); // not handled on the GPU side
+		uint32 words[GX2SH_VS_MAX];
+		_GX2SubmitShaderWords(words, gx2sh_vs_words(words, (const uint8_t*)vertexShader, memory_virtualToPhysical(programAddr)));
 	}
 
 	void _GX2SubmitUniformReg(uint32 offsetRegBase, uint32 aluRegisterOffset, uint32be* dataWords, uint32 sizeInU32s)
 	{
-		if(aluRegisterOffset&0x8000)
+		int special;
+		uint32 count = gx2sh_ureg_count(offsetRegBase, aluRegisterOffset, sizeInU32s, &special);
+		if (special)
 		{
 			cemuLog_logDebugOnce(LogType::Force, "_GX2SubmitUniformReg(): Unhandled loop const special case or invalid offset");
 			return;
 		}
-		if((aluRegisterOffset+sizeInU32s) > 0x400)
-		{
-			cemuLog_logOnce(LogType::APIErrors, "GX2SetVertexUniformReg values are out of range (offset {} + size {} must be equal or smaller than 1024)", aluRegisterOffset, sizeInU32s);
-		}
-		if( (sizeInU32s&3) != 0)
-		{
-			cemuLog_logOnce(LogType::APIErrors, "GX2Set*UniformReg must be called with a size that is a multiple of 4 (size: {:})", sizeInU32s);
-			sizeInU32s &= ~3;
-		}
+		if ((aluRegisterOffset + sizeInU32s) > 0x400 || (sizeInU32s & 3) != 0)
+			cemuLog_logOnce(LogType::APIErrors, "GX2Set*UniformReg offset {} size {} must be a multiple of 4 within 1024", aluRegisterOffset, sizeInU32s);
+		sizeInU32s = count;
+		if (sizeInU32s && !dataWords)
+			return;
 		GX2ReserveCmdSpace(2 + sizeInU32s);
 		gx2WriteGather_submit(pm4HeaderType3(IT_SET_ALU_CONST, 1 + sizeInU32s), offsetRegBase + aluRegisterOffset);
 		gx2WriteGather_submitU32AsLEArray((uint32*)dataWords, sizeInU32s);
@@ -262,88 +138,10 @@ namespace GX2
 			cemu_assert_suspicious();
 			return;
 		}
-		bool isGeometry = mode == GX2_SHADER_MODE::GEOMETRY_SHADER;
-		bool isCompute = mode == GX2_SHADER_MODE::COMPUTE_SHADER;
-		bool setThreadGrouping = !isCompute && coreinit::__OSGetProcessSDKVersion() >= 21104;
-		GX2ReserveCmdSpace((isCompute ? 26 : isGeometry ? 8 : 11) + (setThreadGrouping ? 3 : 0));
-		// geometry mode sets this in GX2SetGeometryShader
-		if (!isGeometry)
-		{
-			Latte::LATTE_VGT_GS_MODE gsMode;
-			if (isCompute)
-			{
-				gsMode.set_MODE(Latte::LATTE_VGT_GS_MODE::E_MODE::SCENARIO_G)
-					.set_COMPUTE_MODE(Latte::LATTE_VGT_GS_MODE::E_COMPUTE_MODE::ON)
-					.set_PARTIAL_THD_AT_EOI(true);
-			}
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-				Latte::REGADDR::VGT_GS_MODE - LATTE_REG_BASE_CONTEXT,
-				gsMode);
-		}
-
-		Latte::LATTE_SQ_CONFIG sqConfig;
-		sqConfig.set_DX9_CONSTS(mode == GX2_SHADER_MODE::UNIFORM_REGISTER)
-			.set_ALU_INST_PREFER_VECTOR(true)
-			.set_PS_PRIO(isCompute ? 0 : 3)
-			.set_VS_PRIO(isCompute ? 1 : 2)
-			.set_GS_PRIO(isCompute ? 2 : 1)
-			.set_ES_PRIO(isCompute ? 3 : 0);
-		uint32 threadResource = 0x04043088;
-		Latte::LATTE_SQ_GPR_RESOURCE_MGMT_1 gprResource1;
-		Latte::LATTE_SQ_GPR_RESOURCE_MGMT_2 gprResource2;
-		Latte::LATTE_SQ_STACK_RESOURCE_MGMT_1 stackResource1;
-		Latte::LATTE_SQ_STACK_RESOURCE_MGMT_2 stackResource2;
-		if (isCompute)
-		{
-			threadResource = 0xBD010101;
-			gprResource2.set_NUM_ES_GPRS(0xF8);
-			stackResource2.set_NUM_ES_STACK_ENTRIES(0x100);
-		}
-		else
-		{
-			gprResource1.set_NUM_PS_GPRS(shaderGprsPS);
-			stackResource1.set_NUM_PS_STACK_ENTRIES(shaderStackPS);
-			if (isGeometry)
-			{
-				// in geometry shader mode, the VS runs in ES and VS runs the geometry copy shader
-				gprResource1.set_NUM_VS_GPRS(0x40);
-				gprResource2.set_NUM_GS_GPRS(shaderGprsGS).set_NUM_ES_GPRS(shaderGprsVS);
-				stackResource2.set_NUM_GS_STACK_ENTRIES(shaderStackGS).set_NUM_ES_STACK_ENTRIES(shaderStackVS);
-				threadResource = 0x1C08207C;
-			}
-			else
-			{
-				gprResource1.set_NUM_VS_GPRS(shaderGprsVS);
-				stackResource1.set_NUM_VS_STACK_ENTRIES(shaderStackVS);
-			}
-		}
-
-		gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONFIG_REG, 7),
-			Latte::REGADDR::SQ_CONFIG - LATTE_REG_BASE_CONFIG,
-			sqConfig, gprResource1.getRawValue() | 0x40000000,
-			gprResource2, threadResource, stackResource1, stackResource2);
-
-		if (isCompute)
-		{
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONFIG_REG, 5),
-				Latte::REGADDR::SQ_ESGS_RING_BASE - LATTE_REG_BASE_CONFIG,
-				0, 0xFFFFFF, 0, 0xFFFFFF);
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-				Latte::REGADDR::SQ_ESGS_RING_ITEMSIZE - LATTE_REG_BASE_CONTEXT,
-				0);
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-				Latte::REGADDR::SQ_GSVS_RING_ITEMSIZE - LATTE_REG_BASE_CONTEXT,
-				1);
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-				Latte::REGADDR::VGT_STRMOUT_EN - LATTE_REG_BASE_CONTEXT,
-				0);
-		}
-		else if (setThreadGrouping)
-		{
-			gx2WriteGather_submit(pm4HeaderType3(IT_SET_ALL_CONTEXTS, 2),
-				Latte::REGADDR::SPI_THREAD_GROUPING - LATTE_REG_BASE_CONTEXT,
-				1);
-		}
+		bool setThreadGrouping = mode != GX2_SHADER_MODE::COMPUTE_SHADER && coreinit::__OSGetProcessSDKVersion() >= 21104;
+		uint32 words[GX2SH_MODE_MAX];
+		_GX2SubmitShaderWords(words, gx2sh_mode_words(words, (uint32)mode, shaderGprsVS, shaderStackVS, shaderGprsGS, shaderStackGS,
+			shaderGprsPS, shaderStackPS, setThreadGrouping));
 		if (mode != GX2_SHADER_MODE::UNIFORM_REGISTER)
 			GX2Invalidate(GX2InvalidationFlag::GPU_SHADER, MPTR_NULL, 0xFFFFFFFF);
 	}

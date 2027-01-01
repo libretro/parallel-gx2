@@ -7,74 +7,27 @@
 
 #include "GX2.h"
 #include "GX2_Shader.h"
+#include "gx2_shdr.h"
+
+// the words of gx2_shdr.c into the command buffer
+static void _GX2SubmitLegacyWords(const uint32* words, uint32 count)
+{
+	GX2::GX2ReserveCmdSpace(count);
+	for (uint32 i = 0; i < count; i++)
+		gx2WriteGather_submitU32AsBE(words[i]);
+}
 
 void gx2Export_GX2SetPixelShader(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2SetPixelShader(0x{:08x})", hCPU->gpr[3]);
-	GX2PixelShader_t* pixelShader = (GX2PixelShader_t*)memory_getPointerFromVirtualOffset(hCPU->gpr[3]);
-
-	uint32 numInputs = _swapEndianU32(pixelShader->regs[4]);
-	if( numInputs > 0x20 )
-		numInputs = 0x20;
-
-	GX2::GX2ReserveCmdSpace(26 + numInputs);
-
-	MPTR shaderProgramAddr;
-	uint32 shaderProgramSize;
-
-	if( _swapEndianU32(pixelShader->shaderPtr) != MPTR_NULL )
+	if (hCPU->gpr[3] != MPTR_NULL)
 	{
-		// old format
-		shaderProgramAddr = _swapEndianU32(pixelShader->shaderPtr);
-		shaderProgramSize = _swapEndianU32(pixelShader->shaderSize);
+		const uint8* pixelShader = (const uint8*)memory_getPointerFromVirtualOffset(hCPU->gpr[3]);
+		uint32 programSize;
+		MPTR programAddr = gx2sh_ps_program(pixelShader, &programSize);
+		uint32 words[GX2SH_PS_MAX];
+		_GX2SubmitLegacyWords(words, gx2sh_ps_words(words, pixelShader, memory_virtualToPhysical(programAddr)));
 	}
-	else
-	{
-		shaderProgramAddr = pixelShader->rBuffer.GetVirtualAddr();
-		shaderProgramSize = pixelShader->rBuffer.GetSize();
-	}
-
-	gx2WriteGather_submit(
-		/* pixel shader program */
-		pm4HeaderType3(IT_SET_CONTEXT_REG, 6),
-		mmSQ_PGM_START_PS - 0xA000,
-		memory_virtualToPhysical(shaderProgramAddr)>>8, // address
-		shaderProgramSize>>3, // size
-		0x100000,
-		0x100000,
-		_swapEndianU32(pixelShader->regs[0]), // ukn
-  		/* setup pixel shader input control */
-		pm4HeaderType3(IT_SET_CONTEXT_REG, 3),
-		mmSPI_PS_IN_CONTROL_0-0xA000,
-		_swapEndianU32(pixelShader->regs[2]),
-		_swapEndianU32(pixelShader->regs[3]));
-	// setup pixel shader extended inputs control
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 1+numInputs));
-	gx2WriteGather_submitU32AsBE(mmSPI_PS_INPUT_CNTL_0-0xA000);
-	for(uint32 i=0; i<numInputs; i++)
-	{
-		uint32 inputData = _swapEndianU32(pixelShader->regs[5+i]);
-		gx2WriteGather_submitU32AsBE(inputData);
-	}
-
-	gx2WriteGather_submit(
-		/* mmCB_SHADER_MASK */
-		pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-		mmCB_SHADER_MASK-0xA000,
-		_swapEndianU32(pixelShader->regs[37]),
-		/* mmCB_SHADER_CONTROL */
-		pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-		mmCB_SHADER_CONTROL-0xA000,
-		_swapEndianU32(pixelShader->regs[38]),
-		/* mmDB_SHADER_CONTROL */
-		pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-		mmDB_SHADER_CONTROL-0xA000,
-		_swapEndianU32(pixelShader->regs[39]),
-		/* SPI_INPUT_Z */
-		pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-		mmSPI_INPUT_Z-0xA000,
-		_swapEndianU32(pixelShader->regs[40]));
-
 	osLib_returnFromFunction(hCPU, 0);
 }
 
@@ -82,133 +35,18 @@ void gx2Export_GX2SetGeometryShader(PPCInterpreter_t* hCPU)
 {
 	cemuLog_log(LogType::GX2, "GX2SetGeometryShader(0x{:08x})", hCPU->gpr[3]);
 
-	GX2GeometryShader_t* geometryShader = (GX2GeometryShader_t*)memory_getPointerFromVirtualOffset(hCPU->gpr[3]);
-	uint32 numOutputIds = _swapEndianU32(geometryShader->regs[7]);
-	numOutputIds = std::min<uint32>(numOutputIds, 0xA);
-	uint32 reserveSize = 38; // 38 fixed parameters
-	if (numOutputIds != 0)
-		reserveSize += 2 + numOutputIds;
-	if( _swapEndianU32(geometryShader->useStreamout) != 0 )
-		reserveSize += 2 + 12;
-
-	GX2::GX2ReserveCmdSpace(reserveSize);
-
-	MPTR shaderProgramAddr;
-	uint32 shaderProgramSize;
-
-	if( _swapEndianU32(geometryShader->shaderPtr) != MPTR_NULL )
+	if (hCPU->gpr[3] != MPTR_NULL)
 	{
-		// old format
-		shaderProgramAddr = _swapEndianU32(geometryShader->shaderPtr);
-		shaderProgramSize = _swapEndianU32(geometryShader->shaderSize);
+		const uint8* geometryShader = (const uint8*)memory_getPointerFromVirtualOffset(hCPU->gpr[3]);
+		uint32 programSize;
+		uint32 copySize;
+		MPTR programAddr = gx2sh_gs_program(geometryShader, &programSize);
+		MPTR copyAddr = gx2sh_gs_copy_program(geometryShader, &copySize);
+		cemu_assert_debug((copyAddr>>8) != 0);
+		cemu_assert_debug((copySize>>3) != 0);
+		uint32 words[GX2SH_GS_MAX];
+		_GX2SubmitLegacyWords(words, gx2sh_gs_words(words, geometryShader, memory_virtualToPhysical(programAddr), memory_virtualToPhysical(copyAddr)));
 	}
-	else
-	{
-		shaderProgramAddr = geometryShader->rBuffer.GetVirtualAddr();
-		shaderProgramSize = geometryShader->rBuffer.GetSize();
-	}
-
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 6));
-	gx2WriteGather_submitU32AsBE(mmSQ_PGM_START_GS-0xA000);
-	gx2WriteGather_submitU32AsBE(memory_virtualToPhysical(shaderProgramAddr)>>8);
-	gx2WriteGather_submitU32AsBE(shaderProgramSize>>3);
-	gx2WriteGather_submitU32AsBE(0x100000);
-	gx2WriteGather_submitU32AsBE(0x100000);
-	gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->regs[0])); // unknown content (SQ_PGM_RESOURCES_GS)
-
-	uint32 primitiveOut = _swapEndianU32(geometryShader->regs[1]);
-	
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-	gx2WriteGather_submitU32AsBE(mmVGT_GS_OUT_PRIM_TYPE-0xA000);
-	gx2WriteGather_submitU32AsLE(geometryShader->regs[1]);
-
-	gx2WriteGather_submit(
-		pm4HeaderType3(IT_SET_CONTEXT_REG, 2),
-		Latte::REGADDR::VGT_GS_MODE - 0xA000,
-		geometryShader->reg.VGT_GS_MODE
-	);
-
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-	gx2WriteGather_submitU32AsBE(mmSQ_PGM_RESOURCES_GS-0xA000);
-	gx2WriteGather_submitU32AsLE(geometryShader->regs[0]);
-
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-	gx2WriteGather_submitU32AsBE(mmSQ_GS_VERT_ITEMSIZE-0xA000);
-	gx2WriteGather_submitU32AsLE(geometryShader->regs[5]);
-	
-	if( _swapEndianU32(geometryShader->useStreamout) != 0 )
-	{
-		// todo - IT_EVENT_WRITE packet here
-		// stride 0
-		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-		gx2WriteGather_submitU32AsBE(mmVGT_STRMOUT_VTX_STRIDE_0-0xA000);
-		gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->streamoutStride[0])>>2);
-		// stride 1
-		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-		gx2WriteGather_submitU32AsBE(mmVGT_STRMOUT_VTX_STRIDE_1-0xA000);
-		gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->streamoutStride[1])>>2);
-		// stride 2
-		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-		gx2WriteGather_submitU32AsBE(mmVGT_STRMOUT_VTX_STRIDE_2-0xA000);
-		gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->streamoutStride[2])>>2);
-		// stride 3
-		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-		gx2WriteGather_submitU32AsBE(mmVGT_STRMOUT_VTX_STRIDE_3-0xA000);
-		gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->streamoutStride[3])>>2);
-	}
-
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-	gx2WriteGather_submitU32AsBE(mmVGT_STRMOUT_BUFFER_EN-0xA000);
-	gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->regs[18]));
-
-	// set copy shader (written to vertex shader registers, vs in turn is written to es registers)
-	MPTR copyShaderProgramAddr;
-	uint32 copyShaderProgramSize;
-	if( _swapEndianU32(geometryShader->copyShaderPtr) != MPTR_NULL )
-	{
-		copyShaderProgramAddr = _swapEndianU32(geometryShader->copyShaderPtr);
-		copyShaderProgramSize = _swapEndianU32(geometryShader->copyShaderSize);
-	}
-	else
-	{
-		copyShaderProgramAddr = geometryShader->rBufferCopyProgram.GetVirtualAddr();
-		copyShaderProgramSize = geometryShader->rBufferCopyProgram.GetSize();
-	}
-
-	cemu_assert_debug((copyShaderProgramAddr>>8) != 0);
-	cemu_assert_debug((copyShaderProgramSize>>3) != 0);
-
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 6));
-	gx2WriteGather_submitU32AsBE(mmSQ_PGM_START_VS-0xA000);
-	gx2WriteGather_submitU32AsBE(memory_virtualToPhysical(copyShaderProgramAddr)>>8);
-	gx2WriteGather_submitU32AsBE(copyShaderProgramSize>>3);
-	gx2WriteGather_submitU32AsBE(0x100000);
-	gx2WriteGather_submitU32AsBE(0x100000);
-	gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->regs[4])); // mmSQ_PGM_RESOURCES_VS
-
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-	gx2WriteGather_submitU32AsBE(mmPA_CL_VS_OUT_CNTL-0xA000);
-	gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->regs[3]));
-
-	// GS outputs
-	if( numOutputIds != 0 )
-	{
-		gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 1+numOutputIds));
-		gx2WriteGather_submitU32AsBE(mmSPI_VS_OUT_ID_0-0xA000);
-		for(uint32 i=0; i<numOutputIds; i++)
-		{
-			gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->regs[8+i]));
-		}
-	}
-
-	// output config
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-	gx2WriteGather_submitU32AsBE(mmSPI_VS_OUT_CONFIG-0xA000);
-	gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->regs[6]));
-
-	gx2WriteGather_submitU32AsBE(pm4HeaderType3(IT_SET_CONTEXT_REG, 2));
-	gx2WriteGather_submitU32AsBE(mmSQ_GSVS_RING_ITEMSIZE-0xA000);
-	gx2WriteGather_submitU32AsBE(_swapEndianU32(geometryShader->ringItemsize)&0x7FFF);
 
 	/*
 	  Geometry shader registers in regs[19]:
@@ -251,27 +89,13 @@ void gx2Export_GX2SetComputeShader(PPCInterpreter_t* hCPU)
 	ppcDefineParamTypePtr(computeShader, GX2ComputeShader, 0);
 	cemuLog_log(LogType::GX2, "GX2SetComputeShader(0x{:08x})", hCPU->gpr[3]);
 
-	MPTR shaderPtr;
-	uint32 shaderSize;
-	if (computeShader->programPtr)
+	if (hCPU->gpr[3] != MPTR_NULL)
 	{
-		shaderPtr = computeShader->programPtr;
-		shaderSize = computeShader->programSize;
+		uint32 programSize;
+		MPTR programAddr = gx2sh_cs_program((const uint8*)computeShader, &programSize);
+		uint32 words[GX2SH_CS_WORDS];
+		_GX2SubmitLegacyWords(words, gx2sh_cs_words(words, (const uint8*)computeShader, memory_virtualToPhysical(programAddr)));
 	}
-	else
-	{
-		shaderPtr = computeShader->rBuffer.GetVirtualAddr();
-		shaderSize = computeShader->rBuffer.GetSize();
-	}
-	GX2::GX2ReserveCmdSpace(0x11);
-
-	gx2WriteGather_submit(pm4HeaderType3(IT_SET_CONTEXT_REG, 6),
-		mmSQ_PGM_START_ES-0xA000,
-		memory_virtualToPhysical(shaderPtr) >> 8,
-		shaderSize >> 3,
-		0x100000,
-		0x100000,
-		computeShader->regs[0]);
 
 	// todo: Other registers
 
@@ -280,16 +104,11 @@ void gx2Export_GX2SetComputeShader(PPCInterpreter_t* hCPU)
 
 void _GX2SubmitUniformBlock(uint32 registerBase, uint32 index, MPTR virtualAddress, uint32 size)
 {
-	GX2::GX2ReserveCmdSpace(9);
-	gx2WriteGather_submit(pm4HeaderType3(IT_SET_RESOURCE, 8),
-		registerBase + index * 7,
-		memory_virtualToPhysical(virtualAddress),
-		size - 1,
-		0,
-		1,
-		0, // ukn
-		0, // ukn
-		0xC0000000);
+	uint32 words[GX2SH_UBLOCK_WORDS];
+	uint32 count = gx2sh_ublock_words(words, registerBase, index, memory_virtualToPhysical(virtualAddress), size);
+	if (count == 0)
+		cemuLog_logOnce(LogType::APIErrors, "GX2Set*UniformBlock index {} past the 16 uniform blocks", index);
+	_GX2SubmitLegacyWords(words, count);
 }
 
 void gx2Export_GX2SetVertexUniformBlock(PPCInterpreter_t* hCPU)
@@ -315,13 +134,16 @@ void gx2Export_GX2SetGeometryUniformBlock(PPCInterpreter_t* hCPU)
 
 void gx2Export_GX2RSetVertexUniformBlock(PPCInterpreter_t* hCPU)
 {
-	GX2::GX2ReserveCmdSpace(9);
-
 	GX2RBuffer* bufferPtr = (GX2RBuffer*)memory_getPointerFromVirtualOffset(hCPU->gpr[3]);
 	uint32 index = hCPU->gpr[4];
 	uint32 offset = hCPU->gpr[5];
 
-	_GX2SubmitUniformBlock(mmSQ_VTX_UNIFORM_BLOCK_START - mmSQ_TEX_RESOURCE_WORD0, index, bufferPtr->GetVirtualAddr() + offset, bufferPtr->GetSize() - offset);
+	if (hCPU->gpr[3] != MPTR_NULL)
+	{
+		// an offset past the buffer's end sets a block of nothing
+		uint32 bufferSize = bufferPtr->GetSize();
+		_GX2SubmitUniformBlock(mmSQ_VTX_UNIFORM_BLOCK_START - mmSQ_TEX_RESOURCE_WORD0, index, bufferPtr->GetVirtualAddr() + offset, offset < bufferSize ? bufferSize - offset : 0);
+	}
 
 	osLib_returnFromFunction(hCPU, 0);
 }
