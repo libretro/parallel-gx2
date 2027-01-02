@@ -1399,6 +1399,15 @@ jobs:
           make -C test/ax_frame clean
           SANITIZER=address,undefined ./test/ax_frame/run_tests.sh
 
+      - name: "MIX library"
+        # snd_user's MIX channels, pans, volumes, device mixes and volume
+        # envelope in C (C89) against the C++ it replaces; plain and under
+        # ASan + UBSan
+        run: |
+          ./test/snd_mix/run_tests.sh
+          make -C test/snd_mix clean
+          SANITIZER=address,undefined ./test/snd_mix/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1979,6 +1988,10 @@ jobs:
       - name: "AX frame work"
         # the C frame work against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/ax_frame/run_tests.sh
+
+      - name: "MIX library"
+        # the C MIX library against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/snd_mix/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

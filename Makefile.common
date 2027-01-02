@@ -398,6 +398,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_out.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_vpb.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_voice.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/snd_user/snd_mix.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_user/snd_user.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/swkbd/swkbd.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/sysapp/sysapp.cpp \
