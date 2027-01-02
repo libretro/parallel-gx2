@@ -1,5 +1,7 @@
 /* GX2's surface copies (gx2_copy.h). C89. */
 
+#include <string.h>
+
 #include <retro_endianness.h>
 
 #include "Cafe/HW/Latte/Core/LattePM4.h"
@@ -172,4 +174,160 @@ uint32_t gx2cp_depth_slices(const uint8_t *db, const uint8_t *dst)
       slices = 1;
    /* a count past the surface's depth would queue a copy for each */
    return slices < depth ? slices : depth;
+}
+
+/* the addresses past which the cached macro tile layout, at the cost of
+ * working it out (some 110 addresses' worth), pays */
+#define CACHED_FROM 256
+
+/* a side's addresses: its kind, and the cached macro tile layout */
+typedef struct
+{
+   addrlib_cached_t cached;
+   const gx2cp_mem_t *mem;
+   uint32_t bpp;
+   uint32_t pipe;
+   uint32_t bank;
+   uint32_t linear_slice; /* the pixels before the slice, in a linear one */
+   int kind; /* 0 linear, 1 micro, 2 2D thin1, 3 other macro, 4 macro for
+              * too few addresses to cache */
+} side_addr_t;
+
+static void side_setup(side_addr_t *a, const gx2cp_mem_t *m, uint32_t bpp,
+      uint32_t addresses)
+{
+   uint32_t tm = m->tile_mode == TM_LINEAR_SPECIAL ? 0 : m->tile_mode;
+   a->mem  = m;
+   a->bpp  = bpp;
+   a->pipe = (m->swizzle >> 8) & 1;
+   a->bank = (m->swizzle >> 9) & 3;
+   /* addrlib_addr_linear at sample 0, in line */
+   a->linear_slice = m->slice * m->height * m->pitch;
+   if (tm <= 1)
+      a->kind = 0;
+   else if (tm <= 3)
+      a->kind = 1;
+   else if (addresses < CACHED_FROM)
+      a->kind = 4;
+   else
+   {
+      a->kind = tm == 4 ? 2 : 3;
+      memset(&a->cached, 0, sizeof(a->cached));
+      addrlib_setup_cached(&a->cached, m->slice, 0, bpp, m->pitch,
+            m->height, 1, 1, tm, 0, (m->swizzle >> 8) & 1,
+            (m->swizzle >> 9) & 3);
+   }
+}
+
+/* 2D thin1 to 2D thin1: a micro tile (no more than the 256 byte group) a
+ * copy of a size fixed for each bit depth, at one offset for both where
+ * the layouts match; the layouts in locals, as the copies could write over
+ * the structs */
+/* 2D thin1 to 2D thin1: a micro tile (no more than the 256 byte group) a
+ * copy of a size fixed for each bit depth, the tiles' addresses from a
+ * layout cached for them alone (no pixel index table to work out), one for
+ * both where the layouts match */
+#define COPY_TILES(name, BPP) \
+static void name(const gx2cp_mem_t *src, const gx2cp_mem_t *dst, \
+      uint32_t width, uint32_t height) \
+{ \
+   addrlib_cached_t sc; \
+   addrlib_cached_t dc; \
+   uint8_t *in    = src->data; \
+   uint8_t *out   = dst->data; \
+   const int same = src->slice == dst->slice \
+      && src->swizzle == dst->swizzle && src->height == dst->height \
+      && src->pitch == dst->pitch; \
+   uint32_t y; \
+   addrlib_setup_cached_tiles(&sc, src->slice, BPP, src->pitch, \
+         src->height, 4, (src->swizzle >> 8) & 1, (src->swizzle >> 9) & 3); \
+   if (!same) \
+      addrlib_setup_cached_tiles(&dc, dst->slice, BPP, dst->pitch, \
+            dst->height, 4, (dst->swizzle >> 8) & 1, \
+            (dst->swizzle >> 9) & 3); \
+   for (y = 0; y < height; y += 8) \
+   { \
+      uint32_t x; \
+      for (x = 0; x < width; x += 8) \
+      { \
+         const uint32_t o = addrlib_addr_macro_cached_tm04(x, y, &sc); \
+         memcpy(out + (same ? o : addrlib_addr_macro_cached_tm04(x, y, \
+                     &dc)), in + o, BPP / 8 * 64); \
+      } \
+   } \
+}
+
+COPY_TILES(tiles_8, 8)
+COPY_TILES(tiles_16, 16)
+COPY_TILES(tiles_32, 32)
+
+#define SIDE_ADDR(a, x, y) \
+   ((a)->kind == 0 ? ((x) + (a)->mem->pitch * (y) + (a)->linear_slice) \
+         * (a)->bpp / 8 \
+    : (a)->kind == 1 ? addrlib_addr_micro(x, y, (a)->mem->slice, (a)->bpp, \
+         (a)->mem->pitch, (a)->mem->height, (a)->mem->tile_mode, 0) \
+    : (a)->kind == 2 ? addrlib_addr_macro_cached_tm04(x, y, &(a)->cached) \
+    : (a)->kind == 3 ? addrlib_addr_macro_cached(x, y, &(a)->cached) \
+    : addrlib_addr_macro(x, y, (a)->mem->slice, 0, (a)->bpp, \
+         (a)->mem->pitch, (a)->mem->height, 1, (a)->mem->tile_mode, 0, \
+         (a)->pipe, (a)->bank))
+
+/* the copy of one bit depth, block by block */
+#define COPY_BPP(name, BYTES) \
+static void name(const side_addr_t *sa, const side_addr_t *da, \
+      uint32_t width, uint32_t height) \
+{ \
+   uint8_t *in  = sa->mem->data; \
+   uint8_t *out = da->mem->data; \
+   uint32_t y; \
+   for (y = 0; y < height; y++) \
+   { \
+      uint32_t x; \
+      for (x = 0; x < width; x++) \
+         memcpy(out + SIDE_ADDR(da, x, y), in + SIDE_ADDR(sa, x, y), BYTES); \
+   } \
+}
+
+COPY_BPP(copy_8, 1)
+COPY_BPP(copy_16, 2)
+COPY_BPP(copy_32, 4)
+COPY_BPP(copy_64, 8)
+COPY_BPP(copy_128, 16)
+
+/* the copy block by block, its frame (the cached layouts) apart from the
+ * tile copies' */
+static void copy_blocks(const gx2cp_mem_t *src, const gx2cp_mem_t *dst,
+      uint32_t width, uint32_t height, uint32_t bpp)
+{
+   side_addr_t sa;
+   side_addr_t da;
+   side_setup(&sa, src, bpp, width * height);
+   side_setup(&da, dst, bpp, width * height);
+   switch (bpp)
+   {
+      case 8:   copy_8(&sa, &da, width, height); break;
+      case 16:  copy_16(&sa, &da, width, height); break;
+      case 32:  copy_32(&sa, &da, width, height); break;
+      case 64:  copy_64(&sa, &da, width, height); break;
+      default:  copy_128(&sa, &da, width, height); break;
+   }
+}
+
+void gx2cp_software(const gx2cp_mem_t *src, const gx2cp_mem_t *dst,
+      uint32_t width, uint32_t height, uint32_t bpp)
+{
+   if (bpp != 8 && bpp != 16 && bpp != 32 && bpp != 64 && bpp != 128)
+      return;
+   if (src->tile_mode == 4 && dst->tile_mode == 4 && (width & 7) == 0
+         && (height & 7) == 0 && bpp <= 32)
+   {
+      if (bpp == 8)
+         tiles_8(src, dst, width, height);
+      else if (bpp == 16)
+         tiles_16(src, dst, width, height);
+      else
+         tiles_32(src, dst, width, height);
+      return;
+   }
+   copy_blocks(src, dst, width, height, bpp);
 }

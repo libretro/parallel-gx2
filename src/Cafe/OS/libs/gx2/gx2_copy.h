@@ -57,6 +57,24 @@ int gx2cp_resolve(const uint8_t *color_buffer, const uint8_t *dst,
  * least 1, none past the surface's depth; 0 for one converted in place */
 uint32_t gx2cp_depth_slices(const uint8_t *depth_buffer, const uint8_t *dst);
 
+/* one side of a copy in memory, for the CPU copy: tile mode the hardware's
+ * (16, GX2's linear special, as linear) */
+typedef struct
+{
+   uint8_t *data;
+   uint32_t height;
+   uint32_t pitch;
+   uint32_t depth;
+   uint32_t slice;
+   uint32_t swizzle;
+   uint32_t tile_mode;
+} gx2cp_mem_t;
+
+/* the CPU copy of width by height blocks of bpp bits from src to dst;
+ * nothing for a bit depth past 8, 16, 32, 64 and 128 */
+void gx2cp_software(const gx2cp_mem_t *src, const gx2cp_mem_t *dst,
+      uint32_t width, uint32_t height, uint32_t bpp);
+
 RETRO_END_DECLS
 
 #endif

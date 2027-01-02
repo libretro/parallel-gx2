@@ -21,4 +21,9 @@ void oracle_copy_ex(uint32_t src, uint32_t src_mip, uint32_t src_slice, uint32_t
 	uint32_t dst_mip, uint32_t dst_slice, uint32_t rect_count, uint32_t rects, oracle_out_t* out);
 void oracle_resolve(uint32_t cb, uint32_t dst, uint32_t dst_mip, uint32_t dst_slice, oracle_out_t* out);
 void oracle_depth(uint32_t db, uint32_t dst, uint32_t dst_mip, uint32_t dst_slice, oracle_out_t* out);
+/* the old CPU copy (gx2SurfaceCopySoftware), depth 1 as the renderer
+ * passes it */
+void oracle_software(uint8_t* in, uint32_t src_height, uint32_t src_pitch, uint32_t src_slice, uint32_t src_swizzle, uint32_t src_tm,
+	uint8_t* out, uint32_t dst_height, uint32_t dst_pitch, uint32_t dst_slice, uint32_t dst_swizzle, uint32_t dst_tm,
+	uint32_t width, uint32_t height, uint32_t bpp);
 #endif

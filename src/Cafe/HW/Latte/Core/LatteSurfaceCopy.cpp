@@ -5,6 +5,7 @@
 #include "Cafe/HW/Latte/Core/LatteSurfaceCopy.h"
 
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
+#include "Cafe/OS/libs/gx2/gx2_copy.h"
 
 /* Surface copies are tricky to handle because we simulate unified memory on top of two separate memory systems: RAM and VRAM
  * Cemu may only have texture data in either RAM or VRAM, or both. And doing transfers to or from CPU can quickly become prohibitively expensive
@@ -12,11 +13,6 @@
  * A complicating factor is that texture copies are more like memcpy, in the sense that they don't care about the actual underlying pixel format
  * For example a R32F texture can be copied as RGBA8. Similiarly, different tile modes can sometimes be identical under specific circumstances
  */
-
-void gx2SurfaceCopySoftware(
-	uint8* inputData, sint32 surfSrcHeight, sint32 srcPitch, sint32 srcDepth, uint32 srcSlice, uint32 srcSwizzle, uint32 srcHwTileMode,
-	uint8* outputData, sint32 surfDstHeight, sint32 dstPitch, sint32 dstDepth, uint32 dstSlice, uint32 dstSwizzle, uint32 dstHwTileMode,
-	uint32 copyWidth, uint32 copyHeight, uint32 copyBpp);
 
 void LatteSurfaceCopy_CopyInRAM(const LatteSurfaceCopyParam& src, const LatteSurfaceCopyParam& dst, const LatteSurfaceCopyRect& rect)
 {
@@ -31,9 +27,9 @@ void LatteSurfaceCopy_CopyInRAM(const LatteSurfaceCopyParam& src, const LatteSur
 	}
 	uint32 dstBpp = Latte::GetFormatBits(dstHwFormat);
 
-	gx2SurfaceCopySoftware((uint8*)MEMPTR<void>(src.physDataAddr).GetPtr(), src.heightInTexels, src.pitch, 1, src.sliceIndex, src.swizzle, (uint32)src.tilemode,
-		(uint8*)MEMPTR<void>(dst.physDataAddr).GetPtr(), dst.heightInTexels, dst.pitch, 1, dst.sliceIndex, dst.swizzle, (uint32)dst.tilemode,
-		copyWidth, copyHeight, dstBpp);
+	const gx2cp_mem_t srcMem = { (uint8*)MEMPTR<void>(src.physDataAddr).GetPtr(), (uint32)src.heightInTexels, src.pitch, 1, (uint32)src.sliceIndex, src.swizzle, (uint32)src.tilemode };
+	const gx2cp_mem_t dstMem = { (uint8*)MEMPTR<void>(dst.physDataAddr).GetPtr(), (uint32)dst.heightInTexels, dst.pitch, 1, (uint32)dst.sliceIndex, dst.swizzle, (uint32)dst.tilemode };
+	gx2cp_software(&srcMem, &dstMem, (uint32)copyWidth, (uint32)copyHeight, dstBpp);
 }
 
 void LatteSurfaceCopy_copySurfaceNew(const LatteSurfaceCopyParam& src, const LatteSurfaceCopyParam& dst, const LatteSurfaceCopyRect& rect)

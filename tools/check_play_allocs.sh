@@ -1278,7 +1278,6 @@ src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp gx2Export_GX2CopySurface
 src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp gx2Export_GX2CopySurfaceEx
 src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp gx2Export_GX2ResolveAAColorBuffer
 src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp gx2Export_GX2ConvertDepthBufferToTextureSurface
-src/Cafe/OS/libs/gx2/GX2_Surface_Copy.cpp gx2CopySurfaceTest
 src/Cafe/OS/libs/gx2/GX2_Texture.cpp _GX2SetTexture
 src/Cafe/OS/libs/gx2/GX2_Texture.cpp _GX2SubmitTextureWords
 src/Cafe/OS/libs/gx2/gx2_tex.c rd
@@ -3178,6 +3177,9 @@ src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_words
 src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_whole_rect
 src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_resolve
 src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_depth_slices
+src/Cafe/OS/libs/gx2/gx2_copy.c side_setup
+src/Cafe/OS/libs/gx2/gx2_copy.c copy_blocks
+src/Cafe/OS/libs/gx2/gx2_copy.c gx2cp_software
 src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_need
 src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_pool_words
 src/Cafe/OS/libs/gx2/gx2_cmdbuf.c room

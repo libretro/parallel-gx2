@@ -21,7 +21,7 @@ endif
 include ../file_io.mk
 C_SRC := $(SRC)/Cafe/OS/libs/gx2/gx2_copy.c $(SRC)/Cafe/HW/Latte/LatteAddrLib/latte_addrlib.c
 
-gx2_copy_test$(EXE): gx2_copy_test.cpp oracle_wrap.cpp oracle.h oracle_copy.inc $(C_SRC) $(SRC)/Cafe/OS/libs/gx2/gx2_copy.h
+gx2_copy_test$(EXE): gx2_copy_test.cpp oracle_wrap.cpp oracle.h oracle_copy.inc oracle_soft.inc $(C_SRC) $(SRC)/Cafe/OS/libs/gx2/gx2_copy.h
 	mkdir -p obj
 	for f in $(C_SRC); do $(CC) $(FLAGS) $(C89_FLAGS) -c $$f -o obj/$$(basename $$f .c).o || exit 1; done
 	$(CXX) $(FLAGS) $(CXXFLAGS_CORE) -c oracle_wrap.cpp -o obj/oracle_wrap.o

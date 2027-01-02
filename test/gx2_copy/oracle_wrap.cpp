@@ -1,4 +1,5 @@
-// The old surface copies (oracle_copy.inc, from GX2_Surface_Copy.cpp) in
+// The old surface copies (oracle_copy.inc) and CPU copy (oracle_soft.inc),
+// from GX2_Surface_Copy.cpp, in
 // namespace oracle over the core's precompiled header, the command buffer
 // stood in for by one the words are read back from, the renderer's CPU
 // copy by a record of what it was asked, guest memory by a buffer of the
@@ -124,6 +125,7 @@ namespace oracle
 	}
 
 #include "oracle_copy.inc"
+#include "oracle_soft.inc"
 }
 
 uint8_t* oracle_memory(void)
@@ -172,4 +174,12 @@ void oracle_depth(uint32_t db, uint32_t dst, uint32_t dst_mip, uint32_t dst_slic
 	Begin(out);
 	oracle::gx2Export_GX2ConvertDepthBufferToTextureSurface(&c);
 	End(out);
+}
+
+void oracle_software(uint8_t* in, uint32_t src_height, uint32_t src_pitch, uint32_t src_slice, uint32_t src_swizzle, uint32_t src_tm,
+	uint8_t* out, uint32_t dst_height, uint32_t dst_pitch, uint32_t dst_slice, uint32_t dst_swizzle, uint32_t dst_tm,
+	uint32_t width, uint32_t height, uint32_t bpp)
+{
+	oracle::gx2SurfaceCopySoftware(in, src_height, src_pitch, 1, src_slice, src_swizzle, src_tm,
+		out, dst_height, dst_pitch, 1, dst_slice, dst_swizzle, dst_tm, width, height, bpp);
 }

@@ -1287,12 +1287,12 @@ static uint32_t high_bit(uint32_t v)
    return n;
 }
 
-void addrlib_setup_cached(addrlib_cached_t *info, uint32_t slice,
+/* the cached layout but for its pixel index table */
+static void setup_fields(addrlib_cached_t *info, uint32_t slice,
       uint32_t sample, uint32_t bpp, uint32_t pitch, uint32_t height,
       uint32_t depth, uint32_t num_samples, uint32_t tile_mode, int is_depth,
       uint32_t pipe_swizzle, uint32_t bank_swizzle)
 {
-   uint32_t x, y, z;
    info->slice = slice;
    info->sample = sample;
    info->bpp = bpp;
@@ -1326,13 +1326,35 @@ void addrlib_setup_cached(addrlib_cached_t *info, uint32_t slice,
             num_samples, pitch);
    info->pixelOffsetMul = is_depth ? num_samples * bpp : bpp;
    info->bytesPerPixel = info->pixelOffsetMul >> 3;
+   info->c0 = pipe_swizzle + M_PIPES * bank_swizzle
+      + info->sliceIn * info->rotation;
+}
+
+void addrlib_setup_cached(addrlib_cached_t *info, uint32_t slice,
+      uint32_t sample, uint32_t bpp, uint32_t pitch, uint32_t height,
+      uint32_t depth, uint32_t num_samples, uint32_t tile_mode, int is_depth,
+      uint32_t pipe_swizzle, uint32_t bank_swizzle)
+{
+   uint32_t x, y, z;
+   setup_fields(info, slice, sample, bpp, pitch, height, depth, num_samples,
+         tile_mode, is_depth, pipe_swizzle, bank_swizzle);
    for (z = 0; z < 8; z++)
       for (y = 0; y < 8; y++)
          for (x = 0; x < 8; x++)
             info->microTilePixelIndexTable[x + y * 8 + z * 64] = (uint16_t)
                pixel_index(x, y, z, bpp, tile_mode, info->microTileType);
-   info->c0 = pipe_swizzle + M_PIPES * bank_swizzle
-      + info->sliceIn * info->rotation;
+}
+
+void addrlib_setup_cached_tiles(addrlib_cached_t *info, uint32_t slice,
+      uint32_t bpp, uint32_t pitch, uint32_t height, uint32_t tile_mode,
+      uint32_t pipe_swizzle, uint32_t bank_swizzle)
+{
+   uint32_t z;
+   setup_fields(info, slice, 0, bpp, pitch, height, 1, 1, tile_mode, 0,
+         pipe_swizzle, bank_swizzle);
+   for (z = 0; z < 8; z++)
+      info->microTilePixelIndexTable[z * 64] = (uint16_t)pixel_index(0, 0, z,
+            bpp, tile_mode, info->microTileType);
 }
 
 uint32_t addrlib_addr_macro_cached(uint32_t x, uint32_t y,

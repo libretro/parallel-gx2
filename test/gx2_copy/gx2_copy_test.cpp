@@ -3,8 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <time.h>
 
 #include "Cafe/OS/libs/gx2/gx2_copy.h"
+#include "Cafe/HW/Latte/LatteAddrLib/latte_addrlib.h"
 #include "oracle.h"
 
 static int s_fail;
@@ -271,7 +274,98 @@ static void test_edges(void)
 	CHECK(gx2cp_whole_rect(m + AT_RECT, m + AT_SRC), "a wide rect");
 }
 
-int main(void)
+// the CPU copy between surfaces of every tile mode, against the old
+static void test_software(int bench)
+{
+	static const uint32_t bpps[] = { 8, 16, 32, 64, 128 };
+	static const uint32_t tms[] = { 0, 1, 2, 3, 4, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+	const uint32_t SPAN = 0x800000;
+	uint8_t* src = (uint8_t*)malloc(SPAN);
+	uint8_t* a = (uint8_t*)malloc(SPAN);
+	uint8_t* b = (uint8_t*)malloc(SPAN);
+	for (uint32_t i = 0; i < SPAN; i++)
+		src[i] = (uint8_t)rnd();
+	for (uint32_t iter = 0; iter < 4000; iter++)
+	{
+		uint32_t bpp = bpps[rnd() % 5];
+		uint32_t w = (rnd() & 1) ? 8u << (rnd() % 5) : 1 + rnd() % 128;
+		uint32_t h = (rnd() & 1) ? 8u << (rnd() % 5) : 1 + rnd() % 128;
+		// pitches and heights as the address layout makes them: tile aligned
+		uint32_t sp = ((w + 63) & ~63u) + 64 * (rnd() % 2), dp = ((w + 63) & ~63u) + 64 * (rnd() % 2);
+		uint32_t sh = ((h + 63) & ~63u), dh = ((h + 63) & ~63u) + 64 * (rnd() % 2);
+		uint32_t stm = tms[rnd() % (sizeof(tms) / sizeof(tms[0]))], dtm = (rnd() & 1) ? stm : tms[rnd() % (sizeof(tms) / sizeof(tms[0]))];
+		uint32_t ss = (rnd() & 3) ? 0 : rnd() % 4, ds = (rnd() & 3) ? ss : rnd() % 4;
+		uint32_t sw = (rnd() & 1) ? 0 : (rnd() & 0x700), dw = (rnd() & 1) ? sw : (rnd() & 0x700);
+		memset(a, 0x5A, SPAN);
+		memset(b, 0x5A, SPAN);
+		oracle_software(src, sh, sp, ss, sw, stm, a, dh, dp, ds, dw, dtm, w, h, bpp);
+		gx2cp_mem_t sm = { src, sh, sp, 1, ss, sw, stm };
+		gx2cp_mem_t dm = { b, dh, dp, 1, ds, dw, dtm };
+		gx2cp_software(&sm, &dm, w, h, bpp);
+		CHECK(memcmp(a, b, SPAN) == 0, "software %u: %ux%u bpp %u tm %u->%u slice %u->%u swizzle %x->%x", iter, w, h, bpp, stm, dtm, ss, ds, sw, dw);
+	}
+	{
+		// a bit depth not copied: nothing
+		gx2cp_mem_t sm = { src, 64, 64, 1, 0, 0, 4 };
+		gx2cp_mem_t dm = { b, 64, 64, 1, 0, 0, 4 };
+		memset(a, 0x5A, SPAN);
+		memset(b, 0x5A, SPAN);
+		gx2cp_software(&sm, &dm, 64, 64, 24);
+		CHECK(memcmp(a, b, SPAN) == 0, "24 bits");
+	}
+	{
+		// the layout cached for whole micro tiles against the full one, at each tile's first pixel
+		static addrlib_cached_t full, tiles;
+		static const uint32_t bits[] = { 8, 16, 32, 64, 128 };
+		for (uint32_t tm = 4; tm < 16; tm++)
+			for (uint32_t bi = 0; bi < 5; bi++)
+				for (uint32_t slice = 0; slice < 8; slice++)
+				{
+					uint32_t pitch = 256 + 256 * (slice & 1), height = 128;
+					addrlib_setup_cached(&full, slice, 0, bits[bi], pitch, height, 1, 1, tm, 0, slice & 1, slice >> 1 & 3);
+					addrlib_setup_cached_tiles(&tiles, slice, bits[bi], pitch, height, tm, slice & 1, slice >> 1 & 3);
+					for (uint32_t y = 0; y < height; y += 8)
+						for (uint32_t x = 0; x < pitch; x += 8)
+							CHECK(addrlib_addr_macro_cached(x, y, &full) == addrlib_addr_macro_cached(x, y, &tiles), "tiles layout tm %u bpp %u slice %u at %u,%u", tm, bits[bi], slice, x, y);
+				}
+	}
+	if (bench)
+	{
+		// the old's own benchmark cases, and the ones between macro tile modes
+		static const uint32_t cases[][5] = { { 4, 4, 64, 64, 32 }, { 4, 2, 64, 64, 32 }, { 1, 4, 64, 64, 128 }, { 4, 4, 64, 512, 32 },
+			{ 4, 4, 256, 256, 64 }, { 5, 7, 256, 256, 32 }, { 2, 0, 256, 256, 16 } };
+		for (uint32_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++)
+		{
+			const int runs = (int)(4000000u / (cases[k][2] * cases[k][3])) + 20;
+			// each three times, in turn, the best of each taken
+			gx2cp_mem_t sm = { src, 512, 512, 1, 0, 0, cases[k][0] };
+			gx2cp_mem_t dm = { a, 512, 512, 1, 0, 0, cases[k][1] };
+			clock_t best_old = 0, best_c = 0;
+			for (int round = 0; round < 3; round++)
+			{
+				clock_t t0 = clock();
+				for (int r = 0; r < runs; r++)
+					oracle_software(src, 512, 512, 0, 0, cases[k][0], b, 512, 512, 0, 0, cases[k][1], cases[k][2], cases[k][3], cases[k][4]);
+				clock_t t1 = clock();
+				for (int r = 0; r < runs; r++)
+					gx2cp_software(&sm, &dm, cases[k][2], cases[k][3], cases[k][4]);
+				clock_t t2 = clock();
+				if (!round || t1 - t0 < best_old)
+					best_old = t1 - t0;
+				if (!round || t2 - t1 < best_c)
+					best_c = t2 - t1;
+			}
+			clock_t t0 = 0, t1 = best_old, t2 = best_old + best_c;
+			printf("tile mode %u -> %u %ux%u at %u bits: old %.2f us, C %.2f us\n", cases[k][0], cases[k][1], cases[k][2], cases[k][3], cases[k][4],
+				(t1 - t0) * 1e6 / CLOCKS_PER_SEC / runs, (t2 - t1) * 1e6 / CLOCKS_PER_SEC / runs);
+		}
+	}
+	free(src);
+	free(a);
+	free(b);
+}
+
+int main(int argc, char** argv)
 {
 	test_copy();
 	test_copy_ex();
@@ -281,6 +375,7 @@ int main(void)
 	printf("copies on the CPU %u, on the GPU %u, refused %u\n", s_cpu, s_gpu, s_none);
 	CHECK(s_cpu > 1000 && s_gpu > 10000 && s_none > 10000, "too few of a kind");
 	test_edges();
+	test_software(argc > 1 && !strcmp(argv[1], "bench"));
 	printf("%s: %d checks, %d failed\n", s_fail ? "FAIL" : "pass", s_checks, s_fail);
 	return s_fail ? 1 : 0;
 }

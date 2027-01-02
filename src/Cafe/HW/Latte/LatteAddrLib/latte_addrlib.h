@@ -145,6 +145,12 @@ void addrlib_setup_cached(addrlib_cached_t *info, uint32_t slice,
       uint32_t sample, uint32_t bpp, uint32_t pitch, uint32_t height,
       uint32_t depth, uint32_t num_samples, uint32_t tile_mode, int is_depth,
       uint32_t pipe_swizzle, uint32_t bank_swizzle);
+/* the cached layout for the addresses of whole micro tiles only (x and y
+ * multiples of 8), one sample and a depth of 1: without the pixel index
+ * table, but for the tiles' first pixels */
+void addrlib_setup_cached_tiles(addrlib_cached_t *info, uint32_t slice,
+      uint32_t bpp, uint32_t pitch, uint32_t height, uint32_t tile_mode,
+      uint32_t pipe_swizzle, uint32_t bank_swizzle);
 uint32_t addrlib_addr_macro_cached(uint32_t x, uint32_t y,
       const addrlib_cached_t *info);
 /* the same for tile mode 4 (2D thin1) and one sample */
