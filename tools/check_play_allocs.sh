@@ -1295,10 +1295,6 @@ src/Cafe/OS/libs/gx2/gx2_tex.c gx2smp_lod
 src/Cafe/OS/libs/gx2/gx2_tex.c gx2smp_clamping
 src/Cafe/OS/libs/gx2/gx2_tex.c gx2smp_border
 src/Cafe/OS/libs/gx2/gx2_tex.c gx2smp_depth_compare
-src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp copyValue
-src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp retileTexture
-src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp retileTexture_tm04_sample1
-src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp retileTextureWrapper
 src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp gx2Export_GX2AllocateTilingApertureEx
 src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp gx2Export_GX2FreeTilingAperture
 src/Cafe/OS/libs/gx2/GX2_shader_legacy.cpp _GX2SubmitLegacyWords
@@ -3191,6 +3187,17 @@ src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_read_ahead
 src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_submit_words
 src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_call_words
 src/Cafe/OS/libs/gx2/gx2_cmdbuf.c gx2cb_patch_program
+src/Cafe/OS/libs/gx2/gx2_aper.c rd
+src/Cafe/OS/libs/gx2/gx2_aper.c info
+src/Cafe/OS/libs/gx2/gx2_aper.c mip_size
+src/Cafe/OS/libs/gx2/gx2_aper.c mip_ok
+src/Cafe/OS/libs/gx2/gx2_aper.c gx2ap_size
+src/Cafe/OS/libs/gx2/gx2_aper.c gx2ap_place
+src/Cafe/OS/libs/gx2/gx2_aper.c gx2ap_add
+src/Cafe/OS/libs/gx2/gx2_aper.c gx2ap_find
+src/Cafe/OS/libs/gx2/gx2_aper.c gx2ap_remove
+src/Cafe/OS/libs/gx2/gx2_aper.c gx2ap_plan
+src/Cafe/OS/libs/gx2/gx2_aper.c gx2ap_copy
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipPitch
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceFormatBits
 src/Cafe/OS/libs/gx2/GX2_Surface.cpp GX2GetSurfaceMipSliceSize
@@ -3228,7 +3235,6 @@ src/Cafe/OS/libs/gx2/GX2_Texture.cpp GX2SetPixelSamplerBorderColor
 src/Cafe/OS/libs/gx2/GX2_Texture.cpp GX2SetVertexSamplerBorderColor
 src/Cafe/OS/libs/gx2/GX2_Texture.cpp GX2SetGeometrySamplerBorderColor
 src/Cafe/OS/libs/gx2/GX2_Texture.cpp GX2TextureInit
-src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp GX2TilingAperature_allocateTilingMemory
 src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp GX2TilingAperature_GenerateHandle
 src/Cafe/OS/libs/gx2/GX2_TilingAperture.cpp GX2TilingAperature_RetileTexture
 src/Cafe/OS/libs/coreinit/coreinit.cpp OSGetCoreId

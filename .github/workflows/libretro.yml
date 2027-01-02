@@ -1365,6 +1365,14 @@ jobs:
           make -C test/gx2_cmdbuf clean
           SANITIZER=address,undefined ./test/gx2_cmdbuf/run_tests.sh
 
+      - name: "GX2 tiling apertures"
+        # the tiling aperture table, placement, size and pixel copies in C
+        # (C89) against the C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/gx2_aper/run_tests.sh
+          make -C test/gx2_aper clean
+          SANITIZER=address,undefined ./test/gx2_aper/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1929,6 +1937,10 @@ jobs:
       - name: "GX2 command buffers"
         # the C command buffers against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_cmdbuf/run_tests.sh
+
+      - name: "GX2 tiling apertures"
+        # the C tiling apertures against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_aper/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW
