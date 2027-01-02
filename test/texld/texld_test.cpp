@@ -1,6 +1,7 @@
 // latte_texld.c (the texture loader's texel addresses, its copies between a
-// surface and a linear image, and the readback's writes) against the C++ it
-// replaces (oracle_wrap.cpp)
+// surface and a linear image, and the readback's writes) and latte_texdec.c
+// (the decoders that convert texels) against the C++ they replace
+// (oracle_wrap.cpp)
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -8,6 +9,7 @@
 #include <chrono>
 
 #include "Cafe/HW/Latte/Core/latte_texld.h"
+#include "Cafe/HW/Latte/Core/latte_texdec.h"
 #include "oracle.h"
 
 static int s_fail;
@@ -196,6 +198,127 @@ static void test_5551(int rounds)
 	CHECK(done > rounds / 3, "%d 5551 levels", done);
 }
 
+// a format of the texel (block) size each texdec kind decodes
+static uint32_t kind_format(int kind)
+{
+	static const uint32_t f[TEXDEC_COUNT] = { 0x01A, 0x01F, 0x002, 0x002, 0x002, 0x002, 0x00B, 0x00B, 0x008, 0x008, 0x00A, 0x00A, 0x00A,
+		0x031, 0x032, 0x033, 0x034, 0x035, 0x035, 0x031, 0x032, 0x033, 0x031, 0x034, 0x035 };
+	return f[kind];
+}
+
+// a random level of a kind's format, begun, its texel counts the decoders'
+static bool decoder_level(int kind, surface& s, texld_t* ld)
+{
+	if (!make_surface(s))
+		return false;
+	s.format = kind_format(kind);
+	addrlib_surface_t info;
+	addrlib_surface_info(s.format, s.width, s.height, s.depth, s.dim, s.tileMode, 0, 0, &info, 0, 0);
+	s.pitch = info.pitch;
+	s.size = (uint32_t)info.surfSize;
+	if (s.size == 0 || IMAGE + 4ull * s.size + 0x10000 > MEM)
+		return false;
+	s.mipAddr = (IMAGE + s.size + 0x1FFF) & ~0xFFFu;
+	uint32_t mip = rnd() % s.levels;
+	begin(ld, s, s.dim == 2 ? 0 : rnd() % s.depth, mip);
+	if ((uint64_t)(ld->inputData - s_mem_o) + 2ull * s.size > MEM)
+		return false;
+	ld->decodedTexelCountX = ld->width;
+	ld->decodedTexelCountY = ld->height;
+	return (size_t)ld->width * ld->height * 16 <= 0x1000000 - 64;
+}
+
+// every decoder that converts its texels, level by level, and the image
+// untouched past its end
+static void test_decoders(int rounds)
+{
+	static uint8_t* oc = (uint8_t*)malloc(0x1000000);
+	static uint8_t* oo = (uint8_t*)malloc(0x1000000);
+	int done[TEXDEC_COUNT] = { 0 };
+	for (int r = 0; r < rounds; r++)
+	{
+		int kind = (int)(rnd() % TEXDEC_COUNT);
+		surface s;
+		texld_t ld;
+		if (!decoder_level(kind, s, &ld))
+			continue;
+		// the C falls back to texel by texel where its image's rows are not
+		// the level's
+		if (kind < TEXDEC_BC1_FLOAT && rnd() % 8 == 0)
+			ld.decodedTexelCountX += 1 + rnd() % 8;
+		texld_t lc = as_c(ld);
+		uint32_t ob = oracle_decoded_bytes(kind, &ld);
+		size_t out = (size_t)ld.width * ld.height * ob;
+		memset(oc, 0xA5, out + 64);
+		memset(oo, 0xA5, out + 64);
+		texdec_decode(kind, &lc, oc);
+		oracle_decode(kind, &ld, oo);
+		CHECK(!memcmp(oc, oo, out + 64), "round %d kind %d tm %u %ux%u (%d)", r, kind, s.tileMode, ld.width, ld.height, ld.decodedTexelCountX);
+		if (kind == TEXDEC_ZERO32 || kind == TEXDEC_ZERO64)
+		{
+			// the other decoders of the kind: X24_G8_UINT and NullData32
+			// as R24_X8; the 10_10_10_2 ones wrote a row's first texel only,
+			// the rest of it left as the buffer was, and now write all zero
+			for (int w = kind == TEXDEC_ZERO32 ? 0 : 2; w < (kind == TEXDEC_ZERO32 ? 2 : 4); w++)
+			{
+				memset(oo, 0xA5, out + 64);
+				oracle_decode_zero(w, &ld, oo);
+				if (w < 2)
+					CHECK(!memcmp(oc, oo, out + 64), "round %d zero %d", r, w);
+				else
+					for (int32_t y = 0; y < ld.height; y++)
+						CHECK(!memcmp(oo + (size_t)y * ld.width * 8, oc, 2) && oo[(size_t)y * ld.width * 8 + 2] == 0xA5, "round %d zero %d row %d", r, w, y);
+			}
+		}
+		done[kind]++;
+	}
+	for (int k = 0; k < TEXDEC_COUNT; k++)
+		CHECK(done[k] > rounds / TEXDEC_COUNT / 4, "kind %d: %d levels", k, done[k]);
+}
+
+// the BC blocks as floats, every kind of endpoint order, and the 5551 packing
+static void test_blocks(int rounds)
+{
+	typedef void (*blockfn)(const uint8_t*, float*);
+	static const blockfn c[6] = { texdec_bc1_float, texdec_bc2_float, texdec_bc3_float, texdec_bc4_float, texdec_bc5_float, texdec_bc5_snorm_float };
+	static const int floats[6] = { 64, 64, 64, 16, 32, 32 };
+	for (int r = 0; r < rounds; r++)
+	{
+		uint8_t in[16];
+		fill(in, 16);
+		// equal endpoints now and then
+		if (rnd() % 8 == 0)
+		{
+			in[1] = in[0];
+			in[9] = in[8];
+			in[2] = in[0];
+			in[3] = in[1];
+			in[10] = in[8];
+			in[11] = in[9];
+		}
+		int w = (int)(rnd() % 6);
+		float fc[64], fo[64];
+		memset(fc, 0x5A, sizeof(fc));
+		memset(fo, 0x5A, sizeof(fo));
+		c[w](in, fc);
+		oracle_block(w, in, fo);
+		CHECK(!memcmp(fc, fo, sizeof(fc)), "block %d kind %d", r, w);
+		(void)floats;
+	}
+	// every level of each channel as 5551, and random pixels
+	for (uint32_t c = 0; c < 256; c++)
+		for (int ch = 0; ch < 4; ch++)
+		{
+			uint32_t v = (rnd() & ~(0xFFu << (ch * 8))) | (c << (ch * 8));
+			CHECK(texdec_pack5551(v) == oracle_pack5551(v), "5551 %08x", v);
+		}
+	for (int r = 0; r < 100000; r++)
+	{
+		uint32_t v = rnd();
+		CHECK(texdec_pack5551(v) == oracle_pack5551(v), "5551 %08x", v);
+	}
+}
+
 // the readback's formats, linear and tiled
 static const uint32_t rb_formats[] = { 0x01A, 0x41A, 0x01F, 0x820, 0x80E, 0x122, 0x322, 0x823, 0x007, 0x005, 0x001, 0x00E, 0x81A, 0x01D };
 
@@ -307,6 +430,50 @@ static void bench(void)
 			}
 		printf("%-16s C %8.1f us  C++ %8.1f us\n", k.name, tc * 1e6, to * 1e6);
 	}
+	// the decoders that convert texels
+	struct { int kind; uint32_t tm, w, h; const char* name; } dcases[] = {
+		{ TEXDEC_R4G4B4A4_TO_RGBA8, 4, 1024, 1024, "RGBA4 to RGBA8" }, { TEXDEC_R5G6B5_TO_RGBA8, 4, 1024, 1024, "565 to RGBA8" },
+		{ TEXDEC_A1B5G5R5_VULKAN, 4, 1024, 1024, "5551 vulkan" }, { TEXDEC_R4G4_TO_RG8, 4, 1024, 1024, "RG4 to RG8" },
+		{ TEXDEC_R5G6B5_SWAP_RB, 2, 1024, 1024, "565 swap 1D" }, { TEXDEC_R4G4B4A4, 1, 1024, 1024, "RGBA4 linear" },
+		{ TEXDEC_BC1_RGBA8, 4, 2048, 2048, "BC1 to RGBA8" }, { TEXDEC_BC3_RGBA8, 4, 2048, 1024, "BC3 to RGBA8" },
+		{ TEXDEC_BC1_RGB5A1, 4, 2048, 2048, "BC1 to 5551" }, { TEXDEC_BC5_RG8, 4, 2048, 2048, "BC5 to RG8" },
+		{ TEXDEC_BC1_FLOAT, 4, 1024, 512, "BC1 to float" }, { TEXDEC_BC3_FLOAT, 4, 1024, 512, "BC3 to float" },
+		{ TEXDEC_BC5_FLOAT, 4, 1024, 1024, "BC5 to float" }, { TEXDEC_ZERO64, 4, 1024, 1024, "zero64" },
+	};
+	for (auto& k : dcases)
+	{
+		surface s = { kind_format(k.kind), 1, k.w, k.h, 1, 1, 0, k.tm, 0, 0, 0 };
+		addrlib_surface_t info;
+		addrlib_surface_info(s.format, s.width, s.height, s.depth, s.dim, s.tileMode, 0, 0, &info, 0, 0);
+		s.pitch = info.pitch;
+		s.size = (uint32_t)info.surfSize;
+		s.mipAddr = IMAGE + s.size;
+		texld_t ld;
+		begin(&ld, s, 0, 0);
+		ld.decodedTexelCountX = ld.width;
+		ld.decodedTexelCountY = ld.height;
+		texld_t lc = as_c(ld);
+		double tc = 1e30, to = 1e30;
+		for (int rep = 0; rep < 20; rep++)
+			for (int side = 0; side < 2; side++)
+			{
+				bool c = (side ^ (rep & 1)) != 0;
+				auto t0 = std::chrono::steady_clock::now();
+				for (int i = 0; i < 4; i++)
+				{
+					if (c)
+						texdec_decode(k.kind, &lc, out);
+					else
+						oracle_decode(k.kind, &ld, out);
+				}
+				double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 4;
+				if (c)
+					tc = t < tc ? t : tc;
+				else
+					to = t < to ? t : to;
+			}
+		printf("%-16s C %8.1f us  C++ %8.1f us\n", k.name, tc * 1e6, to * 1e6);
+	}
 }
 
 int main(int argc, char** argv)
@@ -321,6 +488,8 @@ int main(int argc, char** argv)
 	test_surfaces(6000);
 	test_readback(3000);
 	test_5551(2000);
+	test_decoders(8000);
+	test_blocks(200000);
 	printf("texld: %d checks, %d failures\n", s_checks, s_fail);
 	return s_fail ? 1 : 0;
 }

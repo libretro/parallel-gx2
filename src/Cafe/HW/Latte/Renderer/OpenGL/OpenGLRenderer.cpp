@@ -1427,7 +1427,7 @@ void OpenGLRenderer::shader_unbind(RendererShader::ShaderType shaderType)
 	}
 }
 
-void decodeBC4Block_UNORM(uint8* blockStorage, float* rOutput);
+#include "Cafe/HW/Latte/Core/latte_texdec.h"
 
 void OpenGLRenderer::texture_syncSliceSpecialBC4(LatteTexture* srcTexture, sint32 srcSliceIndex, sint32 srcMipIndex, LatteTexture* dstTexture, sint32 dstSliceIndex, sint32 dstMipIndex)
 {
@@ -1452,7 +1452,7 @@ void OpenGLRenderer::texture_syncSliceSpecialBC4(LatteTexture* srcTexture, sint3
 		for (sint32 by = 0; by < compressedCopyHeight; by++)
 		{
 			float rBlock[4 * 4];
-			decodeBC4Block_UNORM(texelData + (bx + by * compressedCopyWidth) * 8, rBlock);
+			texdec_bc4_float(texelData + (bx + by * compressedCopyWidth) * 8, rBlock);
 			for (sint32 sy = 0; sy < std::min(4, destTexHeight - by * 4); sy++)
 			{
 				for (sint32 sx = 0; sx < std::min(4, destTexWidth - bx * 4); sx++)
@@ -1498,7 +1498,7 @@ void OpenGLRenderer::texture_syncSliceSpecialIntegerToBC3(LatteTexture* srcTextu
 	//	for (sint32 by = 0; by < compressedCopyHeight; by++)
 	//	{
 	//		float rBlock[4 * 4];
-	//		decodeBC4Block_UNORM(texelData + (bx + by * compressedCopyWidth) * 8, rBlock);
+	//		texdec_bc4_float(texelData + (bx + by * compressedCopyWidth) * 8, rBlock);
 	//		for (sint32 sy = 0; sy < min(4, destTexHeight - by * 4); sy++)
 	//		{
 	//			for (sint32 sx = 0; sx < min(4, destTexWidth - bx * 4); sx++)

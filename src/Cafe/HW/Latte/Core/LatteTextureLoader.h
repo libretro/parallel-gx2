@@ -13,12 +13,8 @@ uint8* LatteTextureLoader_GetInput(LatteTextureLoaderCtx* textureLoader, sint32 
 
 #include "Cafe/HW/Latte/LatteAddrLib/AddrLibFastDecode.h"
 
-void decodeBC1Block(uint8* inputData, float* output4x4RGBA);
-void decodeBC2Block_UNORM(uint8* inputData, float* imageRGBA);
-void decodeBC3Block_UNORM(uint8* inputData, float* imageRGBA);
-void decodeBC4Block_UNORM(uint8* blockStorage, float* rOutput);
-void decodeBC5Block_UNORM(uint8* blockStorage, float* rgOutput);
-void decodeBC5Block_SNORM(uint8* blockStorage, float* rgOutput);
+// the decoders that convert their texels, and the BC blocks, are latte_texdec.c
+#include "Cafe/HW/Latte/Core/latte_texdec.h"
 
 inline void BC1_GetPixel(uint8* inputData, sint32 x, sint32 y, uint8 rgba[4])
 {
@@ -435,16 +431,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 1 * sizeof(uint32);
-				*(uint32*)(outputData + pixelOffset + 0) = 0;
-			}
-		}
+		texdec_decode(TEXDEC_ZERO32, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -462,16 +449,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 1 * sizeof(uint32);
-				*(uint32*)(outputData + pixelOffset + 0) = 0;
-			}
-		}
+		texdec_decode(TEXDEC_ZERO32, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -507,18 +485,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 2;
-				uint8 v = (*(uint8*)(blockData + 0));
-				*(uint8*)(outputData + pixelOffset + 0) = 0; // OpenGL has no RG4 format so we use RGBA4 instead and these two values (blue + alpha) are always set to zero
-				*(uint8*)(outputData + pixelOffset + 1) = ((v >> 4) & 0xF) | ((v << 4) & 0xF0); // todo: Is this nibble swap correct?
-			}
-		}
+		texdec_decode(TEXDEC_R4G4_TO_RGBA4, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -545,18 +512,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 2;
-				uint8 v = (*(uint8*)(blockData + 0));
-				*(uint8*)(outputData + pixelOffset + 0) = 0;
-				*(uint8*)(outputData + pixelOffset + 1) = v;
-			}
-		}
+		texdec_decode(TEXDEC_R4G4_TO_ABGR4, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -583,27 +539,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 4;
-				uint8 v0 = (*(uint8*)(blockData + 0));
-
-				uint8 red4 = (v0 >> 4) & 0xF;
-				uint8 green4 = (v0 & 0xF);
-
-				red4 = (red4 << 4) | red4;
-				green4 = (green4 << 4) | green4;
-
-				*(uint8*)(outputData + pixelOffset + 0) = red4;
-				*(uint8*)(outputData + pixelOffset + 1) = green4;
-				*(uint8*)(outputData + pixelOffset + 2) = 0;
-				*(uint8*)(outputData + pixelOffset + 3) = 255;
-			}
-		}
+		texdec_decode(TEXDEC_R4G4_TO_RGBA8, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -630,25 +566,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 2;
-				uint8 v0 = (*(uint8*)(blockData + 0));
-
-				uint8 red4 = (v0 >> 4) & 0xF;
-				uint8 green4 = (v0 & 0xF);
-
-				red4 = (red4 << 4) | red4;
-				green4 = (green4 << 4) | green4;
-
-				*(uint8*)(outputData + pixelOffset + 0) = red4;
-				*(uint8*)(outputData + pixelOffset + 1) = green4;
-			}
-		}
+		texdec_decode(TEXDEC_R4G4_TO_RG8, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -675,19 +593,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 2;
-				uint8 v0 = (*(uint8*)(blockData + 0));
-				uint8 v1 = (*(uint8*)(blockData + 1));
-				*(uint8*)(outputData + pixelOffset + 0) = ((v1 >> 4) & 0xF) | ((v1 << 4) & 0xF0); // todo: Verify
-				*(uint8*)(outputData + pixelOffset + 1) = ((v0 >> 4) & 0xF) | ((v0 << 4) & 0xF0); // todo: Verify
-			}
-		}
+		texdec_decode(TEXDEC_R4G4B4A4, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -719,32 +625,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 4;
-				uint8 v0 = (*(uint8*)(blockData + 0));
-				uint8 v1 = (*(uint8*)(blockData + 1));
-
-				uint8 red4 = (v0 & 0xF);
-				uint8 green4 = (v0 >> 4) & 0xF;
-				uint8 blue4 = (v1) & 0xF;
-				uint8 alpha4 = (v1 >> 4) & 0xF;
-
-				red4 = (red4 << 4) | red4;
-				green4 = (green4 << 4) | green4;
-				blue4 = (blue4 << 4) | blue4;
-				alpha4 = (alpha4 << 4) | alpha4;
-
-				*(uint8*)(outputData + pixelOffset + 0) = red4;
-				*(uint8*)(outputData + pixelOffset + 1) = green4;
-				*(uint8*)(outputData + pixelOffset + 2) = blue4;
-				*(uint8*)(outputData + pixelOffset + 3) = alpha4;
-			}
-		}
+		texdec_decode(TEXDEC_R4G4B4A4_TO_RGBA8, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -825,7 +706,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		memset(outputData, 0, sizeof(uint32) * getTexelCountX(textureLoader) * getTexelCountY(textureLoader));
+		texdec_decode(TEXDEC_ZERO32, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -843,7 +724,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		memset(outputData, 0, sizeof(uint64) * getTexelCountX(textureLoader) * getTexelCountY(textureLoader));
+		texdec_decode(TEXDEC_ZERO64, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1024,37 +905,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 2;
-				uint16 colorData = (*(uint16*)(blockData + 0));
-
-				// colorData >> 0 -> red
-				// colorData >> 5 -> green
-				// colorData >> 11 -> blue
-
-				colorData = ((colorData >> 11) & 0x1F) | (colorData & (0x3F << 5)) | ((colorData << 11) & (0x1F << 11));
-
-				//// swap order of components
-				////uint8 red5 = (colorData>>0)&0x1F;
-				////uint8 green5 = (colorData>>5)&0x1F;
-				////uint8 blue5 = (colorData>>10)&0x1F;
-				////uint8 alpha1 = (colorData>>15)&0x1;
-				////colorData = blue5|(green5<<5)|(red5<<10)|(alpha1<<15);
-				////*(uint16*)(outputData+pixelOffset+0) = colorData;
-				//uint8 red5 = (colorData >> 11) & 0x1F;
-				//uint8 green5 = (colorData >> 6) & 0x1F;
-				//uint8 blue5 = (colorData >> 1) & 0x1F;
-				//uint8 alpha1 = (colorData >> 0) & 0x1;
-				////colorData = blue5|(green5<<5)|(red5<<10)|(alpha1<<15);
-				////colorData = (blue5<<11)|(green5<<6)|(red5<<1)|(alpha1<<0);
-				* (uint16*)(outputData + pixelOffset + 0) = colorData;
-			}
-		}
+		texdec_decode(TEXDEC_R5G6B5_SWAP_RB, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1080,29 +931,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 4;
-				uint16 v0 = (*(uint16*)(blockData + 0));
-
-				uint8 c0 = (v0 & 0x1F);
-				uint8 c1 = (v0 >> 5) & 0x3F;
-				uint8 c2 = (v0 >> 11) & 0x1F;
-
-				c0 = (c0 << 3) | c0 >> 3;// blue
-				c1 = (c1 << 2) | c1 >> 4;// green
-				c2 = (c2 << 3) | c2 >> 3;// red
-
-				*(uint8*)(outputData + pixelOffset + 0) = c0;// blue
-				*(uint8*)(outputData + pixelOffset + 1) = c1;// green
-				*(uint8*)(outputData + pixelOffset + 2) = c2;// red
-				*(uint8*)(outputData + pixelOffset + 3) = 255;//alpha
-			}
-		}
+		texdec_decode(TEXDEC_R5G6B5_TO_RGBA8, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1201,30 +1030,7 @@ public:
 
     void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
     {
-        for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-        {
-            sint32 yc = y;
-            for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-            {
-                uint16* blockData = (uint16*)LatteTextureLoader_GetInput(textureLoader, x, y);
-                sint32 pixelOffset = (x + yc * textureLoader->width) * 4;
-                uint32 colorData = (*(uint16*)(blockData + 0));
-                // swap order of components
-                uint8 red = (colorData >> 0) & 0x1F;
-                uint8 green = (colorData >> 5) & 0x1F;
-                uint8 blue = (colorData >> 10) & 0x1F;
-                uint8 alpha = (colorData >> 15) & 0x1;
-
-                red = red << 3 | red >> 2;
-                green = green << 3 | green >> 2;
-                blue = blue << 3 | blue >> 2;
-                alpha = alpha * 0xff;
-
-                // MSB...LSB : ABGR
-                colorData = (alpha << 24) | (blue << 16) | (green << 8) | red;
-                *(uint32*)(outputData + pixelOffset + 0) = colorData;
-            }
-        }
+        texdec_decode(TEXDEC_R5G5B5A1_SWAP_RB_TO_RGBA8, textureLoader, outputData);
     }
 
     void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1324,23 +1130,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 pixelOffset = (x + yc * textureLoader->width) * 2;
-				uint16 colorData = (*(uint16*)(blockData + 0));
-				// swap order of components
-				uint8 red5 = (colorData >> 11) & 0x1F;
-				uint8 green5 = (colorData >> 6) & 0x1F;
-				uint8 blue5 = (colorData >> 1) & 0x1F;
-				uint8 alpha1 = (colorData >> 0) & 0x1;
-				colorData = blue5 | (green5 << 5) | (red5 << 10) | (alpha1 << 15);
-				*(uint16*)(outputData + pixelOffset + 0) = colorData;
-			}
-		}
+		texdec_decode(TEXDEC_A1B5G5R5_VULKAN, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1367,30 +1157,7 @@ public:
 
     void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
     {
-        for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-        {
-            sint32 yc = y;
-            for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-            {
-                uint16* blockData = (uint16*)LatteTextureLoader_GetInput(textureLoader, x, y);
-                sint32 pixelOffset = (x + yc * textureLoader->width) * 4;
-                uint32 colorData = (*(uint16*)(blockData + 0));
-                // swap order of components
-                uint8 red = (colorData >> 11) & 0x1F;
-                uint8 green = (colorData >> 6) & 0x1F;
-                uint8 blue = (colorData >> 1) & 0x1F;
-                uint8 alpha = (colorData >> 0) & 0x1;
-
-                red = red << 3 | red >> 2;
-                green = green << 3 | green >> 2;
-                blue = blue << 3 | blue >> 2;
-                alpha = alpha * 0xff;
-
-                // MSB...LSB ABGR
-                colorData = red | (green << 8) | (blue << 16) | (alpha << 24);
-                *(uint32*)(outputData + pixelOffset + 0) = colorData;
-            }
-        }
+        texdec_decode(TEXDEC_A1B5G5R5_VULKAN_TO_RGBA8, textureLoader, outputData);
     }
 
     void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1444,26 +1211,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		// todo - implement
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			sint32 pixelOffset = (yc * textureLoader->width) * (2 * 4);
-			sint16* pixelOutput = (sint16*)(outputData + pixelOffset);
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				uint32 v = (*(uint32*)(blockData + 0));
-				*pixelOutput = 0;
-				pixelOffset++;
-				*pixelOutput = 0;
-				pixelOffset++;
-				*pixelOutput = 0;
-				pixelOffset++;
-				*pixelOutput = 0;
-				pixelOffset++;
-			}
-		}
+		texdec_decode(TEXDEC_ZERO64, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1489,26 +1237,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		// todo - implement
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			sint32 yc = y;
-			sint32 pixelOffset = (yc * textureLoader->width) * (2 * 4);
-			sint16* pixelOutput = (sint16*)(outputData + pixelOffset);
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				uint32 v = (*(uint32*)(blockData + 0));
-				*pixelOutput = 0;
-				pixelOffset++;
-				*pixelOutput = 0;
-				pixelOffset++;
-				*pixelOutput = 0;
-				pixelOffset++;
-				*pixelOutput = 0;
-				pixelOffset++;
-			}
-		}
+		texdec_decode(TEXDEC_ZERO64, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1553,34 +1282,7 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				// decode 4x4 pixels at once
-				float rgbaBlock[4 * 4 * 4];
-				decodeBC1Block(blockData, rgbaBlock);
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					sint32 yc = y + py;
-					for (sint32 px = 0; px < blockSizeX; px++)
-					{
-						sint32 pixelOffset = (x + px + yc * textureLoader->width) * 16; // write to target buffer
-						float red = rgbaBlock[(px + py * 4) * 4 + 0];
-						float green = rgbaBlock[(px + py * 4) * 4 + 1];
-						float blue = rgbaBlock[(px + py * 4) * 4 + 2];
-						float alpha = rgbaBlock[(px + py * 4) * 4 + 3];
-						*(float*)(outputData + pixelOffset + 0) = red;
-						*(float*)(outputData + pixelOffset + 4) = green;
-						*(float*)(outputData + pixelOffset + 8) = blue;
-						*(float*)(outputData + pixelOffset + 12) = alpha;
-					}
-				}
-			}
-		}
+		texdec_decode(TEXDEC_BC1_FLOAT, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1656,7 +1358,7 @@ public:
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		float rgbaBlock[4 * 4 * 4];
-		decodeBC2Block_UNORM(blockData, rgbaBlock);
+		texdec_bc2_float(blockData, rgbaBlock);
 		float red = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 0];
 		float green = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 1];
 		float blue = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 2];
@@ -1679,40 +1381,13 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				// decode 4x4 pixels at once
-				float rgbaBlock[4 * 4 * 4];
-				decodeBC2Block_UNORM(blockData, rgbaBlock);
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					sint32 yc = y + py;
-					for (sint32 px = 0; px < blockSizeX; px++)
-					{
-						sint32 pixelOffset = (x + px + yc * textureLoader->width) * 16; // write to target buffer
-						float red = rgbaBlock[(px + py * 4) * 4 + 0];
-						float green = rgbaBlock[(px + py * 4) * 4 + 1];
-						float blue = rgbaBlock[(px + py * 4) * 4 + 2];
-						float alpha = rgbaBlock[(px + py * 4) * 4 + 3];
-						*(float*)(outputData + pixelOffset + 0) = red;
-						*(float*)(outputData + pixelOffset + 4) = green;
-						*(float*)(outputData + pixelOffset + 8) = blue;
-						*(float*)(outputData + pixelOffset + 12) = alpha;
-					}
-				}
-			}
-		}
+		texdec_decode(TEXDEC_BC2_FLOAT, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		float rgbaBlock[4 * 4 * 4];
-		decodeBC2Block_UNORM(blockData, rgbaBlock);
+		texdec_bc2_float(blockData, rgbaBlock);
 		float red = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 0];
 		float green = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 1];
 		float blue = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 2];
@@ -1735,42 +1410,14 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		// todo - apply srgb conversion
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				// decode 4x4 pixels at once
-				float rgbaBlock[4 * 4 * 4];
-				decodeBC2Block_UNORM(blockData, rgbaBlock);
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					sint32 yc = y + py;
-					for (sint32 px = 0; px < blockSizeX; px++)
-					{
-						sint32 pixelOffset = (x + px + yc * textureLoader->width) * 16; // write to target buffer
-						float red = rgbaBlock[(px + py * 4) * 4 + 0];
-						float green = rgbaBlock[(px + py * 4) * 4 + 1];
-						float blue = rgbaBlock[(px + py * 4) * 4 + 2];
-						float alpha = rgbaBlock[(px + py * 4) * 4 + 3];
-						*(float*)(outputData + pixelOffset + 0) = red;
-						*(float*)(outputData + pixelOffset + 4) = green;
-						*(float*)(outputData + pixelOffset + 8) = blue;
-						*(float*)(outputData + pixelOffset + 12) = alpha;
-					}
-				}
-			}
-		}
+		texdec_decode(TEXDEC_BC2_FLOAT, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		// todo - apply srgb conversion
 		float rgbaBlock[4 * 4 * 4];
-		decodeBC2Block_UNORM(blockData, rgbaBlock);
+		texdec_bc2_float(blockData, rgbaBlock);
 		float red = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 0];
 		float green = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 1];
 		float blue = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 2];
@@ -1793,40 +1440,13 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				// decode 4x4 pixels at once
-				float rgbaBlock[4 * 4 * 4];
-				decodeBC3Block_UNORM(blockData, rgbaBlock);
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					sint32 yc = y + py;
-					for (sint32 px = 0; px < blockSizeX; px++)
-					{
-						sint32 pixelOffset = (x + px + yc * textureLoader->width) * 16; // write to target buffer
-						float red = rgbaBlock[(px + py * 4) * 4 + 0];
-						float green = rgbaBlock[(px + py * 4) * 4 + 1];
-						float blue = rgbaBlock[(px + py * 4) * 4 + 2];
-						float alpha = rgbaBlock[(px + py * 4) * 4 + 3];
-						*(float*)(outputData + pixelOffset + 0) = red;
-						*(float*)(outputData + pixelOffset + 4) = green;
-						*(float*)(outputData + pixelOffset + 8) = blue;
-						*(float*)(outputData + pixelOffset + 12) = alpha;
-					}
-				}
-			}
-		}
+		texdec_decode(TEXDEC_BC3_FLOAT, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		float rgbaBlock[4 * 4 * 4];
-		decodeBC3Block_UNORM(blockData, rgbaBlock);
+		texdec_bc3_float(blockData, rgbaBlock);
 		float red = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 0];
 		float green = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 1];
 		float blue = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 2];
@@ -1875,7 +1495,7 @@ public:
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		float rgbaBlock[4 * 4 * 4];
-		decodeBC3Block_UNORM(blockData, rgbaBlock);
+		texdec_bc3_float(blockData, rgbaBlock);
 		float red = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 0];
 		float green = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 1];
 		float blue = rgbaBlock[(blockOffsetX + blockOffsetY * 4) * 4 + 2];
@@ -1898,36 +1518,13 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				// decode 4x4 pixels at once
-				float rBlock[4 * 4 * 1];
-				decodeBC4Block_UNORM(blockData, rBlock);
-
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					sint32 yc = y + py;
-					for (sint32 px = 0; px < blockSizeX; px++)
-					{
-						sint32 pixelOffset = (x + px + yc * textureLoader->width) * 8; // write to target buffer
-						float red = rBlock[(px + py * 4) * 1 + 0];
-						*(float*)(outputData + pixelOffset + 0) = red;
-						*(float*)(outputData + pixelOffset + 4) = 0.0f;
-					}
-				}
-			}
-		}
+		texdec_decode(TEXDEC_BC4_FLOAT, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		float rBlock[4 * 4 * 1];
-		decodeBC4Block_UNORM(blockData, rBlock);
+		texdec_bc4_float(blockData, rBlock);
 		float red = rBlock[(blockOffsetX + blockOffsetY * 4) * 1 + 0];
 		*(outputPixel + 0) = (uint8)(red * 255.0f);
 		*(outputPixel + 1) = 0;
@@ -1963,7 +1560,7 @@ public:
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		float rBlock[4 * 4 * 1];
-		decodeBC4Block_UNORM(blockData, rBlock);
+		texdec_bc4_float(blockData, rBlock);
 		float red = rBlock[(blockOffsetX + blockOffsetY * 4) * 1 + 0];
 		*(outputPixel + 0) = (uint8)(red * 255.0f);
 		*(outputPixel + 1) = 0;
@@ -1983,37 +1580,13 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				// decode 4x4 pixels at once
-				float rgBlock[4 * 4 * 2];
-				decodeBC5Block_UNORM(blockData, rgBlock);
-
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					sint32 yc = y + py;
-					for (sint32 px = 0; px < blockSizeX; px++)
-					{
-						sint32 pixelOffset = (x + px + yc * textureLoader->width) * 8; // write to target buffer
-						float red = rgBlock[(px + py * 4) * 2 + 0];
-						float green = rgBlock[(px + py * 4) * 2 + 1];
-						*(float*)(outputData + pixelOffset + 0) = red;
-						*(float*)(outputData + pixelOffset + 4) = green;
-					}
-				}
-			}
-		}
+		texdec_decode(TEXDEC_BC5_FLOAT, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		float rgBlock[4 * 4 * 2];
-		decodeBC5Block_UNORM(blockData, rgBlock);
+		texdec_bc5_float(blockData, rgBlock);
 		float red = rgBlock[(blockOffsetX + blockOffsetY * 4) * 2 + 0];
 		float green = rgBlock[(blockOffsetX + blockOffsetY * 4) * 2 + 1];
 		*(outputPixel + 0) = (uint8)(red * 255.0f);
@@ -2034,38 +1607,14 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				// decode 4x4 pixels at once
-				float rgBlock[4 * 4 * 2];
-				decodeBC5Block_SNORM(blockData, rgBlock);
-
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					sint32 yc = y + py;
-					for (sint32 px = 0; px < blockSizeX; px++)
-					{
-						sint32 pixelOffset = (x + px + yc * textureLoader->width) * 8; // write to target buffer
-						float red = rgBlock[(px + py * 4) * 2 + 0];
-						float green = rgBlock[(px + py * 4) * 2 + 1];
-						*(float*)(outputData + pixelOffset + 0) = red;
-						*(float*)(outputData + pixelOffset + 4) = green;
-					}
-				}
-			}
-		}
+		texdec_decode(TEXDEC_BC5_SNORM_FLOAT, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		// todo: fix BC5 SNORM dumping
 		float rgBlock[4 * 4 * 2];
-		decodeBC5Block_SNORM(blockData, rgBlock);
+		texdec_bc5_snorm_float(blockData, rgBlock);
 		float red = rgBlock[(blockOffsetX + blockOffsetY * 4) * 2 + 0];
 		float green = rgBlock[(blockOffsetX + blockOffsetY * 4) * 2 + 1];
 		*(outputPixel + 0) = (uint8)((0.5f + red * 0.5f) * 255.0f);
@@ -2090,147 +1639,16 @@ public:
 ** and the pixels are copies of them. Measured on an aarch64 phone-class core
 ** that is a little over three times faster for BC1.
 **
-** Nothing about the result changes: _BC_MIX below is the same rounding the
+** Nothing about the result changes: BC_MIX (latte_texdec.c) is the same rounding the
 ** float path did, done in one step instead of two, and every endpoint pair a
 ** block can hold has been checked to produce the identical byte.
 **
 ** Decoding is per block rather than per pixel because decodePixelToRGBA would
 ** decode the whole 4x4 again for each of its sixteen pixels.
 */
-// round(((n0*v0 + n1*v1) / d) / M * 255), where M is the largest value the
-// channel can hold. The numerator is doubled and half the divisor added so the
-// truncating division rounds to nearest, which is what adding 0.5f before the
-// cast did.
-#define _BC_MIX(v0, v1, n0, n1, d, M) \
-	((2u * ((uint32)(n0) * (uint32)(v0) + (uint32)(n1) * (uint32)(v1)) * 255u + (uint32)(d) * (uint32)(M)) \
-	 / (2u * (uint32)(d) * (uint32)(M)))
-
-// A pixel as the upload buffer wants it: R in the low byte, A in the high one.
-static inline uint32 _bcPackRGBA(uint32 r, uint32 g, uint32 b, uint32 a)
-{
-	return r | (g << 8) | (b << 16) | (a << 24);
-}
-
-// The two RGB565 endpoints of a BC block as a four-entry palette. BC2 and BC3
-// always mix in thirds; BC1 picks that or the halfway-plus-transparent form
-// from the order of its endpoints, which is what fourColour says.
-static inline void _bcColorPalette(uint32 c0, uint32 c1, bool fourColour, uint32* pal)
-{
-	const uint32 r0 = (c0 >> 11) & 0x1F, g0 = (c0 >> 5) & 0x3F, b0 = c0 & 0x1F;
-	const uint32 r1 = (c1 >> 11) & 0x1F, g1 = (c1 >> 5) & 0x3F, b1 = c1 & 0x1F;
-	pal[0] = _bcPackRGBA(_BC_MIX(r0, 0, 1, 0, 1, 31), _BC_MIX(g0, 0, 1, 0, 1, 63), _BC_MIX(b0, 0, 1, 0, 1, 31), 255);
-	pal[1] = _bcPackRGBA(_BC_MIX(r1, 0, 1, 0, 1, 31), _BC_MIX(g1, 0, 1, 0, 1, 63), _BC_MIX(b1, 0, 1, 0, 1, 31), 255);
-	if (fourColour)
-	{
-		pal[2] = _bcPackRGBA(_BC_MIX(r0, r1, 2, 1, 3, 31), _BC_MIX(g0, g1, 2, 1, 3, 63), _BC_MIX(b0, b1, 2, 1, 3, 31), 255);
-		pal[3] = _bcPackRGBA(_BC_MIX(r0, r1, 1, 2, 3, 31), _BC_MIX(g0, g1, 1, 2, 3, 63), _BC_MIX(b0, b1, 1, 2, 3, 31), 255);
-	}
-	else
-	{
-		pal[2] = _bcPackRGBA(_BC_MIX(r0, r1, 1, 1, 2, 31), _BC_MIX(g0, g1, 1, 1, 2, 63), _BC_MIX(b0, b1, 1, 1, 2, 31), 255);
-		pal[3] = 0; // black, and transparent
-	}
-}
-
-// The eight-entry ramp BC3's alpha, BC4 and BC5 all share.
-static inline void _bcValueRamp(uint32 v0, uint32 v1, uint32* ramp)
-{
-	ramp[0] = v0;
-	ramp[1] = v1;
-	if (v0 > v1)
-	{
-		for (uint32 i = 1; i < 7; i++)
-			ramp[i + 1] = _BC_MIX(v0, v1, 7 - i, i, 7, 255);
-	}
-	else
-	{
-		for (uint32 i = 1; i < 5; i++)
-			ramp[i + 1] = _BC_MIX(v0, v1, 5 - i, i, 5, 255);
-		ramp[6] = 0;
-		ramp[7] = 255;
-	}
-}
-
-// The three-bit-per-pixel selector BC3 alpha, BC4 and BC5 all use, as one
-// 48-bit run so a pixel's index is a shift rather than a row lookup.
-static inline uint64 _bcRampIndices(const uint8* in)
-{
-	return (uint64)in[0] | ((uint64)in[1] << 8) | ((uint64)in[2] << 16) |
-	       ((uint64)in[3] << 24) | ((uint64)in[4] << 32) | ((uint64)in[5] << 40);
-}
-
-static inline uint32 _bcRead16(const uint8* in)
-{
-	return (uint32)in[0] | ((uint32)in[1] << 8);
-}
-
-static inline uint32 _bcRead32(const uint8* in)
-{
-	return (uint32)in[0] | ((uint32)in[1] << 8) | ((uint32)in[2] << 16) | ((uint32)in[3] << 24);
-}
-
-inline void _bcDecodeBC1_rgba8(const uint8* in, uint32* out16)
-{
-	const uint32 c0 = _bcRead16(in + 0);
-	const uint32 c1 = _bcRead16(in + 2);
-	uint32 pal[4];
-	_bcColorPalette(c0, c1, c0 > c1, pal);
-	const uint32 bits = _bcRead32(in + 4);
-	for (uint32 k = 0; k < 16; k++)
-		out16[k] = pal[(bits >> (k * 2)) & 3];
-}
-
-inline void _bcDecodeBC2_rgba8(const uint8* in, uint32* out16)
-{
-	uint32 pal[4];
-	_bcColorPalette(_bcRead16(in + 8), _bcRead16(in + 10), true, pal);
-	const uint32 bits = _bcRead32(in + 12);
-	for (uint32 k = 0; k < 16; k++)
-	{
-		// Four bits of alpha, repeated into both nibbles to reach 0..255.
-		const uint32 a = (in[k >> 1] >> ((k & 1) * 4)) & 0xF;
-		out16[k] = (pal[(bits >> (k * 2)) & 3] & 0x00FFFFFF) | ((a | (a << 4)) << 24);
-	}
-}
-
-inline void _bcDecodeBC3_rgba8(const uint8* in, uint32* out16)
-{
-	uint32 pal[4];
-	_bcColorPalette(_bcRead16(in + 8), _bcRead16(in + 10), true, pal);
-	const uint32 bits = _bcRead32(in + 12);
-	uint32 ramp[8];
-	_bcValueRamp(in[0], in[1], ramp);
-	const uint64 aIdx = _bcRampIndices(in + 2);
-	for (uint32 k = 0; k < 16; k++)
-		out16[k] = (pal[(bits >> (k * 2)) & 3] & 0x00FFFFFF) | (ramp[(aIdx >> (k * 3)) & 7] << 24);
-}
-
-inline void _bcDecodeBC4_r8(const uint8* in, uint8* out16)
-{
-	uint32 ramp[8];
-	_bcValueRamp(in[0], in[1], ramp);
-	const uint64 idx = _bcRampIndices(in + 2);
-	for (uint32 k = 0; k < 16; k++)
-		out16[k] = (uint8)ramp[(idx >> (k * 3)) & 7];
-}
-
-inline void _bcDecodeBC5_rg8(const uint8* in, uint8* out32)
-{
-	uint32 rRamp[8], gRamp[8];
-	_bcValueRamp(in[0], in[1], rRamp);
-	_bcValueRamp(in[8], in[9], gRamp);
-	const uint64 rIdx = _bcRampIndices(in + 2);
-	const uint64 gIdx = _bcRampIndices(in + 10);
-	for (uint32 k = 0; k < 16; k++)
-	{
-		out32[k * 2 + 0] = (uint8)rRamp[(rIdx >> (k * 3)) & 7];
-		out32[k * 2 + 1] = (uint8)gRamp[(gIdx >> (k * 3)) & 7];
-	}
-}
-
 // Shared by BC1, BC2 and BC3: all three decode to RGBA and differ only in how
 // the block is unpacked.
-template<void (*TDecodeBlock)(const uint8*, uint32*)>
+template<int TKind>
 class TextureDecoder_BCn_rgba8 : public TextureDecoder
 {
 public:
@@ -2241,39 +1659,23 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				uint32 rgbaBlock[4 * 4];
-				TDecodeBlock(blockData, rgbaBlock);
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					uint32* out = (uint32*)outputData + (x + (y + py) * textureLoader->width);
-					// A whole row of a full block is four pixels side by side
-					// in both layouts, so it moves in one go; only blocks
-					// hanging off the right edge are copied pixel by pixel.
-					if (blockSizeX == 4)
-						memcpy(out, rgbaBlock + py * 4, 4 * sizeof(uint32));
-					else
-						memcpy(out, rgbaBlock + py * 4, blockSizeX * sizeof(uint32));
-				}
-			}
-		}
+		texdec_decode(TKind, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		uint32 rgbaBlock[4 * 4];
-		TDecodeBlock(blockData, rgbaBlock);
+		if constexpr (TKind == TEXDEC_BC1_RGBA8)
+			texdec_bc1_rgba8(blockData, rgbaBlock);
+		else if constexpr (TKind == TEXDEC_BC2_RGBA8)
+			texdec_bc2_rgba8(blockData, rgbaBlock);
+		else
+			texdec_bc3_rgba8(blockData, rgbaBlock);
 		memcpy(outputPixel, rgbaBlock + (blockOffsetX + blockOffsetY * 4), sizeof(uint32));
 	}
 };
 
-class TextureDecoder_BC1_rgba8 : public TextureDecoder_BCn_rgba8<_bcDecodeBC1_rgba8>, public SingletonClass<TextureDecoder_BC1_rgba8> {};
+class TextureDecoder_BC1_rgba8 : public TextureDecoder_BCn_rgba8<TEXDEC_BC1_RGBA8>, public SingletonClass<TextureDecoder_BC1_rgba8> {};
 
 /*
 ** BC1 decoded to 16 bits per texel instead of 32, for devices that have to
@@ -2290,18 +1692,6 @@ class TextureDecoder_BC1_rgba8 : public TextureDecoder_BCn_rgba8<_bcDecodeBC1_rg
 ** packed format, and silently treating one as UNORM would change more than
 ** the precision.
 */
-static inline uint16 _bcPack5551(uint32 rgba8)
-{
-	// Each channel rounds to nearest rather than truncating, which is what
-	// keeps a flat colour from drifting darker every time it passes through.
-	const uint32 r = (((rgba8 >>  0) & 0xFF) * 31 + 127) / 255;
-	const uint32 g = (((rgba8 >>  8) & 0xFF) * 31 + 127) / 255;
-	const uint32 b = (((rgba8 >> 16) & 0xFF) * 31 + 127) / 255;
-	const uint32 a = ((rgba8 >> 24) & 0x80) ? 1u : 0u;
-	// VK_FORMAT_R5G5B5A1_UNORM_PACK16: R 15..11, G 10..6, B 5..1, A 0.
-	return (uint16)((r << 11) | (g << 6) | (b << 1) | a);
-}
-
 class TextureDecoder_BC1_rgb5a1 : public TextureDecoder, public SingletonClass<TextureDecoder_BC1_rgb5a1>
 {
 public:
@@ -2312,34 +1702,18 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				uint32 rgbaBlock[4 * 4];
-				_bcDecodeBC1_rgba8(blockData, rgbaBlock);
-				for (sint32 py = 0; py < blockSizeY; py++)
-				{
-					uint16* out = (uint16*)outputData + (x + (y + py) * textureLoader->width);
-					for (sint32 px = 0; px < blockSizeX; px++)
-						out[px] = _bcPack5551(rgbaBlock[px + py * 4]);
-				}
-			}
-		}
+		texdec_decode(TEXDEC_BC1_RGB5A1, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		uint32 rgbaBlock[4 * 4];
-		_bcDecodeBC1_rgba8(blockData, rgbaBlock);
+		texdec_bc1_rgba8(blockData, rgbaBlock);
 		memcpy(outputPixel, rgbaBlock + (blockOffsetX + blockOffsetY * 4), sizeof(uint32));
 	}
 };
-class TextureDecoder_BC2_rgba8 : public TextureDecoder_BCn_rgba8<_bcDecodeBC2_rgba8>, public SingletonClass<TextureDecoder_BC2_rgba8> {};
-class TextureDecoder_BC3_rgba8 : public TextureDecoder_BCn_rgba8<_bcDecodeBC3_rgba8>, public SingletonClass<TextureDecoder_BC3_rgba8> {};
+class TextureDecoder_BC2_rgba8 : public TextureDecoder_BCn_rgba8<TEXDEC_BC2_RGBA8>, public SingletonClass<TextureDecoder_BC2_rgba8> {};
+class TextureDecoder_BC3_rgba8 : public TextureDecoder_BCn_rgba8<TEXDEC_BC3_RGBA8>, public SingletonClass<TextureDecoder_BC3_rgba8> {};
 
 // BC4 holds one channel and BC5 two, so they go to R8 and RG8 rather than
 // padding out to RGBA and paying four bytes a texel for it.
@@ -2353,25 +1727,13 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				uint8 rBlock[4 * 4];
-				_bcDecodeBC4_r8(blockData, rBlock);
-				for (sint32 py = 0; py < blockSizeY; py++)
-					memcpy(outputData + x + (y + py) * textureLoader->width, rBlock + py * 4, blockSizeX);
-			}
-		}
+		texdec_decode(TEXDEC_BC4_R8, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		uint8 rBlock[4 * 4];
-		_bcDecodeBC4_r8(blockData, rBlock);
+		texdec_bc4_r8(blockData, rBlock);
 		outputPixel[0] = rBlock[blockOffsetX + blockOffsetY * 4];
 		outputPixel[1] = 0;
 		outputPixel[2] = 0;
@@ -2389,25 +1751,13 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		for (sint32 y = 0; y < textureLoader->height; y += textureLoader->stepY)
-		{
-			for (sint32 x = 0; x < textureLoader->width; x += textureLoader->stepX)
-			{
-				uint8* blockData = LatteTextureLoader_GetInput(textureLoader, x, y);
-				sint32 blockSizeX = (std::min)(4, textureLoader->width - x);
-				sint32 blockSizeY = (std::min)(4, textureLoader->height - y);
-				uint8 rgBlock[4 * 4 * 2];
-				_bcDecodeBC5_rg8(blockData, rgBlock);
-				for (sint32 py = 0; py < blockSizeY; py++)
-					memcpy(outputData + (x + (y + py) * textureLoader->width) * 2, rgBlock + py * 4 * 2, blockSizeX * 2);
-			}
-		}
+		texdec_decode(TEXDEC_BC5_RG8, textureLoader, outputData);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		uint8 rgBlock[4 * 4 * 2];
-		_bcDecodeBC5_rg8(blockData, rgBlock);
+		texdec_bc5_rg8(blockData, rgBlock);
 		const uint8* pixel = rgBlock + (blockOffsetX + blockOffsetY * 4) * 2;
 		outputPixel[0] = pixel[0];
 		outputPixel[1] = pixel[1];
@@ -2444,7 +1794,7 @@ public:
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
 	{
 		float rgBlock[4 * 4 * 2];
-		decodeBC5Block_UNORM(blockData, rgBlock);
+		texdec_bc5_float(blockData, rgBlock);
 		float red = rgBlock[(blockOffsetX + blockOffsetY * 4) * 2 + 0];
 		float green = rgBlock[(blockOffsetX + blockOffsetY * 4) * 2 + 1];
 		*(outputPixel + 0) = (uint8)(red * 255.0f);

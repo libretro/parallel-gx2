@@ -77,10 +77,8 @@ static_assert(sizeof(s_names) / sizeof(s_names[0]) == LATTE_DEC_COUNT);
 uint8* LatteTextureLoader_GetInput(LatteTextureLoaderCtx*, sint32, sint32) { return nullptr; }
 extern "C" void texld_copy(texld_t*, uint8_t*, uint32_t, int, int) {}
 extern "C" void texld_convert_5551(texld_t*, uint8_t*, int) {}
-void decodeBC2Block_UNORM(uint8*, float*) {}
-void decodeBC3Block_UNORM(uint8*, float*) {}
-void decodeBC4Block_UNORM(uint8*, float*) {}
-void decodeBC5Block_UNORM(uint8*, float*) {}
+extern "C" uint8_t* texld_get_input(texld_t*, int32_t, int32_t) { return nullptr; }
+extern "C" uint32_t addrlib_addr_linear(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) { return 0; }
 extern "C" uint32_t addrlib_addr_macro_cached_tm04(uint32_t, uint32_t, const addrlib_cached_t*) { return 0; }
 
 static int s_failures;

@@ -1,6 +1,7 @@
 # The host format a Latte surface format is held in and its decoder
-# (latte_format_test.cpp, run_tests.sh); latte_format.c as the C89 lane
-# builds it. SANITIZER=address,undefined for the sanitizer run.
+# (latte_format_test.cpp, run_tests.sh); latte_format.c and latte_texdec.c
+# as the C89 lane builds them. SANITIZER=address,undefined for the sanitizer
+# run.
 SRC := ../../src
 DEP := ../../dependencies
 CXX ?= g++
@@ -18,10 +19,12 @@ ifneq (,$(findstring undefined,$(SANITIZER)))
 endif
 
 latte_format_test: latte_format_test.cpp $(SRC)/Cafe/HW/Latte/Renderer/latte_format.c \
-	$(SRC)/Cafe/HW/Latte/Renderer/latte_format.h $(SRC)/Cafe/HW/Latte/Renderer/LatteFormatDecoder.h
+	$(SRC)/Cafe/HW/Latte/Renderer/latte_format.h $(SRC)/Cafe/HW/Latte/Renderer/LatteFormatDecoder.h \
+	$(SRC)/Cafe/HW/Latte/Core/latte_texdec.c $(SRC)/Cafe/HW/Latte/Core/latte_texdec.h
 	$(CC) $(C89_FLAGS) $(FLAGS) -c $(SRC)/Cafe/HW/Latte/Renderer/latte_format.c -o latte_format.o
+	$(CC) $(C89_FLAGS) $(FLAGS) -c $(SRC)/Cafe/HW/Latte/Core/latte_texdec.c -o latte_texdec.o
 	$(CXX) $(CXXFLAGS_CORE) $(FLAGS) -c latte_format_test.cpp -o latte_format_test.o
-	$(CXX) $(FLAGS) latte_format_test.o latte_format.o -o $@
+	$(CXX) $(FLAGS) latte_format_test.o latte_format.o latte_texdec.o -o $@
 	rm -f *.o
 
 clean:
