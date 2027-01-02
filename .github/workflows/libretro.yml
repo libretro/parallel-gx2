@@ -1390,6 +1390,15 @@ jobs:
           make -C test/ax_vpb clean
           SANITIZER=address,undefined ./test/ax_vpb/run_tests.sh
 
+      - name: "AX frame work"
+        # the voice sync, final mix copies, 32 to 48 kHz upsampling and
+        # device remix in C (C89) against the C++ it replaces; plain and
+        # under ASan + UBSan
+        run: |
+          ./test/ax_frame/run_tests.sh
+          make -C test/ax_frame clean
+          SANITIZER=address,undefined ./test/ax_frame/run_tests.sh
+
       - name: "Surface address library"
         # the GPU's surface and pixel address library in C (C89) against
         # the C++ it replaces; plain and under ASan + UBSan
@@ -1966,6 +1975,10 @@ jobs:
       - name: "AX voice parameters"
         # the C voice parameters against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/ax_vpb/run_tests.sh
+
+      - name: "AX frame work"
+        # the C frame work against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/ax_frame/run_tests.sh
 
       - name: "Surface address library"
         # the C address library against the C++ it replaces, built by MinGW

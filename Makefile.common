@@ -390,6 +390,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/OS/libs/proc_ui/procui_cb.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_aux.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_exports.cpp \
+	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_frame.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_ist.cpp \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_dsp.c \
 	$(CORE_DIR)/src/Cafe/OS/libs/snd_core/ax_mix.cpp \
