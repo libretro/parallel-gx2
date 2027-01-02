@@ -154,6 +154,48 @@ static void test_surfaces(int rounds)
 	CHECK(done > rounds / 3, "%d surfaces", done);
 }
 
+// the 5551 decoders, which convert each texel as they copy it: the C copies
+// the texels, then converts them
+static void test_5551(int rounds)
+{
+	static uint8_t* oc = (uint8_t*)malloc(0x1000000);
+	static uint8_t* oo = (uint8_t*)malloc(0x1000000);
+	static const uint32_t f16[] = { 0x00A, 0x00B, 0x008, 0x005 };
+	int done = 0;
+	for (int r = 0; r < rounds; r++)
+	{
+		surface s;
+		if (!make_surface(s))
+			continue;
+		s.format = f16[rnd() % 4];
+		addrlib_surface_t info;
+		addrlib_surface_info(s.format, s.width, s.height, s.depth, s.dim, s.tileMode, 0, 0, &info, 0, 0);
+		s.pitch = info.pitch;
+		s.size = (uint32_t)info.surfSize;
+		if (s.size == 0 || IMAGE + 4ull * s.size + 0x10000 > MEM)
+			continue;
+		s.mipAddr = (IMAGE + s.size + 0x1FFF) & ~0xFFFu;
+		uint32_t mip = rnd() % s.levels;
+		texld_t ld;
+		begin(&ld, s, s.dim == 2 ? 0 : rnd() % s.depth, mip);
+		if (ld.bpp != 16 || (uint64_t)(ld.inputData - s_mem_o) + 2ull * s.size > MEM)
+			continue;
+		ld.decodedTexelCountX = ld.width;
+		ld.decodedTexelCountY = ld.height;
+		size_t out = (size_t)ld.width * ld.height * 2;
+		texld_t lc = as_c(ld);
+		int kind = rnd() & 1;
+		memset(oc, 0xA5, out);
+		memset(oo, 0xA5, out);
+		texld_copy(&lc, oc, 2, 0, 0);
+		texld_convert_5551(&lc, oc, kind);
+		oracle_copy_5551(&ld, oo, kind);
+		CHECK(!memcmp(oc, oo, out), "round %d 5551 kind %d tm %u %ux%u", r, kind, s.tileMode, s.width, s.height);
+		done++;
+	}
+	CHECK(done > rounds / 3, "%d 5551 levels", done);
+}
+
 // the readback's formats, linear and tiled
 static const uint32_t rb_formats[] = { 0x01A, 0x41A, 0x01F, 0x820, 0x80E, 0x122, 0x322, 0x823, 0x007, 0x005, 0x001, 0x00E, 0x81A, 0x01D };
 
@@ -278,6 +320,7 @@ int main(int argc, char** argv)
 	}
 	test_surfaces(6000);
 	test_readback(3000);
+	test_5551(2000);
 	printf("texld: %d checks, %d failures\n", s_checks, s_fail);
 	return s_fail ? 1 : 0;
 }

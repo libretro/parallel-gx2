@@ -74,6 +74,40 @@ void oracle_copy(texld_t* ld, uint8_t* data, uint32_t bytes, int compressed, int
 		compressed ? copy<false, true>(ld, data, bytes) : copy<false, false>(ld, data, bytes);
 }
 
+// as LatteTextureLoader.h has them
+class uint16_R5_G5_B5_A1_swapRB
+{
+public:
+	void operator=(const uint16_R5_G5_B5_A1_swapRB& v)
+	{
+		internalVal = ((v.internalVal >> 10) & (0x1F << 0)) | ((v.internalVal << 10) & (0x1F << 10)) | (v.internalVal & ((0x1F << 5) | 0x8000));
+	}
+
+	uint16 internalVal;
+};
+
+class uint16_R5_G5_B5_A1_swapOpenGL
+{
+public:
+	void operator=(const uint16_R5_G5_B5_A1_swapOpenGL& v)
+	{
+		uint16 red = (v.internalVal >> 0) & 0x1F;
+		uint16 green = (v.internalVal >> 5) & 0x1F;
+		uint16 blue = (v.internalVal >> 10) & 0x1F;
+		uint16 alpha = (v.internalVal >> 15) & 0x1;
+		internalVal = (red << 11) | (green << 6) | (blue << 1) | alpha;
+	}
+	uint16 internalVal;
+};
+
+void oracle_copy_5551(texld_t* ld, uint8_t* data, int kind)
+{
+	if (kind == 0)
+		oracle::optimizedDecodeLoops<uint16_R5_G5_B5_A1_swapRB, 1, false, false>(ld, data);
+	else
+		oracle::optimizedDecodeLoops<uint16_R5_G5_B5_A1_swapOpenGL, 1, false, false>(ld, data);
+}
+
 void oracle_readback(texld_t* ld, uint32_t format, uint32_t tileMode, uint8_t* linear, uint32_t pitch)
 {
 	oracle::oracle_readback_body(ld, (Latte::E_GX2SURFFMT)format, (Latte::E_HWTILEMODE)tileMode, linear, pitch);

@@ -1171,7 +1171,9 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		optimizedDecodeLoops<uint16_R5_G5_B5_A1_swapRB, 1, false, false>(textureLoader, outputData);
+		// the texels copied as they are, then their red and blue swapped
+		optimizedDecodeLoops<uint16, 1, false, false>(textureLoader, outputData);
+		texld_convert_5551(textureLoader, outputData, TEXLD_5551_SWAP_RB);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override
@@ -1266,7 +1268,9 @@ public:
 
 	void decode(LatteTextureLoaderCtx* textureLoader, uint8* outputData) override
 	{
-		optimizedDecodeLoops<uint16_R5_G5_B5_A1_swapOpenGL, 1, false, false>(textureLoader, outputData);
+		// the texels copied as they are, then laid out as R5G5B5A1
+		optimizedDecodeLoops<uint16, 1, false, false>(textureLoader, outputData);
+		texld_convert_5551(textureLoader, outputData, TEXLD_5551_OPENGL);
 	}
 
 	void decodePixelToRGBA(uint8* blockData, uint8* outputPixel, uint8 blockOffsetX, uint8 blockOffsetY) override

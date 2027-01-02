@@ -63,6 +63,13 @@ uint8_t *texld_get_input_linear(texld_t *ld, int32_t x, int32_t y);
 void texld_copy(texld_t *ld, uint8_t *data, uint32_t texel_bytes,
       int compressed, int encode);
 
+/* the A1B5G5R5 texels of a decoded image (rows of decodedTexelCountX) with
+ * red and blue swapped (TEXLD_5551_SWAP_RB), or as R5G5B5A1 for OpenGL
+ * (TEXLD_5551_OPENGL), in place */
+#define TEXLD_5551_SWAP_RB 0
+#define TEXLD_5551_OPENGL  1
+void texld_convert_5551(texld_t *ld, uint8_t *data, int kind);
+
 /* a readback image's rows (pitch bytes apart) of texel_bytes texels into a
  * linear surface: the rows as they lie in the surface's slice, or texel by
  * texel at the linear addresses; or into any surface texel by texel */

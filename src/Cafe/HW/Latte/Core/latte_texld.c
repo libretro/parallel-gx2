@@ -276,6 +276,27 @@ void texld_copy(texld_t *ld, uint8_t *data, uint32_t n, int compressed,
    }
 }
 
+void texld_convert_5551(texld_t *ld, uint8_t *data, int kind)
+{
+   int32_t x, y;
+   for (y = 0; y < ld->height; y++)
+   {
+      uint8_t *row = data + (size_t)y * ld->decodedTexelCountX * 2;
+      for (x = 0; x < ld->width; x++)
+      {
+         uint16_t v, r;
+         memcpy(&v, row + x * 2, 2);
+         if (kind == TEXLD_5551_SWAP_RB)
+            r = (uint16_t)(((v >> 10) & 0x1F) | ((v << 10) & (0x1F << 10))
+                  | (v & ((0x1F << 5) | 0x8000)));
+         else
+            r = (uint16_t)(((v & 0x1F) << 11) | (((v >> 5) & 0x1F) << 6)
+                  | (((v >> 10) & 0x1F) << 1) | ((v >> 15) & 1));
+         memcpy(row + x * 2, &r, 2);
+      }
+   }
+}
+
 void texld_write_linear_rows(texld_t *ld, const uint8_t *in, uint32_t pitch,
       uint32_t n)
 {
