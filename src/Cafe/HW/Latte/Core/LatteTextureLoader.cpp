@@ -93,32 +93,8 @@ void LatteTextureLoader_begin(LatteTextureLoaderCtx* textureLoader, uint32 slice
 
 uint8* LatteTextureLoader_GetInput(LatteTextureLoaderCtx* textureLoader, sint32 x, sint32 y)
 {
-	// calculate address of input tile
-	uint32 offset = 0;
-	if (textureLoader->tileMode == Latte::E_HWTILEMODE::TM_LINEAR_GENERAL || textureLoader->tileMode == Latte::E_HWTILEMODE::TM_LINEAR_ALIGNED)
-		offset = LatteAddrLib::ComputeSurfaceAddrFromCoordLinear(x / textureLoader->stepX, y / textureLoader->stepY, textureLoader->sliceIndex, 0, textureLoader->bpp, textureLoader->pitch, textureLoader->surfaceInfoHeight, textureLoader->surfaceInfoDepth);
-	else if (textureLoader->tileMode == Latte::E_HWTILEMODE::TM_1D_TILED_THIN1 || textureLoader->tileMode == Latte::E_HWTILEMODE::TM_1D_TILED_THICK)
-		offset = LatteAddrLib::ComputeSurfaceAddrFromCoordMicroTiled(x / textureLoader->stepX, y / textureLoader->stepY, textureLoader->sliceIndex, textureLoader->bpp, textureLoader->pitch, textureLoader->surfaceInfoHeight, (Latte::E_HWTILEMODE)textureLoader->tileMode, false);
-	else
-		offset = LatteAddrLib::ComputeSurfaceAddrFromCoordMacroTiledCached(x / textureLoader->stepX, y / textureLoader->stepY, &textureLoader->computeAddrInfo);
-	uint8* blockData = textureLoader->inputData + offset;
-	return blockData;
+	return texld_get_input(textureLoader, x, y);
 }
-
-/*
- * Optimized version which assumes tileMode == 1
- * Also does not do any min/max offset tracking
- */
-uint8* LatteTextureLoader_getInputLinearOptimized(LatteTextureLoaderCtx* textureLoader, sint32 x, sint32 y)
-{
-	// calculate address of input tile
-	uint32 bitPos = 0;
-	uint32 offset = 0;
-	offset = LatteAddrLib::ComputeSurfaceAddrFromCoordLinear(x / textureLoader->stepX, y / textureLoader->stepY, textureLoader->sliceIndex, 0, textureLoader->bpp, textureLoader->pitch, textureLoader->surfaceInfoHeight, textureLoader->surfaceInfoDepth);
-	return textureLoader->inputData + offset;
-}
-
-#define LatteTextureLoader_getInputLinearOptimized_(__textureLoader,__x,__y,__stepX,__stepY,__bpp,__sliceIndex,__numSlices,__sample,__pitch,__height) (textureLoader->inputData+((__x/__stepX) + __pitch * (__y/__stepY) + (__sliceIndex + __numSlices * __sample) * __height * __pitch)*(__bpp/8))
 
 void decodeBC1Block(uint8* inputData, float* output4x4RGBA)
 {
@@ -702,30 +678,6 @@ void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIn
 	catchOpenGLError();
 }
 
-template<typename copyType>
-void optimizedLinearReadbackWriteLoop(LatteTextureLoaderCtx* textureLoader, uint8* linearPixelData, uint32 sourcePitch)
-{
-	// optimized for linear
-	for (sint32 y = 0; y < textureLoader->height; y++)
-	{
-		copyType* rowPixelData = (copyType*)(linearPixelData + y * sourcePitch);
-		copyType* blockData = (copyType*)LatteTextureLoader_getInputLinearOptimized_(textureLoader, 0, y, 1, 1, sizeof(copyType) * 8, textureLoader->sliceIndex, 1, 0, textureLoader->pitch, textureLoader->surfaceInfoHeight);
-		if constexpr (sizeof(copyType) == 4)
-		{
-			memcpy_dwords(blockData, rowPixelData, textureLoader->width);
-		}
-		else
-		{
-			for (sint32 x = 0; x < textureLoader->width; x++)
-			{
-				*blockData = *rowPixelData;
-				rowPixelData++;
-				blockData++;
-			}
-		}
-	}
-}
-
 void LatteTextureLoader_writeReadbackTextureToMemory(LatteTextureDefinition* textureData, uint32 sliceIndex, uint32 mipIndex, uint8* linearPixelData, uint32 sourceRowPitch)
 {
 	LatteTextureLoaderCtx textureLoader = { 0 };
@@ -741,116 +693,44 @@ void LatteTextureLoader_writeReadbackTextureToMemory(LatteTextureDefinition* tex
 
 	if (textureData->tileMode == Latte::E_HWTILEMODE::TM_LINEAR_ALIGNED)
 	{
-		if (textureData->format == Latte::E_GX2SURFFMT::R8_G8_B8_A8_UNORM ||
-			textureData->format == Latte::E_GX2SURFFMT::R8_G8_B8_A8_SRGB)
+		switch (textureData->format)
 		{
-			optimizedLinearReadbackWriteLoop<uint32>(&textureLoader, linearPixelData, sourceRowPitch);
-		}
-		else if (textureData->format == Latte::E_GX2SURFFMT::R16_G16_B16_A16_UNORM)
-		{
-			optimizedLinearReadbackWriteLoop<uint64>(&textureLoader, linearPixelData, sourceRowPitch);
-		}
-		else if (textureData->format == Latte::E_GX2SURFFMT::R32_G32_B32_A32_FLOAT ||
-			textureData->format == Latte::E_GX2SURFFMT::R32_G32_B32_A32_SINT ||
-			textureData->format == Latte::E_GX2SURFFMT::R32_G32_B32_A32_UINT)
-		{
-			for (sint32 y = 0; y < textureLoader.height; y += textureLoader.stepY)
-			{
-				sint32 yc = y;
-				sint32 pixelOffset = yc * sourceRowPitch;
-				for (sint32 x = 0; x < textureLoader.width; x += textureLoader.stepX)
-				{
-					uint8* blockData = LatteTextureLoader_getInputLinearOptimized(&textureLoader, x, y);
-					(*(uint32*)(blockData + 0)) = *(uint32*)(linearPixelData + pixelOffset + 0);
-					(*(uint32*)(blockData + 4)) = *(uint32*)(linearPixelData + pixelOffset + 4);
-					(*(uint32*)(blockData + 8)) = *(uint32*)(linearPixelData + pixelOffset + 8);
-					(*(uint32*)(blockData + 12)) = *(uint32*)(linearPixelData + pixelOffset + 12);
-					pixelOffset += 16;
-				}
-			}
-		}
-		else if (textureData->format == Latte::E_GX2SURFFMT::R32_FLOAT)
-		{
-			for (sint32 y = 0; y < textureLoader.height; y += textureLoader.stepY)
-			{
-				sint32 yc = y;
-				for (sint32 x = 0; x < textureLoader.width; x += textureLoader.stepX)
-				{
-					uint8* blockData = LatteTextureLoader_getInputLinearOptimized(&textureLoader, x, y);
-					sint32 pixelOffset = yc * sourceRowPitch + x * 4;
-					(*(uint32*)(blockData + 0)) = *(uint32*)(linearPixelData + pixelOffset + 0);
-				}
-			}
-		}
-		else if (textureData->format == Latte::E_GX2SURFFMT::R16_G16_B16_A16_FLOAT)
-		{
-			for (sint32 y = 0; y < textureLoader.height; y += textureLoader.stepY)
-			{
-				sint32 yc = y;
-				for (sint32 x = 0; x < textureLoader.width; x += textureLoader.stepX)
-				{
-					uint8* blockData = LatteTextureLoader_getInputLinearOptimized(&textureLoader, x, y);
-					sint32 pixelOffset = yc * sourceRowPitch + x * 8;
-					(*(uint32*)(blockData + 0)) = *(uint32*)(linearPixelData + pixelOffset + 0);
-					(*(uint32*)(blockData + 4)) = *(uint32*)(linearPixelData + pixelOffset + 4);
-				}
-			}
-		}
-		else if (textureData->format == Latte::E_GX2SURFFMT::R8_G8_UNORM)
-		{
-			optimizedLinearReadbackWriteLoop<uint16>(&textureLoader, linearPixelData, sourceRowPitch);
-		}
-		else if (textureData->format == Latte::E_GX2SURFFMT::R16_G16_B16_A16_UNORM)
-		{
-			cemu_assert_unimplemented();
-		}
-		else if (textureData->format == Latte::E_GX2SURFFMT::R16_UNORM)
-		{
-			optimizedLinearReadbackWriteLoop<uint16>(&textureLoader, linearPixelData, sourceRowPitch);
-		}
-		else
-		{
+		case Latte::E_GX2SURFFMT::R8_G8_B8_A8_UNORM:
+		case Latte::E_GX2SURFFMT::R8_G8_B8_A8_SRGB:
+			texld_write_linear_rows(&textureLoader, linearPixelData, sourceRowPitch, 4);
+			break;
+		case Latte::E_GX2SURFFMT::R16_G16_B16_A16_UNORM:
+			texld_write_linear_rows(&textureLoader, linearPixelData, sourceRowPitch, 8);
+			break;
+		case Latte::E_GX2SURFFMT::R32_G32_B32_A32_FLOAT:
+		case Latte::E_GX2SURFFMT::R32_G32_B32_A32_SINT:
+		case Latte::E_GX2SURFFMT::R32_G32_B32_A32_UINT:
+			texld_write_linear_texels(&textureLoader, linearPixelData, sourceRowPitch, 16);
+			break;
+		case Latte::E_GX2SURFFMT::R32_FLOAT:
+			texld_write_linear_texels(&textureLoader, linearPixelData, sourceRowPitch, 4);
+			break;
+		case Latte::E_GX2SURFFMT::R16_G16_B16_A16_FLOAT:
+			texld_write_linear_texels(&textureLoader, linearPixelData, sourceRowPitch, 8);
+			break;
+		case Latte::E_GX2SURFFMT::R8_G8_UNORM:
+		case Latte::E_GX2SURFFMT::R16_UNORM:
+			texld_write_linear_rows(&textureLoader, linearPixelData, sourceRowPitch, 2);
+			break;
+		default:
 			cemuLog_logDebug(LogType::Force, "Linear texture readback unsupported for format 0x{:04x}", (uint32)textureData->format);
-			debugBreakpoint();
+			break;
 		}
 		return;
 	}
-	// generic and slow decode loops
+	// texel by texel: 8_8_8_8 in Bayonetta 2, 32_FLOAT by Wind Waker for direct
+	// access to the depth buffer (Bayonetta 2 converts its depth buffer to a
+	// color texture first)
 	Latte::E_HWFMT hwFormat = Latte::GetHWFormat(textureData->format);
-	if (hwFormat == Latte::E_HWFMT::HWFMT_8_8_8_8)
-	{
-		// used in Bayonetta 2
-		for (sint32 y = 0; y < textureLoader.height; y++)
-		{
-			uint8* pixelInput = linearPixelData + y * sourceRowPitch;
-			for (sint32 x = 0; x < textureLoader.width; x++)
-			{
-				uint8* outputData = LatteTextureLoader_GetInput(&textureLoader, x, y);
-				*(uint32*)(outputData + 0) = *(uint32*)pixelInput;
-				pixelInput += 4;
-			}
-		}
-	}
-	else if (hwFormat == Latte::E_HWFMT::HWFMT_32_FLOAT)
-	{
-		// required by Wind Waker for direct access to depth buffer
-		// Bayonetta 2 also uses this but it converts the depth buffer to a color texture first
-		for (sint32 y = 0; y < textureLoader.height; y++)
-		{
-			uint8* pixelInput = linearPixelData + y * sourceRowPitch;
-			for (sint32 x = 0; x < textureLoader.width; x++)
-			{
-				uint8* outputData = LatteTextureLoader_GetInput(&textureLoader, x, y);
-				*(uint32*)(outputData + 0) = *(uint32*)pixelInput;
-				pixelInput += 4;
-			}
-		}
-	}
+	if (hwFormat == Latte::E_HWFMT::HWFMT_8_8_8_8 || hwFormat == Latte::E_HWFMT::HWFMT_32_FLOAT)
+		texld_write_texels(&textureLoader, linearPixelData, sourceRowPitch, 4);
 	else
-	{
 		cemuLog_logDebug(LogType::Force, "Texture readback unsupported format {:04x} for tileMode 0x{:02x}", (uint32)textureData->format, textureData->tileMode);
-	}
-
 }
 
 void LatteTextureLoader_estimateAccessedDataRange(LatteTexture* texture, sint32 sliceIndex, sint32 mipIndex, uint32& addrStart, uint32& addrEnd)

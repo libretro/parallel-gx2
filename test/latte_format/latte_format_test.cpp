@@ -75,6 +75,7 @@ static_assert(sizeof(s_names) / sizeof(s_names[0]) == LATTE_DEC_COUNT);
 
 // The decoders' decode paths, which this test does not take
 uint8* LatteTextureLoader_GetInput(LatteTextureLoaderCtx*, sint32, sint32) { return nullptr; }
+extern "C" void texld_copy(texld_t*, uint8_t*, uint32_t, int, int) {}
 void decodeBC2Block_UNORM(uint8*, float*) {}
 void decodeBC3Block_UNORM(uint8*, float*) {}
 void decodeBC4Block_UNORM(uint8*, float*) {}

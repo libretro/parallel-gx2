@@ -1373,6 +1373,15 @@ jobs:
           make -C test/gx2_aper clean
           SANITIZER=address,undefined ./test/gx2_aper/run_tests.sh
 
+      - name: "Texture loader walk"
+        # the texture loader's texel addresses, its copies between a
+        # surface's level and a linear image and the readback's writes in C
+        # (C89) against the C++ they replace; plain and under ASan + UBSan
+        run: |
+          ./test/texld/run_tests.sh
+          make -C test/texld clean
+          SANITIZER=address,undefined ./test/texld/run_tests.sh
+
       - name: "AX voice mixing"
         # a voice's decoding (ADPCM, PCM16, PCM8), envelope, filters and bus
         # mixing in C (C89) against the C++ it replaces; plain and under
@@ -1976,6 +1985,10 @@ jobs:
       - name: "GX2 tiling apertures"
         # the C tiling apertures against the C++, built by MinGW
         run: CC=gcc CXX=g++ EXE=.exe ./test/gx2_aper/run_tests.sh
+
+      - name: "Texture loader walk"
+        # the C texture loader walk against the C++, built by MinGW
+        run: CC=gcc CXX=g++ EXE=.exe ./test/texld/run_tests.sh
 
       - name: "AX voice mixing"
         # the C voice mixing against the C++, built by MinGW

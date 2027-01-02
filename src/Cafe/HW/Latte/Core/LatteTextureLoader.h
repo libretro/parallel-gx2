@@ -3,38 +3,11 @@
 #include "Cafe/HW/Latte/LatteAddrLib/LatteAddrLib.h"
 #include "util/ImageWriter/tga.h"
 
-struct LatteTextureLoaderCtx
-{
-	uint32 physAddress;
-	uint32 physMipAddress;
-	sint32 width;
-	sint32 height;
-	sint32 pitch; // stored elements per row
-	uint32 mipLevels;
-	uint32 sliceIndex;
-	sint32 stepX;
-	sint32 stepY;
-	uint32 pipeSwizzle;
-	uint32 bankSwizzle;
-	Latte::E_HWTILEMODE tileMode;
-	uint32 bpp;
-	uint8* inputData;
-	sint32 minOffsetOutdated;
-	sint32 maxOffsetOutdated;
-	// calculated info
-	uint32 surfaceInfoHeight;
-	uint32 surfaceInfoDepth;
-	// mip
-	uint32 levelOffset; // relative to physMipAddress
-	// info for decoded texture
-	sint32 decodedTexelCountX;
-	sint32 decodedTexelCountY;
-	// decoder
-	LatteAddrLib::CachedSurfaceAddrInfo computeAddrInfo;
-	// debug dump texture
-	bool dump;
-	uint8* dumpRGBA;
-};
+// the loader's walk over a level is latte_texld.c
+#include "Cafe/HW/Latte/Core/latte_texld.h"
+
+typedef texld_t LatteTextureLoaderCtx;
+static_assert(sizeof(Latte::E_HWTILEMODE) == 4 && sizeof(bool) == 1);
 
 uint8* LatteTextureLoader_GetInput(LatteTextureLoaderCtx* textureLoader, sint32 x, sint32 y);
 

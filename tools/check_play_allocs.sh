@@ -2527,8 +2527,15 @@ src/Cafe/HW/Latte/Core/LatteTextureLegacy.cpp LatteTexture_scaleToEffectiveSize
 src/Cafe/HW/Latte/Core/LatteTextureLegacy.cpp LatteTexture_getNextUpdateEventCounter
 src/Cafe/HW/Latte/Core/LatteTextureLegacy.cpp LatteTexture_init
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp LatteTextureLoader_begin
-src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp LatteTextureLoader_GetInput
-src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp LatteTextureLoader_getInputLinearOptimized
+src/Cafe/HW/Latte/Core/latte_texld.c texld_get_input
+src/Cafe/HW/Latte/Core/latte_texld.c texld_get_input_linear
+src/Cafe/HW/Latte/Core/latte_texld.c texld_copy
+src/Cafe/HW/Latte/Core/latte_texld.c rows_of_1
+src/Cafe/HW/Latte/Core/latte_texld.c rows_of_4
+src/Cafe/HW/Latte/Core/latte_texld.c rows_of_8
+src/Cafe/HW/Latte/Core/latte_texld.c texld_write_linear_rows
+src/Cafe/HW/Latte/Core/latte_texld.c texld_write_linear_texels
+src/Cafe/HW/Latte/Core/latte_texld.c texld_write_texels
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp decodeBC1Block
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp decodeBC2Block_UNORM
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp decodeBC3Block_UNORM
@@ -2536,7 +2543,6 @@ src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp decodeBC4Block_UNORM
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp decodeBC5Block_UNORM
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp LatteTextureLoader_loadTextureDataIntoSlice
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp LatteTextureLoader_UpdateTextureSliceData
-src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp optimizedLinearReadbackWriteLoop
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp LatteTextureLoader_writeReadbackTextureToMemory
 src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp LatteTextureLoader_estimateAccessedDataRange
 src/Cafe/HW/Latte/Core/LatteTextureReadback.cpp pop

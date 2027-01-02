@@ -222,6 +222,7 @@ CORE_SOURCES_CXX += \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteTexture.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteTextureCache.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteTextureLegacy.cpp \
+	$(CORE_DIR)/src/Cafe/HW/Latte/Core/latte_texld.c \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteTextureLoader.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteTextureReadback.cpp \
 	$(CORE_DIR)/src/Cafe/HW/Latte/Core/LatteTextureView.cpp \

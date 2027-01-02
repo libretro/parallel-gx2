@@ -19,7 +19,8 @@ ifneq (,$(findstring mingw,$(CC)))
    EXE := .exe
 endif
 include ../file_io.mk
-C_SRC := $(SRC)/Cafe/OS/libs/gx2/gx2_aper.c $(SRC)/Cafe/OS/libs/gx2/gx2_surf.c $(SRC)/Cafe/HW/Latte/LatteAddrLib/latte_addrlib.c
+C_SRC := $(SRC)/Cafe/OS/libs/gx2/gx2_aper.c $(SRC)/Cafe/OS/libs/gx2/gx2_surf.c $(SRC)/Cafe/HW/Latte/LatteAddrLib/latte_addrlib.c \
+	$(SRC)/Cafe/HW/Latte/Core/latte_texld.c
 
 gx2_aper_test$(EXE): gx2_aper_test.cpp oracle_wrap.cpp oracle.h oracle_aper.inc oracle_loader.inc $(C_SRC) $(SRC)/Cafe/OS/libs/gx2/gx2_aper.h
 	mkdir -p obj
